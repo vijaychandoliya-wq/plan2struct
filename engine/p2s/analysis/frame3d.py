@@ -17,7 +17,7 @@ core/crates/p2s-py). The environment variable P2S_SOLVER picks the default for n
 Frame(solver=...) overrides it. Only solve() and modal() change here; every other method
 stays in Python and works on the returned displacements. When the frame's solver is "rust",
 analysis.run also recovers member forces in Rust (p2s_core.Recovery), and design.beams and
-design.columns use the IS 456 kernels in p2s_core.is456 (bit-identical results).
+design.columns use the IS 456 kernels in p2s_core.is456 (the same numbers to rounding).
 """
 from __future__ import annotations
 

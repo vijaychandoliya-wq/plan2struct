@@ -137,27 +137,44 @@ def test_rust_errors_map_to_python_exceptions():
         f.solve([LoadCase("P")], lateral=False)
 
 
+def _same(rust, py, exact):
+    """Rust and Python kernel output agree: bit for bit where that is known to hold, else to
+    rounding (1e-13 of the largest value, a few units in the last place)."""
+    rust, py = np.asarray(rust, float), np.asarray(py, float)
+    if exact:
+        return np.array_equal(rust, py)
+    return rust.shape == py.shape and float(np.abs(rust - py).max()) <= 1e-13 * float(np.abs(py).max())
+
+
 @needs_rust
-def test_is456_kernels_are_bit_identical():
+def test_is456_kernels_match():
+    """The Rust IS 456 kernels give the Python numbers.
+
+    On Apple silicon (aarch64) they are bit-identical: the port copies numpy.interp, the fused
+    multiply-add numpy's compiled interp uses there, and numpy's pairwise summation. Other
+    platforms' numpy builds round some sums differently in the last bit, so there they are
+    checked to rounding."""
     import itertools
+    import platform
 
     import p2s_core
     from p2s.codes import is456
     from p2s.design import columns
 
+    exact = platform.machine().lower() in ("arm64", "aarch64")
     k = p2s_core.is456
     for ast, asc, fck, fy, (b, d) in itertools.product(
             (300.0, 942.5, 2400.0, 6000.0), (0.0, 402.1, 1500.0), (20, 25, 30), (250, 415, 500),
             ((230.0, 450.0), (300.0, 600.0))):
-        assert k.moment_capacity(ast, asc, fck, fy, b, d - 50, 50.0) == is456.moment_capacity(
-            ast, asc, fck, fy, b, d - 50, 50.0)
+        args = (ast, asc, fck, fy, b, d - 50, 50.0)
+        assert _same(k.moment_capacity(*args), is456.moment_capacity(*args), exact), args
     for b, d in ((300.0, 300.0), (300.0, 450.0), (400.0, 600.0), (750.0, 750.0)):
         for n, dia, kx, ky in columns.layouts(b, d, 40.0):
             for fck, fy in ((25, 500), (30, 415)):
                 for (P, M), (rp, rm) in zip(columns.curves(b, d, 40.0, n, dia, kx, ky, fck, fy),
                                             columns.rust_curves(b, d, 40.0, n, dia, kx, ky, fck, fy)):
-                    assert np.array_equal(np.frombuffer(rp, "<f8"), P), (b, d, n, dia)
-                    assert np.array_equal(np.frombuffer(rm, "<f8"), M), (b, d, n, dia)
+                    assert _same(np.frombuffer(rp, "<f8"), P, exact), (b, d, n, dia)
+                    assert _same(np.frombuffer(rm, "<f8"), M, exact), (b, d, n, dia)
 
 
 def _diff(x, y, path=""):

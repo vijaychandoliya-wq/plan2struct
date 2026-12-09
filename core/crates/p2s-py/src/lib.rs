@@ -262,7 +262,8 @@ fn curve(what: &str, p: &[u8], m: &[u8]) -> PyResult<is456::Curve> {
 }
 
 /// IS 456 section kernels (N, mm, N/mm^2). They return the same numbers as the Python
-/// functions in `p2s.codes.is456` and `p2s.design.columns`, bit for bit.
+/// functions in `p2s.codes.is456` and `p2s.design.columns` (bit for bit on Apple silicon,
+/// to the last bit or so elsewhere).
 mod py_is456 {
     use super::*;
 
@@ -352,7 +353,10 @@ fn p2s_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(verify, m)?)?;
     m.add_class::<PyRecovery>()?;
     let codes = PyModule::new(m.py(), "is456")?;
-    codes.add("__doc__", "IS 456 section kernels (N, mm, N/mm^2), bit-identical to p2s.codes.is456.")?;
+    codes.add(
+        "__doc__",
+        "IS 456 section kernels (N, mm, N/mm^2); the same numbers as p2s.codes.is456 to rounding.",
+    )?;
     codes.add_function(wrap_pyfunction!(py_is456::moment_capacity, &codes)?)?;
     codes.add_function(wrap_pyfunction!(py_is456::interaction_curve, &codes)?)?;
     codes.add_function(wrap_pyfunction!(py_is456::column_utilisation, &codes)?)?;

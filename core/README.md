@@ -39,11 +39,15 @@ capacity (`design/beams.py`), and column interaction curves, biaxial checks and 
 strong column / weak beam capacities (`design/columns.py`). The rest of the design code
 stays in Python.
 
-The IS 456 kernels give bit-identical results to the Python functions, so a design can't
-flip at a utilisation of exactly 1.0. They follow the Python arithmetic operation by
-operation, and reproduce `numpy.interp` and numpy's pairwise summation. On ARM (Apple
-silicon), numpy's compiled `interp` rounds its last step as one fused multiply-add, so the
-port does too; standard x86-64 numpy builds don't, and neither does the port there.
+The IS 456 kernels follow the Python arithmetic operation by operation and reproduce
+`numpy.interp` and numpy's pairwise summation. On Apple silicon (numpy 2.5) the results are
+bit-identical to the Python functions; numpy's compiled `interp` there rounds its last step
+as one fused multiply-add, and the port does the same. On x86-64 Linux (CI) the beam
+capacities and the axial loads of the interaction curves are also bit-identical, but some
+curve moments differ in the last bit or so, because numpy's build there sums them
+differently. The tests check bit-identity on ARM and agreement to 1e-13 elsewhere, and check
+that the whole pipeline gives the same designs on both solvers on every platform CI runs.
+
 Pick one per run with the environment variable `P2S_SOLVER`, or per frame with
 `Frame(solver="rust")`.
 

@@ -2,9 +2,11 @@
 //!
 //! Each module ports one module of the Python engine (`engine/p2s/codes`) and returns the
 //! same numbers: the arithmetic follows the Python expressions operation by operation, and
-//! [`interp`] and [`sum`] reproduce `numpy.interp` and numpy's pairwise summation, so the
-//! results are bit-identical and a design decided on either engine is the same.
-//! `engine/tests/test_solver_backends.py` checks this.
+//! [`interp`] and [`sum`] reproduce `numpy.interp` and numpy's pairwise summation. On
+//! Apple silicon the results are bit-identical to the Python functions; numpy builds for
+//! other platforms can round a sum differently in the last bit. `engine/tests/
+//! test_solver_backends.py` checks bit-identity on ARM, agreement to rounding elsewhere, and
+//! identical designs from the whole pipeline on both engines.
 
 pub mod is456;
 
