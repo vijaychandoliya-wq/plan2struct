@@ -1,0 +1,13 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "p2s-core"
+description = "Rust analysis kernel for plan2struct (3D frames with rigid diaphragms)."
+requires-python = ">=3.9"
+dynamic = ["version"]
+
+[tool.maturin]
+module-name = "p2s_core"
+features = ["pyo3/extension-module"]

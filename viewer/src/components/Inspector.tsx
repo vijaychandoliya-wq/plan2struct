@@ -1,0 +1,378 @@
+import type { ReactNode } from 'react';
+import type { Beam, Column, Footing, Results, Selection, Slab } from '../types';
+import {
+  beamState,
+  columnState,
+  fmt,
+  fmtInt,
+  reviewState,
+  size,
+  slabKey,
+  type Index,
+} from '../lib';
+import { ChecksList, KV, StateTag, StatusTag } from './common';
+
+interface Props {
+  data: Results;
+  idx: Index;
+  selection: Selection | null;
+  onSelect: (s: Selection) => void;
+  onLocate: (s: Selection) => void;
+  onClose: () => void;
+}
+
+export function Inspector({ data, idx, selection, onSelect, onLocate, onClose }: Props) {
+  let body: ReactNode = (
+    <div className="inspector-empty">
+      <p>Select a member on the plan, in 3D or in a schedule to see its full design here.</p>
+      <p className="muted small">Columns show every storey; beams every level; slabs and footings their checks.</p>
+    </div>
+  );
+  let title = 'Inspector';
+
+  if (selection) {
+    switch (selection.kind) {
+      case 'column': {
+        const c = idx.columnById.get(selection.id);
+        if (c) { title = `Column ${c.id}`; body = <ColumnPanel c={c} level={selection.level} idx={idx} onSelect={onSelect} />; }
+        break;
+      }
+      case 'beam': {
+        const b = idx.beamById.get(selection.id);
+        if (b) { title = `Beam ${b.id}`; body = <BeamPanel b={b} level={selection.level} onSelect={onSelect} />; }
+        break;
+      }
+      case 'slab': {
+        const s = selection.level ? idx.slabByKey.get(slabKey(selection.level, selection.id)) : data.slabs.find((x) => x.id === selection.id);
+        if (s) { title = `Slab ${s.id} @ ${s.level}`; body = <SlabPanel s={s} data={data} onSelect={onSelect} />; }
+        break;
+      }
+      case 'footing': {
+        const f = idx.footingById.get(selection.id);
+        if (f) { title = `Footing ${f.id}`; body = <FootingPanel f={f} onSelect={onSelect} />; }
+        break;
+      }
+    }
+  }
+
+  return (
+    <aside className="inspector" aria-label="Inspector">
+      <header className="inspector-head">
+        <h2>{title}</h2>
+        <div className="inspector-actions">
+          {selection && (
+            <button type="button" className="btn btn-small" onClick={() => onLocate(selection)} title="Show this member on the plan">
+              Locate on plan
+            </button>
+          )}
+          <button type="button" className="btn btn-small btn-icon" onClick={onClose} aria-label="Close inspector">×</button>
+        </div>
+      </header>
+      <div className="inspector-body" key={selection ? `${selection.kind}|${selection.id}` : 'none'}>{body}</div>
+    </aside>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function ColumnPanel({ c, level, idx, onSelect }: { c: Column; level?: string; idx: Index; onSelect: (s: Selection) => void }) {
+  const footing = idx.footingByColumn.get(c.id);
+  const st = columnState(c);
+  return (
+    <>
+      <div className="insp-summary">
+        <StateTag state={st} text={st === 'ok' ? 'All storeys OK' : st === 'warn' ? 'OK · advisories' : 'Has failures'} />
+        <KV
+          rows={[
+            ['Position', `x ${fmt(c.x, 3)}, y ${fmt(c.y, 3)} m`],
+            ['Section (plan)', `${fmtInt(c.b * 1000)} × ${fmtInt(c.d * 1000)} mm (b along X, d along Y)`],
+            ['Placed because', c.reason || '–'],
+            ['Footing', footing ? <button type="button" className="link" onClick={() => onSelect({ kind: 'footing', id: footing.id })}>{footing.id}</button> : '–'],
+          ]}
+        />
+      </div>
+
+      <h4>Per storey</h4>
+      <div className="table-wrap">
+        <table className="data dense">
+          <thead>
+            <tr>
+              <th>Storey</th>
+              <th className="num">b × d</th>
+              <th>Main</th>
+              <th className="num" title="biaxial interaction ratio">Util</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...c.storeys].reverse().map((s) => (
+              <tr
+                key={s.level}
+                className={`clickable-row ${s.level === level ? 'selected' : ''}`}
+                onClick={() => onSelect({ kind: 'column', id: c.id, level: s.level })}
+              >
+                <td className="storey-cell">{s.storey.replace(' to ', ' → ')}</td>
+                <td className="num">{size(s.b, s.d)}</td>
+                <td>{s.main}</td>
+                <td className={`num ${s.util > 1 ? 'txt-fail' : ''}`}>{fmt(s.util, 3)}</td>
+                <td><StatusTag status={s.status} checks={s.checks} compact /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {[...c.storeys].reverse().map((s) => (
+        <details key={s.level} className="storey-detail" open={s.level === level || (!level && reviewState(s.status, s.checks) !== 'ok')}>
+          <summary>
+            <span className="summary-title">{s.storey}</span>
+            <span className="muted small">z {fmt(s.z0, 2)} → {fmt(s.z1, 2)} m</span>
+            <StatusTag status={s.status} checks={s.checks} />
+          </summary>
+          <KV
+            rows={[
+              ['Section', `${size(s.b, s.d)} mm`],
+              ['Main steel', `${s.main} · Asc ${fmtInt(s.asc)} mm² · p ${fmt(s.p, 2)} %`],
+              ['Ties', s.ties],
+              ...(s.tie_detail
+                ? ([[
+                  'Tie detail',
+                  `Ø${s.tie_detail.dia} @ ${s.tie_detail.s_lo} over lo ${fmtInt(s.tie_detail.lo)}, @ ${s.tie_detail.s_out} elsewhere · legs ${s.tie_detail.legs_long} × ${s.tie_detail.legs_short} · h ${fmt(s.tie_detail.h, 0)} · Ash ${fmt(s.tie_detail.Ash, 1)} mm²`,
+                ]] as [string, string][])
+                : []),
+              ['Governing combination', <span className="mono">{s.governing?.combo ?? '–'}{s.governing?.end ? ` (${s.governing.end})` : ''}</span>],
+              ['Pu, Mux, Muy', `${fmt(s.governing?.P, 1)} kN, ${fmt(s.governing?.Mx, 1)} kN·m, ${fmt(s.governing?.My, 1)} kN·m`],
+              ['Vu', `${fmt(s.Vu, 1)} kN`],
+              ['Utilisation', <span className={s.util > 1 ? 'txt-fail' : ''}>{fmt(s.util, 3)} (biaxial interaction)</span>],
+            ]}
+          />
+          <ChecksList checks={s.checks} />
+        </details>
+      ))}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function BeamPanel({ b, level, onSelect }: { b: Beam; level?: string; onSelect: (s: Selection) => void }) {
+  const st = beamState(b);
+  const L = Math.hypot(b.x2 - b.x1, b.y2 - b.y1);
+  return (
+    <>
+      <div className="insp-summary">
+        <StateTag state={st} text={st === 'ok' ? 'All levels OK' : st === 'warn' ? 'OK · advisories' : 'Has failures'} />
+        <KV
+          rows={[
+            ['Line', `${b.line} (${b.group})`],
+            ['From → to', `(${fmt(b.x1, 2)}, ${fmt(b.y1, 2)}) → (${fmt(b.x2, 2)}, ${fmt(b.y2, 2)}) m`],
+            ['Length', `${fmt(L, 3)} m c/c`],
+            ['Carries a wall', b.on_wall ? 'yes' : 'no'],
+            ...(b.note ? ([['Note', b.note]] as [string, string][]) : []),
+          ]}
+        />
+      </div>
+
+      <h4>Per level <span className="h4-note">section util · steel req/prov</span></h4>
+      <div className="table-wrap">
+        <table className="data dense">
+          <thead>
+            <tr>
+              <th>Level</th>
+              <th className="num">b × D</th>
+              <th>Bottom</th>
+              <th className="num" title="section util = max(Mu/Mu,lim, τv/0.9τc,max)">Section</th>
+              <th className="num" title="steel required / provided (exported util)">Steel r/p</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...b.levels].reverse().map((l) => (
+              <tr
+                key={l.level}
+                className={`clickable-row ${l.level === level ? 'selected' : ''}`}
+                onClick={() => onSelect({ kind: 'beam', id: b.id, level: l.level })}
+              >
+                <td>{l.level}</td>
+                <td className="num">{size(l.b, l.D)}</td>
+                <td>{l.bottom}</td>
+                <td className={`num ${(l.section_util ?? 0) > 1 ? 'txt-warn' : ''}`}>{fmt(l.section_util, 3)}</td>
+                <td className="num">{fmt(l.util, 3)}</td>
+                <td><StatusTag status={l.status} checks={l.checks} compact /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {[...b.levels].reverse().map((l) => {
+        return (
+          <details key={l.level} className="storey-detail" open={l.level === level || (!level && b.levels.length === 1)}>
+            <summary>
+              <span className="summary-title">{l.level}</span>
+              <span className="muted small">z {fmt(l.z, 2)} m · {size(l.b, l.D)}</span>
+              <StatusTag status={l.status} checks={l.checks} />
+            </summary>
+            <KV
+              rows={[
+                ['Span', `L ${fmtInt(l.L)} mm c/c · clear ${fmtInt(l.Lc)} mm`],
+                ['Bottom', l.bottom],
+                ['Top continuous', l.top_cont],
+                ['Top extra L / R', `${l.top_L} / ${l.top_R}`],
+                ['Stirrups', `${l.stir_end} over ${fmtInt(l.end_zone)} mm at ends, ${l.stir_mid} mid`],
+                ['Torsion', `Tu ${fmt(l.Tu, 2)} kN·m${l.torsion ? ' · designed for torsion' : ' · below threshold'}`],
+                [
+                  'Section util',
+                  <span className={(l.section_util ?? 0) > 1 ? 'txt-warn' : ''}>
+                    {fmt(l.section_util, 3)}
+                    {(l.section_util ?? 0) > 1 ? ' · doubly reinforced / near shear limit' : ''}
+                  </span>,
+                ],
+                ['Steel req/prov', fmt(l.util, 3)],
+              ]}
+            />
+            <table className="data dense mt">
+              <thead>
+                <tr>
+                  <th>Mu (kN·m)</th>
+                  <th className="num">Left</th>
+                  <th className="num">Mid</th>
+                  <th className="num">Right</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>hogging</td><td className="num">{fmt(l.Mu?.L?.hog, 1)}</td><td className="num">{fmt(l.Mu?.M?.hog, 1)}</td><td className="num">{fmt(l.Mu?.R?.hog, 1)}</td></tr>
+                <tr><td>sagging</td><td className="num">{fmt(l.Mu?.L?.sag, 1)}</td><td className="num">{fmt(l.Mu?.M?.sag, 1)}</td><td className="num">{fmt(l.Mu?.R?.sag, 1)}</td></tr>
+              </tbody>
+            </table>
+            <table className="data dense mt">
+              <thead>
+                <tr><th>Vu (kN)</th><th className="num">end</th><th className="num">mid</th><th className="num">analysis</th><th className="num">sway</th></tr>
+              </thead>
+              <tbody>
+                <tr><td></td><td className="num">{fmt(l.Vu?.end, 1)}</td><td className="num">{fmt(l.Vu?.mid, 1)}</td><td className="num">{fmt(l.Vu?.analysis, 1)}</td><td className="num">{fmt(l.Vu?.sway, 1)}</td></tr>
+              </tbody>
+            </table>
+            <table className="data dense mt">
+              <thead>
+                <tr><th>Steel (mm²)</th><th className="num">required</th><th className="num">provided</th><th className="num">req/prov</th></tr>
+              </thead>
+              <tbody>
+                {([
+                  ['top, left support', l.req?.top_L, l.prov?.top_L || l.prov?.top_cont],
+                  ['top, right support', l.req?.top_R, l.prov?.top_R || l.prov?.top_cont],
+                  ['top, mid-span', Math.max(l.req?.top_M ?? 0, l.req?.min ?? 0), l.prov?.top_cont],
+                  ['bottom', l.req?.bot, l.prov?.bot],
+                ] as [string, number | undefined, number | undefined][]).map(([k, r, p]) => (
+                  <tr key={k}>
+                    <td>{k}</td>
+                    <td className="num">{fmtInt(r)}</td>
+                    <td className="num">{fmtInt(p)}</td>
+                    <td className={`num ${r !== undefined && p && r / p > 1 ? 'txt-fail' : ''}`}>{r !== undefined && p ? fmt(r / p, 3) : '–'}</td>
+                  </tr>
+                ))}
+                <tr className="muted"><td>minimum</td><td className="num">{fmtInt(l.req?.min)}</td><td></td><td></td></tr>
+              </tbody>
+            </table>
+            <p className="muted small">
+              Section util = max(Mu/Mu,lim, τv/0.9τc,max): above 1.00 the section needs compression steel or is close to the shear
+              limit; it does not fail. Steel req/prov is the exported <code>util</code>. Pass/fail comes from status and the checks below.
+            </p>
+            <ChecksList checks={l.checks} />
+          </details>
+        );
+      })}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function SlabPanel({ s, data, onSelect }: { s: Slab; data: Results; onSelect: (sel: Selection) => void }) {
+  const same = data.slabs.filter((x) => x.id === s.id);
+  const edges = s.continuity
+    ? (['N', 'S', 'E', 'W'] as const).map((k) => `${k} ${s.continuity?.[k] ? 'continuous' : 'discontinuous'}`).join(' · ')
+    : null;
+  return (
+    <>
+      <div className="insp-summary">
+        <StatusTag status={s.status} checks={s.checks} />
+        <KV
+          rows={[
+            ['Room / kind', `${s.label ?? '–'} · ${s.kind}${s.occupancy ? ` (${s.occupancy})` : ''}`],
+            ['Extent', `(${fmt(s.x0, 2)}, ${fmt(s.y0, 2)}) – (${fmt(s.x1, 2)}, ${fmt(s.y1, 2)}) m`],
+            ['lx × ly', `${size(s.lx, s.ly)} mm`],
+            ['Thickness D', `${fmtInt(s.D)} mm`],
+            ['Case', s.case],
+            ...(edges ? ([['Edges', edges]] as [string, string][]) : []),
+            ...(s.edge ? ([['Supported edge', s.edge]] as [string, string][]) : []),
+            ['wu (factored)', `${fmt(s.wu, 2)} kN/m²`],
+          ]}
+        />
+      </div>
+      <h4>Steel and moments</h4>
+      <table className="data dense">
+        <thead>
+          <tr><th>Position</th><th>Steel</th><th className="num">Mu (kN·m/m)</th></tr>
+        </thead>
+        <tbody>
+          {[...new Set([...Object.keys(s.steel ?? {}), ...Object.keys(s.Mu ?? {})])].map((k) => (
+            <tr key={k}>
+              <td className="mono">{k}</td>
+              <td>{s.steel?.[k] ?? '–'}</td>
+              <td className="num">{fmt(s.Mu?.[k], 2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h4>Checks</h4>
+      <ChecksList checks={s.checks} />
+      {same.length > 1 && (
+        <>
+          <h4>{s.id} on other levels</h4>
+          <table className="data dense">
+            <thead><tr><th>Level</th><th className="num">D</th><th>Steel</th><th>Status</th></tr></thead>
+            <tbody>
+              {same.map((x) => (
+                <tr key={x.level} className={`clickable-row ${x.level === s.level ? 'selected' : ''}`} onClick={() => onSelect({ kind: 'slab', id: x.id, level: x.level })}>
+                  <td>{x.level}</td>
+                  <td className="num">{fmtInt(x.D)}</td>
+                  <td className="small">{Object.values(x.steel ?? {}).join(' · ')}</td>
+                  <td><StatusTag status={x.status} checks={x.checks} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) => void }) {
+  return (
+    <>
+      <div className="insp-summary">
+        <StatusTag status={f.status} checks={f.checks} />
+        <KV
+          rows={[
+            ['Column', <button type="button" className="link" onClick={() => onSelect({ kind: 'column', id: f.column })}>{f.column}</button>],
+            ['Centre', `x ${fmt(f.x, 3)}, y ${fmt(f.y, 3)} m`],
+            ['Plan size Bx × By', `${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m`],
+            ['Depth D', `${fmtInt(f.D)} mm`],
+            ['Bars along X', f.bars_x],
+            ['Bars along Y', f.bars_y],
+            ['P service', `${fmt(f.P_service, 1)} kN`],
+            ['Pu', `${fmt(f.Pu, 1)} kN`],
+            ['qu (net factored)', `${fmt(f.qu, 1)} kN/m²`],
+            ['Combined with', f.combined_with?.length ? f.combined_with.join(', ') : '–'],
+          ]}
+        />
+      </div>
+      <h4>Checks</h4>
+      <ChecksList checks={f.checks} />
+    </>
+  );
+}

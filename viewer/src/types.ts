@@ -1,0 +1,611 @@
+/**
+ * Types for the plan2struct engine output, schema `plan2struct/results@1`.
+ *
+ * Written against a real results.json (engine 0.1.0). Units, unless noted:
+ *   plan coordinates, levels, storey heights ........ m
+ *   member sizes inside design arrays (b, d, D, L) .. mm
+ *   forces ........................................... kN
+ *   moments .......................................... kN·m
+ *   steel areas ...................................... mm²
+ *   pressures / loads per area ....................... kN/m²
+ *
+ * The exporter rounds every float to 4 dp and writes non-finite floats as
+ * `null`, so a few numeric fields that can be missing are typed `number | null`.
+ */
+
+export const SCHEMA_ID = 'plan2struct/results@1';
+
+/** One code check. `warn: true` with `ok: false` is an advisory, not a failure. */
+export interface Check {
+  ok: boolean;
+  text: string;
+  warn?: boolean;
+}
+
+/** Engine status strings seen in the design modules: ok | fail | combine (footings). */
+export type MemberStatus = 'ok' | 'fail' | 'combine' | (string & {});
+
+export type LevelKind = 'foundation' | 'plinth' | 'floor' | 'roof';
+
+export interface Level {
+  name: string;
+  /** Level of the floor, m (top of footing for Foundation). */
+  z: number;
+  kind: LevelKind | (string & {});
+  /** Architectural sheet whose walls stand on this level; null for Foundation. */
+  sheet: string | null;
+  /** Height of the storey above this level, m. */
+  storey_height: number;
+}
+
+export interface DesignBasis {
+  zone: string;
+  soil: number;
+  importance: number;
+  response_reduction: number;
+  frame_type: string;
+  basic_wind_speed: number;
+  terrain: number;
+  force_coefficient: number;
+  sbc: number;
+  sbc_seismic_increase: number;
+  fck_beam: number;
+  fck_column: number;
+  fck_slab: number;
+  fck_footing: number;
+  fy: number;
+  exposure: string;
+  cover_slab: number;
+  cover_beam: number;
+  cover_column: number;
+  cover_footing: number;
+  floor_finish: number;
+  terrace_finish: number;
+  sunk_fill: number;
+  stair_dead: number;
+  wall_material: string;
+  open_storey_factor: number;
+  max_span: number;
+  foundation_depth: number;
+  footing_thickness_min: number;
+  min_column: [number, number];
+  [extra: string]: unknown;
+}
+
+/** [x0, y0, x1, y1] in metres. */
+export type Rect = [number, number, number, number];
+
+export interface Tank {
+  level: string;
+  /** kN/m² */
+  load: number;
+  note: string;
+  rect: Rect;
+}
+
+export interface Project {
+  name: string;
+  basis: DesignBasis;
+  levels: Level[];
+  plot: Rect | null;
+  structure_sheet?: string;
+  tank: Tank | null;
+  /** Slab thickness per level name, m. */
+  slab_thickness: Record<string, number>;
+}
+
+export interface Opening {
+  kind: 'door' | 'window' | 'opening' | (string & {});
+  /** Distance along the wall from (x1, y1), m. */
+  start: number;
+  end: number;
+  sill: number;
+  head: number;
+}
+
+export interface Wall {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** thickness, m */
+  t: number;
+  openings: Opening[];
+}
+
+export interface DrawingLabel {
+  text: string;
+  x: number;
+  y: number;
+}
+
+export interface Drawing {
+  walls: Wall[];
+  labels: DrawingLabel[];
+  /** Layer name (e.g. A-PLOT, A-STAIR) to rectangles. Entries may be null. */
+  rects: Record<string, (Rect | null)[]>;
+  warnings: string[];
+}
+
+/** [grid name, position in m] */
+export type GridLine = [string, number];
+
+export interface Grids {
+  x: GridLine[];
+  y: GridLine[];
+}
+
+export interface Panel {
+  id: string;
+  kind: 'slab' | 'stair' | 'lift' | 'cantilever' | (string & {});
+  label: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  occupancy: Record<string, unknown> | string;
+  support_beam: string | null;
+  edge: string | null;
+}
+
+export interface Governing {
+  P: number | null;
+  Mx: number | null;
+  My: number | null;
+  combo: string | null;
+  end: string | null;
+}
+
+export interface TieDetail {
+  dia: number;
+  s_lo: number;
+  s_out: number;
+  lo: number;
+  legs_long: number;
+  legs_short: number;
+  h: number;
+  Ash: number;
+  [extra: string]: unknown;
+}
+
+export interface ColumnStorey {
+  /** Name of the level at the bottom of this storey. */
+  level: string;
+  /** e.g. "Plinth to First" */
+  storey: string;
+  z0: number;
+  z1: number;
+  /** mm, along global X */
+  b: number;
+  /** mm, along global Y */
+  d: number;
+  /** bar mark, e.g. "14-12" (number-diameter) */
+  main: string;
+  ties: string;
+  /** mm² */
+  asc: number;
+  /** steel percentage */
+  p: number;
+  /** biaxial interaction ratio, IS 456 cl 39.6 (<= 1 passes) */
+  util: number;
+  status: MemberStatus;
+  governing: Governing;
+  Vu: number;
+  tie_detail: TieDetail | null;
+  checks: Check[];
+}
+
+export interface Column {
+  id: string;
+  x: number;
+  y: number;
+  /** m, along global X */
+  b: number;
+  /** m, along global Y */
+  d: number;
+  reason: string;
+  storeys: ColumnStorey[];
+}
+
+export interface HogSag {
+  hog: number;
+  sag: number;
+}
+
+export interface BeamLevel {
+  level: string;
+  z: number;
+  /** mm */
+  b: number;
+  /** mm, overall depth */
+  D: number;
+  /** centre-to-centre length, mm */
+  L: number;
+  /** clear span, mm */
+  Lc: number;
+  bottom: string;
+  top_cont: string;
+  top_L: string;
+  top_R: string;
+  stir_end: string;
+  stir_mid: string;
+  /** mm */
+  end_zone: number;
+  /** kN·m at left support, mid-span, right support */
+  Mu: { L?: HogSag; M?: HogSag; R?: HogSag; [k: string]: HogSag | undefined };
+  /** kN */
+  Vu: { end: number; mid: number; analysis: number; sway: number };
+  /** kN·m */
+  Tu: number;
+  torsion: boolean;
+  /** mm² required */
+  req: { top_L: number; top_R: number; top_M: number; bot: number; min: number };
+  /** mm² provided */
+  prov: { bot: number; top_L: number; top_R: number; top_cont: number };
+  /**
+   * Steel required / provided (max over positions). Sits near 0.95–1.0 for any
+   * economical design, so it is shown but not used for colouring.
+   */
+  util: number;
+  /**
+   * Section utilisation = max(Mu / Mu,lim, τv / 0.9 τc,max). Above 1.0 means the
+   * section is doubly reinforced or near the shear limit, not that it fails.
+   * Added after the first results@1 files; absent in older ones.
+   */
+  section_util?: number | null;
+  status: MemberStatus;
+  checks: Check[];
+}
+
+export interface Beam {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  group: 'plinth' | 'floor' | (string & {});
+  /** e.g. "H-D", "V-3", "PH-A" */
+  line: string;
+  on_wall: boolean;
+  note: string;
+  levels: BeamLevel[];
+}
+
+export interface Slab {
+  id: string;
+  level: string;
+  kind: 'slab' | 'cantilever' | (string & {});
+  /** absent on cantilevers */
+  label?: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** mm */
+  lx: number;
+  ly: number;
+  /** mm */
+  D: number;
+  /** IS 456 Table 26 case text, or "cantilever" */
+  case: string;
+  /** cantilevers only: supported edge N|S|E|W */
+  edge?: string | null;
+  /** keys differ by kind: x_mid/x_sup/y_mid/y_sup (two-way) or top_main/dist (cantilever) */
+  steel: Record<string, string>;
+  /** kN·m per m, keys as `steel` (or `support`) */
+  Mu: Record<string, number>;
+  /** kN/m² factored */
+  wu: number;
+  /** two-way slabs only */
+  continuity?: Partial<Record<'N' | 'S' | 'E' | 'W', boolean>>;
+  occupancy?: string;
+  status: MemberStatus;
+  checks: Check[];
+}
+
+export interface Footing {
+  id: string;
+  column: string;
+  x: number;
+  y: number;
+  /** m */
+  Bx: number;
+  By: number;
+  /** mm */
+  D: number;
+  bars_x: string;
+  bars_y: string;
+  /** kN */
+  P_service: number;
+  Pu: number;
+  /** kN/m², factored net upward pressure */
+  qu: number;
+  combined_with: string[];
+  status: MemberStatus;
+  checks: Check[];
+}
+
+export interface ScwbJoint {
+  /** "Level:ColumnId" */
+  joint: string;
+  dir: 'X' | 'Y' | (string & {});
+  Mc: number;
+  Mb: number;
+  ratio: number;
+  ok: boolean;
+}
+
+export interface ModalMode {
+  mode: number;
+  /** s */
+  T: number;
+  /** mass participation fractions (0..1) */
+  mx: number;
+  my: number;
+  mrz: number;
+  sum_x: number;
+  sum_y: number;
+  dominant: string;
+}
+
+export interface SeismicDirection {
+  Ta: number;
+  Sa_g: number;
+  Ah: number;
+  VB_static: number;
+  VB_min: number;
+  VB_rsa: number;
+  VB_design: number;
+  /** scale applied to the RSA result */
+  scale: number;
+  /** lateral force per level (same order as seismic.levels), kN */
+  Q: number[];
+  storey_shear: { level: string; V: number }[];
+}
+
+export interface SeismicLevel {
+  level: string;
+  /** height above base, m */
+  h: number;
+  /** seismic weight, kN */
+  W: number;
+  /** centre of mass [x, y], m */
+  cm: [number, number];
+}
+
+export interface Seismic {
+  W: number;
+  h: number;
+  zone: string;
+  Z: number;
+  I: number;
+  R: number;
+  soil: number;
+  dynamic_required: boolean;
+  X: SeismicDirection;
+  Y: SeismicDirection;
+  levels: SeismicLevel[];
+  [extra: string]: unknown;
+}
+
+export interface DriftRow {
+  storey: string;
+  /** m */
+  h: number;
+  /** storey drift, m */
+  drift_X: number;
+  drift_Y: number;
+  /** drift / h */
+  ratio_X: number;
+  ratio_Y: number;
+  /** max / average drift (torsional irregularity indicator) */
+  torsion_X: number;
+  torsion_Y: number;
+  ok: boolean;
+}
+
+export interface WindRow {
+  level: string;
+  h: number;
+  /** design wind pressure, kN/m² */
+  pd_x: number;
+  pd_y: number;
+  /** kN */
+  Fx: number;
+  Fy: number;
+}
+
+export interface Wind {
+  rows: WindRow[];
+  Vx: number;
+  Vy: number;
+  basis: string;
+}
+
+export interface Analysis {
+  gravity_check: Record<string, { applied: number; reactions: number }>;
+  modal: ModalMode[];
+  seismic: Seismic;
+  drift: DriftRow[];
+  wind: Wind | null;
+  open_storey: { storey: string; top: string; wall_ratio: number } | null;
+}
+
+export interface Model3DElement {
+  n1: number;
+  n2: number;
+  kind: 'column' | 'beam' | (string & {});
+  /** "Level:MemberId", e.g. "Foundation:C1" (bottom level for columns) or "Plinth:PB1" */
+  tag: string;
+}
+
+export interface Model3DMode {
+  mode: number;
+  T: number;
+  /** [dx, dy, dz] per node, normalised so the largest component is 1 */
+  disp: [number, number, number][];
+}
+
+export interface Model3D {
+  /** [x, y, z] in m, z up */
+  nodes: [number, number, number][];
+  elements: Model3DElement[];
+  modes: Model3DMode[];
+}
+
+export interface Summary {
+  counts: {
+    columns: number;
+    beam_spans: number;
+    beam_designs: number;
+    column_designs: number;
+    slab_designs: number;
+    footings: number;
+    levels: number;
+  };
+  fails: { beams: number; columns: number; slabs: number; footings: number };
+  all_pass: boolean;
+  T1: number;
+  W: number;
+  VB_X: number;
+  VB_Y: number;
+  max_drift_ratio: number;
+  iterations: number;
+  converged: boolean;
+  seconds: number;
+}
+
+export interface HistoryEntry {
+  iteration: number;
+  /** e.g. "B1@First -> 280x400", "C9 -> 400x450" */
+  changes: string[];
+  fails: Record<string, number>;
+  T1: number;
+  W: number;
+}
+
+export interface Note {
+  severity: 'error' | 'warning' | 'info' | 'limit' | (string & {});
+  code: string;
+  message: string;
+  /** member id or empty; sometimes absent */
+  where?: string;
+}
+
+/** Design loads per panel and level (kN/m², t in m). */
+export interface PanelLoad {
+  level: string;
+  panel: string;
+  kind: string;
+  occupancy: string;
+  rooms: string[];
+  dead: number;
+  live: number;
+  mode: string;
+  t: number;
+}
+
+export interface ColumnTypeStorey {
+  level: string;
+  storey: string;
+  from: number;
+  to: number;
+  size: string;
+  main: string;
+  p: number;
+  ties: string;
+  util: number;
+  status: MemberStatus;
+}
+
+export interface Schedules {
+  columns?: { type: string; columns: string[]; b: number; d: number; storeys: ColumnTypeStorey[] }[];
+  beams?: Record<string, unknown>[];
+  slabs?: Record<string, unknown>[];
+  footings?: {
+    type: string;
+    footings: string[];
+    columns: string[];
+    size: string;
+    Bx: number;
+    By: number;
+    D: number;
+    bars_x: string;
+    bars_y: string;
+    status: MemberStatus;
+  }[];
+}
+
+export interface QuantityRow {
+  no: number;
+  section: string;
+  item: string;
+  unit: string;
+  qty: number;
+  note: string;
+}
+
+export interface Quantities {
+  rows: QuantityRow[];
+  conventions?: string[];
+  concrete_m3: number;
+  steel_kg: number;
+  kg_per_m3: number;
+  slab_area_m2?: number;
+  steel_kg_per_m2?: number;
+  concrete_m3_per_m2?: number;
+  /** bar diameter (mm, as string key) -> kg */
+  steel_by_dia: Record<string, number>;
+  /** member type -> diameter -> kg */
+  steel_by_type: Record<string, Record<string, number>>;
+}
+
+export interface BbsSummary {
+  rows: number;
+  total_kg: number;
+  by_dia: Record<string, number>;
+  by_type: Record<string, Record<string, number>>;
+}
+
+export interface Results {
+  schema: string;
+  engine_version: string;
+  generated: string;
+  status: string;
+  project: Project;
+  drawings: Record<string, Drawing>;
+  grids: Grids;
+  panels: Panel[];
+  columns: Column[];
+  beams: Beam[];
+  slabs: Slab[];
+  footings: Footing[];
+  scwb?: ScwbJoint[];
+  analysis: Analysis;
+  model3d: Model3D;
+  summary: Summary;
+  history: HistoryEntry[];
+  notes: Note[];
+  limitations: string[];
+  /* optional, added after the first results@1 files */
+  panel_loads?: PanelLoad[];
+  schedules?: Schedules;
+  quantities?: Quantities;
+  bbs_summary?: BbsSummary;
+}
+
+/* ------------------------------------------------------------------ */
+/* Viewer-side types                                                   */
+/* ------------------------------------------------------------------ */
+
+export type MemberKind = 'column' | 'beam' | 'slab' | 'footing';
+
+/**
+ * A selected member. `level` is the plan level the user picked it from
+ * (columns: storey whose bottom level is `level`; beams/slabs: that level).
+ */
+export interface Selection {
+  kind: MemberKind;
+  id: string;
+  level?: string;
+}

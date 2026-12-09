@@ -1,0 +1,17 @@
+[package]
+name = "p2s-verify"
+description = "Closed-form verification problems for the analysis kernel."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+p2s-geom.workspace = true
+p2s-model.workspace = true
+p2s-analysis.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

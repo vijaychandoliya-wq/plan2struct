@@ -1,0 +1,51 @@
+"""Deliverables: results JSON, schedules, BBS, BOQ, DXF drawings and the HTML report."""
+from __future__ import annotations
+
+import json
+import os
+
+from . import bbs as _bbs
+from . import boq as _boq
+from . import drawings as _drawings
+from . import report as _report
+from . import results_json as _rj
+from . import schedules as _sched
+
+
+def write_all(job, out_dir: str, drawings: bool = True) -> dict:
+    """Write every deliverable for a finished pipeline job into out_dir; returns the manifest."""
+    os.makedirs(out_dir, exist_ok=True)
+    bars = _bbs.build(job)
+    sched = _sched.build(job)
+    qty = _boq.build(job, bars)
+    extras = {
+        "schedules": {"columns": sched["columns"]["types"], "beams": sched["beams"], "slabs": sched["slabs"],
+                      "footings": sched["footings"]["types"]},
+        "quantities": qty,
+        "bbs_summary": {"rows": len(bars.rows), "total_kg": bars.total_kg(), "by_dia": bars.by_dia(),
+                        "by_type": bars.by_type()},
+    }
+    doc = _rj.build(job, extras)
+    files = []
+
+    def out(name):
+        files.append(name)
+        return os.path.join(out_dir, name)
+
+    with open(out("results.json"), "w") as fh:
+        json.dump(doc, fh, separators=(",", ":"))
+    _sched.write_csv(out("schedule-columns.csv"), sched["columns"]["rows"])
+    _sched.write_csv(out("schedule-beams.csv"), sched["beams"])
+    _sched.write_csv(out("schedule-slabs.csv"), sched["slabs"])
+    _sched.write_csv(out("schedule-footings.csv"), sched["footings"]["rows"])
+    _sched.write_csv(out("bbs.csv"), bars.rows)
+    _sched.write_csv(out("boq.csv"), qty["rows"])
+    with open(out("report.html"), "w", encoding="utf-8") as fh:
+        fh.write(_report.build(doc, sched, qty, bars))
+    if drawings:
+        for p in _drawings.build(job, sched, os.path.join(out_dir, "drawings")):
+            files.append(os.path.relpath(p, out_dir))
+    manifest = {"files": files, "summary": doc["summary"]}
+    with open(os.path.join(out_dir, "manifest.json"), "w") as fh:
+        json.dump(manifest, fh, indent=1)
+    return manifest

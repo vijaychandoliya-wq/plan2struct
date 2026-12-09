@@ -1,0 +1,278 @@
+"""Beam design to IS 456:2000 (flexure Annex G, shear cl 40, torsion cl 41, deflection cl 23.2.1)
+with IS 13920:2016 ductile detailing (cl 6). Analysis results in kN, m; design in N, mm."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from ..codes import is456, is13920
+from .common import BAR_AREA, ceil_to, choose_bars, envelope, floor_to
+
+LINK = 8
+MIN_LINK_SPACING = 65      # practical minimum for concreting
+
+
+def _moment_capacity(model):
+    """is456.moment_capacity, or its Rust port (same numbers) when the frame runs on Rust."""
+    if model.frame.solver == "rust":
+        from ..analysis.frame3d import rust_core
+        return rust_core().is456.moment_capacity
+    return is456.moment_capacity
+
+
+def _tension_req(mu: float, fck, fy, b, d, dc):
+    """Required tension steel and any compression steel for moment mu (N.mm)."""
+    if mu <= 0:
+        return 0.0, 0.0
+    r = is456.design_flexure(mu, fck, fy, b, d, dc)
+    return r.ast, r.asc
+
+
+def _top_extra(req, n_c, dia_c, b, cover, link):
+    """Extra top bars at a support beyond the continuous ones: returns (n, dia) or (0, 0) or None."""
+    have = n_c * BAR_AREA[dia_c]
+    if have >= req - 1e-6:
+        return 0, 0
+    best = None
+    for dia in (12, 16, 20, 25):
+        if dia < dia_c - 4:
+            continue
+        n = math.ceil((req - have) / BAR_AREA[dia] - 1e-9)
+        tot = n_c + n
+        biggest = max(dia, dia_c)
+        clear = (b - 2 * cover - 2 * link - n_c * dia_c - n * dia) / max(tot - 1, 1)
+        if n > 4 or clear < max(biggest, 25):
+            continue
+        prov = n * BAR_AREA[dia]
+        if best is None or (prov, n) < best[0]:
+            best = ((prov, n), (n, dia))
+    return best[1] if best else None
+
+
+def _target_size(b, D, Lc, m_max, v_max, fck, fy, cover=30.0):
+    """Section (b, D) in metres that keeps Mu <= 0.85 Mu,lim and tau_v <= 0.9 tau_c,max.
+    Deepens up to 600 mm (or clear span/4 for short beams), then widens up to 400 mm."""
+    q = is456.mu_lim(fck, fy, 1.0, 1.0)            # Mu,lim / (b d^2)
+    tcm = is456.tau_c_max(fck)
+    d_cap = max(min(600.0, max(Lc / 4, 400.0)), D) - cover - 16
+    for bb in [b] + [w for w in (300.0, 350.0, 400.0) if w > b]:
+        d_m = math.sqrt(m_max / (0.85 * q * bb))
+        d_v = v_max / (0.9 * tcm * bb)
+        d_req = max(d_m, d_v, D - cover - 16)
+        if d_req <= d_cap + 1e-6 or bb == 400.0:
+            D_new = min(max(D, ceil_to(d_req + cover + 16, 50)), 750.0)
+            return {"b": max(b, bb) / 1000, "D": D_new / 1000}
+    return {"b": b / 1000, "D": min(D + 50, 750.0) / 1000}
+
+
+
+def design_beam(key: str, bm, e: int, model, res, cmb: list[dict], chain: dict | None = None) -> dict:
+    """chain: for a beam span made of several pieces between columns (beam-on-beam nodes inside),
+    {"sway": capacity shear from the column-face hinges (N), "Lc": clear span between columns (mm)}."""
+    basis = model.project.basis
+    lay = res.layout
+    sl = lay.beam[e]
+    xs = lay.xs[e]
+    n = len(xs)
+    hi, lo = envelope(cmb, sl)
+    M_sag = np.maximum(hi[:n], 0) * 1e6
+    M_hog = np.maximum(-lo[:n], 0) * 1e6
+    V = np.maximum(np.abs(hi[n:2 * n]), np.abs(lo[n:2 * n])) * 1e3
+    T = np.maximum(np.abs(hi[2 * n:]), np.abs(lo[2 * n:])) * 1e6
+    g12 = (1.2 * (res.vec["DL"] + res.vec["LL"]))[sl][n:2 * n] * 1e3
+
+    fck, fy = basis.fck_beam, basis.fy
+    cover = basis.cover_beam
+    bb, DD = bm.size(key.split(":")[0])
+    b, D = bb * 1000, DD * 1000
+    d = D - cover - LINK - 8
+    dc = cover + LINK + 8
+    Lc = (xs[-1] - xs[0]) * 1000
+    checks, status = [], "ok"
+    resize = None
+
+    def fail(msg, action="deepen"):
+        nonlocal status, resize
+        status = "fail"
+        resize = resize or action
+        checks.append({"ok": False, "text": msg})
+
+    # torsion -> equivalent moment and shear (cl 41.4.2, 41.3.1)
+    Tu = float(T.max())
+    Mt = Tu * (1 + D / b) / 1.7 if Tu > 1e6 else 0.0
+    tors = Mt > 0
+
+    sec = {"L": 0, "R": n - 1}
+    top_req, bot_req, moments = {}, {}, {}
+    for s, i in sec.items():
+        moments[s] = (float(M_hog[i]), float(M_sag[i]))
+    moments["M"] = (float(M_hog[1:-1].max()), float(M_sag[1:-1].max()))
+    for s, (mh, ms) in moments.items():
+        at, ac = _tension_req(mh + Mt if (mh > 0 or tors) else 0, fck, fy, b, d, dc)
+        ab, ab_c = _tension_req(ms + Mt if (ms > 0 or tors) else 0, fck, fy, b, d, dc)
+        top_req[s] = max(at, ab_c)
+        bot_req[s] = max(ab, ac)
+
+    a_min = max(is456.ast_min_beam(fy, b, d), is13920.beam_rho_min(fck, fy) * b * d)
+    a_max = is13920.BEAM_RHO_MAX * b * d
+    top_max_face = max(top_req["L"], top_req["R"])
+    # IS 13920 cl 6.2.3: bottom at a face >= 1/2 top at that face; any section >= 1/4 of max top at faces
+    bot_need = max(bot_req["L"], bot_req["R"], bot_req["M"], 0.5 * top_req["L"], 0.5 * top_req["R"],
+                   0.25 * top_max_face, a_min)
+    topc_need = max(0.25 * top_max_face, a_min, top_req["M"])
+    for s in ("L", "R"):
+        top_req[s] = max(top_req[s], a_min)
+
+    bot = choose_bars(bot_need, b, cover, LINK, nmax=5)
+    topc = choose_bars(topc_need, b, cover, LINK, dias=(12, 16, 20, 25), nmax=4)
+    if bot is None or topc is None:
+        fail("flexural steel does not fit in one layer; widen the beam", "widen")
+        bot = bot or (5, 25)
+        topc = topc or (2, 20)
+    ext = {}
+    for s in ("L", "R"):
+        x = _top_extra(top_req[s], topc[0], topc[1], b, cover, LINK)
+        if x is None:
+            fail(f"support top steel at {s} end does not fit in one layer; widen the beam", "widen")
+            x = (4, 25)
+        ext[s] = x
+    a_bot = bot[0] * BAR_AREA[bot[1]]
+    a_topc = topc[0] * BAR_AREA[topc[1]]
+    a_top = {s: a_topc + ext[s][0] * BAR_AREA.get(ext[s][1], 0) for s in ("L", "R")}
+    for s in ("L", "R"):
+        if a_top[s] > a_max or a_bot > a_max:
+            fail(f"steel ratio above 2.5 % (IS 13920 cl 6.2.2) at {s}")
+    for s, (mh, ms) in moments.items():
+        mlim = is456.mu_lim(fck, fy, b, d)
+        if max(mh, ms) + Mt > 1.5 * mlim:
+            fail(f"moment {max(mh, ms) / 1e6:.0f} kNm well above Mu,lim {mlim / 1e6:.0f} kNm at {s}; deepen")
+
+    # capacity-design shear, IS 13920 cl 6.3.3
+    # hinge capacities with the provided steel (doubly reinforced, strain compatibility)
+    m_cap = _moment_capacity(model)
+    cap = {s: (m_cap(a_top[s], a_bot, fck, fy, b, d, dc),
+               m_cap(a_bot, a_top[s], fck, fy, b, d, dc)) for s in ("L", "R")}
+    sway = is13920.CAPACITY_SHEAR_FACTOR * max(cap["L"][0] + cap["R"][1], cap["L"][1] + cap["R"][0]) / Lc
+    if chain is not None:
+        sway = chain["sway"]
+    v_end = max(V[0], abs(g12[0]) + sway, V[-1], abs(g12[-1]) + sway)
+    x2d = 2 * d / 1000 + xs[0]
+    g_mid = float(np.interp(x2d, xs, np.abs(g12))) if xs[-1] - xs[0] > 4 * d / 1000 else abs(g12[0])
+    v_mid = max(float(V[1:-1].max()), g_mid + sway)
+
+    stir = {}
+    for zone, vu, pt_ast in (("end", v_end, max(a_top["L"], a_top["R"])), ("mid", v_mid, a_bot)):
+        ve = vu + (1.6 * Tu / b if tors else 0.0)
+        tv = ve / (b * d)
+        tcm = is456.tau_c_max(fck)
+        pt = 100 * pt_ast / (b * d)
+        tc = is456.tau_c(pt, fck)
+        if tv > tcm:
+            fail(f"shear stress {tv:.2f} N/mm2 exceeds tau_c,max {tcm:.2f} in {zone} zone; enlarge section", "deepen")
+            stir[zone] = {"dia": 10, "legs": 2, "s": 75, "tv": tv, "tc": tc}
+            continue
+        done = None
+        fys = is456.stirrup_fy(fy)                                      # cl 40.4: links at most 415 N/mm2
+        for dia in (8, 10, 12):
+            asv = 2 * BAR_AREA[dia]
+            if tors:
+                b1 = b - 2 * (cover + dia) - 16
+                d1 = D - 2 * (cover + dia) - 16
+                s_t = asv / (Tu / (b1 * d1 * 0.87 * fys) + vu / (2.5 * d1 * 0.87 * fys))
+                s_m = 0.87 * fys * asv / ((tv - tc) * b) if tv > tc else math.inf
+                s_det = min(b1 + 2 * dia, (b1 + d1 + 4 * dia) / 4, 300)       # cl 26.5.1.7
+                s = min(s_t, s_m, s_det, 0.87 * fys * asv / (0.4 * b))
+            else:
+                s, _ = is456.stirrup_spacing(vu, fck, fy, b, d, pt, asv)
+            if zone == "end":
+                s = min(s, is13920.beam_end_hoop_spacing(d, min(bot[1], topc[1])))
+            else:
+                s = min(s, is13920.beam_mid_hoop_spacing(d))
+            s = floor_to(s, 5)
+            if s >= MIN_LINK_SPACING:
+                done = {"dia": dia, "legs": 2, "s": s, "tv": tv, "tc": tc}
+                break
+        if done is None:
+            fail(f"stirrups closer than {MIN_LINK_SPACING} mm needed in {zone} zone; enlarge section")
+            done = {"dia": 12, "legs": 2, "s": MIN_LINK_SPACING, "tv": tv, "tc": tc}
+        stir[zone] = done
+
+    # deflection, cl 23.2.1 (frame beams continuous at columns)
+    pt_mid = 100 * a_bot / (b * d)
+    pc_mid = 100 * a_topc / (b * d)
+    ok, act, allow = is456.span_depth_ok(Lc + d, d, "continuous", pt_mid, max(bot_req["M"], 1.0), a_bot, fy, pc_mid)
+    checks.append({"ok": bool(ok), "text": f"span/d {act:.1f} <= {allow:.1f} (IS 456 cl 23.2.1)"})
+    if not ok:
+        fail("span/depth limit exceeded", "deepen")
+    # IS 13920 geometry
+    if b < is13920.MIN_BEAM_WIDTH:
+        fail(f"width {b:.0f} < 200 mm (IS 13920 cl 6.1.2)", "widen")
+    if b / D < 0.3:
+        checks.append({"ok": False, "text": f"b/D {b / D:.2f} < 0.3 (IS 13920 cl 6.1.1)"})
+    Lframe = chain["Lc"] if chain else Lc
+    if D > Lframe / 4:
+        checks.append({"ok": False, "warn": True, "text": f"depth {D:.0f} > clear span/4 = {Lframe / 4:.0f} (IS 13920 cl 6.1.3); deep-beam effects ignored"})
+    ld = is456.development_length(max(bot[1], topc[1]), fy, basis.fck_column)
+    checks.append({"ok": True, "text": f"anchorage into exterior columns Ld + 10db = {ld + 10 * max(bot[1], topc[1]):.0f} mm (IS 13920 cl 6.2.5)"})
+
+    def bars(nd):
+        return f"{nd[0]}-{nd[1]}" if nd and nd[0] else "-"
+
+    return {
+        "key": key, "id": bm.id, "level": key.split(":")[0], "line": bm.line, "group": bm.group,
+        "b": b, "D": D, "d": d, "L": model.frame.length(e) * 1000, "Lc": Lc,
+        "x1": bm.x1, "y1": bm.y1, "x2": bm.x2, "y2": bm.y2,
+        "Mu": {s: {"hog": moments[s][0] / 1e6, "sag": moments[s][1] / 1e6} for s in moments},
+        "Vu": {"end": v_end / 1e3, "mid": v_mid / 1e3, "analysis": float(V.max()) / 1e3, "sway": sway / 1e3},
+        "Tu": Tu / 1e6,
+        "req": {"top_L": top_req["L"], "top_R": top_req["R"], "top_M": top_req["M"], "bot": bot_need, "min": a_min},
+        "bottom": list(bot), "top_cont": list(topc), "top_L": list(ext["L"]), "top_R": list(ext["R"]),
+        "prov": {"bot": a_bot, "top_L": a_top["L"], "top_R": a_top["R"], "top_cont": a_topc},
+        "text": {"bottom": bars(bot), "top_cont": bars(topc), "top_L": bars(ext["L"]), "top_R": bars(ext["R"]),
+                 "stir_end": f"2L-{stir['end']['dia']} @ {stir['end']['s']:.0f}",
+                 "stir_mid": f"2L-{stir['mid']['dia']} @ {stir['mid']['s']:.0f}"},
+        "stirrups": stir, "end_zone": 2 * d, "cap": {s: [c / 1e6 for c in cap[s]] for s in cap},
+        "util": float(max([top_req[s] / a_top[s] for s in ("L", "R")] + [topc_need / a_topc, bot_need / a_bot])),
+        # how hard the section works: > 1 means doubly reinforced or shear near the tau_c,max ceiling
+        "section_util": float(max((max(max(mh, ms) for mh, ms in moments.values()) + Mt) / is456.mu_lim(fck, fy, b, d),
+                                  max(st["tv"] for st in stir.values()) / (0.9 * is456.tau_c_max(fck)))),
+        "checks": checks, "status": status, "torsion": tors,
+        "resize": (_target_size(b, D, Lc, max(max(mh, ms) for mh, ms in moments.values()) + Mt,
+                                max(v_end, v_mid) + (1.6 * Tu / b if tors else 0.0), fck, fy) if resize != "widen"
+                   else {"b": min(b + 50, 400.0) / 1000 if b < 400 else b / 1000,
+                         "D": D / 1000 if b < 400 else min(D + 50, 750.0) / 1000}) if resize else None,
+    }
+
+
+def design_beams(model, res, cmb) -> dict:
+    out = {}
+    bid = {bm.id: bm for bm in model.scheme.beams}
+    for key, e in model.beam_el.items():
+        out[key] = design_beam(key, bid[key.split(":")[1]], e, model, res, cmb)
+    # spans with beam-on-beam nodes inside: capacity shear from the hinges at the column faces only
+    cols = {(round(c.x, 3), round(c.y, 3)): c for c in model.scheme.columns}
+    lines = {}
+    for key, d in out.items():
+        lines.setdefault((d["level"], d["line"]), []).append(key)
+    for (lvl, line), keys in lines.items():
+        keys.sort(key=lambda k: (out[k]["x1"], out[k]["y1"]))
+        chain = []
+        for k in keys:
+            chain.append(k)
+            end = (round(out[k]["x2"], 3), round(out[k]["y2"], 3))
+            if end in cols or k == keys[-1]:
+                start = (round(out[chain[0]]["x1"], 3), round(out[chain[0]]["y1"], 3))
+                if len(chain) > 1 and start in cols and end in cols:
+                    horiz = abs(out[k]["y1"] - out[k]["y2"]) < 1e-6
+                    half = lambda c: (c.b if horiz else c.d) / 2
+                    Lc = (sum(out[c]["L"] for c in chain) - 1000 * (half(cols[start]) + half(cols[end])))
+                    a, z = out[chain[0]], out[chain[-1]]
+                    sway = is13920.CAPACITY_SHEAR_FACTOR * 1e6 * max(a["cap"]["L"][0] + z["cap"]["R"][1],
+                                                                     a["cap"]["L"][1] + z["cap"]["R"][0]) / Lc
+                    for c in chain:
+                        out[c] = design_beam(c, bid[c.split(":")[1]], model.beam_el[c], model, res, cmb,
+                                             {"sway": sway, "Lc": Lc})
+                        out[c]["chain"] = chain
+                chain = []
+    return out

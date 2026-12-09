@@ -1,0 +1,626 @@
+import { usePalette } from '../theme/ThemeContext';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import type { Beam, BeamLevel, Column, ColumnStorey, Footing, Panel, Results, Selection, Slab, Wall } from '../types';
+import {
+  stateColor,
+  beamLevelAt,
+  beamColorValue,
+  columnStoreyAt,
+  fmt,
+  fmtInt,
+  memberColor,
+  reviewState,
+  type ColorMode,
+  type Index,
+  type ReviewState,
+} from '../lib';
+import { Legend } from '../components/Legend';
+
+interface Props {
+  data: Results;
+  idx: Index;
+  level: string;
+  setLevel: (l: string) => void;
+  selection: Selection | null;
+  onSelect: (s: Selection | null) => void;
+  colorMode: ColorMode;
+  setColorMode: (m: ColorMode) => void;
+  focus: { x: number; y: number; n: number } | null;
+}
+
+interface ViewState {
+  cx: number;
+  cy: number;
+  /** pixels per metre */
+  s: number;
+}
+
+type LayerKey = 'walls' | 'grids' | 'slabs' | 'beams' | 'columns' | 'footings' | 'labels';
+const LAYERS: { key: LayerKey; label: string }[] = [
+  { key: 'walls', label: 'Walls' },
+  { key: 'grids', label: 'Grids' },
+  { key: 'slabs', label: 'Slabs' },
+  { key: 'beams', label: 'Beams' },
+  { key: 'columns', label: 'Columns' },
+  { key: 'footings', label: 'Footings' },
+  { key: 'labels', label: 'Labels' },
+];
+
+const MIN_S = 4;
+const MAX_S = 2000;
+
+/** Plan y is up; SVG y is down. Everything is drawn at (x, -y) in metres. */
+const Y = (y: number) => -y;
+
+function darken(hex: string, amt: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * (1 - amt))));
+  const r = f((n >> 16) & 255), g = f((n >> 8) & 255), b = f(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+function wallPaths(walls: Wall[]): { solid: string; windows: string } {
+  let solid = '';
+  let windows = '';
+  for (const w of walls) {
+    const dx = w.x2 - w.x1, dy = w.y2 - w.y1;
+    const L = Math.hypot(dx, dy);
+    if (L < 1e-6) continue;
+    const ux = dx / L, uy = dy / L;
+    const nx = -uy * (w.t / 2), ny = ux * (w.t / 2);
+    const ops = [...(w.openings ?? [])].sort((a, b) => a.start - b.start);
+    const spans: [number, number][] = [];
+    let at = 0;
+    for (const o of ops) {
+      const s0 = Math.max(0, Math.min(L, o.start));
+      const s1 = Math.max(0, Math.min(L, o.end));
+      if (s0 > at) spans.push([at, s0]);
+      at = Math.max(at, s1);
+      if (o.kind === 'window') {
+        const ax = w.x1 + ux * s0, ay = w.y1 + uy * s0, bx = w.x1 + ux * s1, by = w.y1 + uy * s1;
+        // window: two thin lines at the wall faces
+        windows += `M${ax + nx * 0.5},${Y(ay + ny * 0.5)}L${bx + nx * 0.5},${Y(by + ny * 0.5)}`;
+        windows += `M${ax - nx * 0.5},${Y(ay - ny * 0.5)}L${bx - nx * 0.5},${Y(by - ny * 0.5)}`;
+      }
+    }
+    if (at < L) spans.push([at, L]);
+    for (const [a, b] of spans) {
+      const ax = w.x1 + ux * a, ay = w.y1 + uy * a, bx = w.x1 + ux * b, by = w.y1 + uy * b;
+      solid += `M${ax + nx},${Y(ay + ny)}L${bx + nx},${Y(by + ny)}L${bx - nx},${Y(by - ny)}L${ax - nx},${Y(ay - ny)}Z`;
+    }
+  }
+  return { solid, windows };
+}
+
+function niceScale(s: number): number {
+  const cands = [0.25, 0.5, 1, 2, 5, 10, 20, 50];
+  for (const c of cands) if (c * s >= 60) return c;
+  return 50;
+}
+
+interface ColItem { c: Column; st: ColumnStorey; below: boolean; state: ReviewState }
+interface BeamItem { b: Beam; bl: BeamLevel; state: ReviewState }
+
+export function PlanView(props: Props) {
+  const pal = usePalette();
+  const { data, idx, level, setLevel, selection, onSelect, colorMode, focus } = props;
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const coordRef = useRef<HTMLSpanElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const [view, setView] = useState<ViewState | null>(null);
+  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
+    walls: true, grids: true, slabs: true, beams: true, columns: true, footings: true, labels: true,
+  });
+  const [legendOpen, setLegendOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches);
+
+  const lv = idx.levelByName.get(level) ?? idx.levels[0];
+
+  /* ---------------- sizing & view ---------------- */
+
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      setSize({ w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)) });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const fitView = useCallback((): ViewState | null => {
+    const { w, h } = sizeRef.current;
+    if (w < 2 || h < 2) return null;
+    const [x0, y0, x1, y1] = idx.extents;
+    const pad = 2.2; // m, room for grid bubbles
+    const ew = x1 - x0 + 2 * pad, eh = y1 - y0 + 2 * pad;
+    const s = Math.max(MIN_S, Math.min(MAX_S, Math.min(w / ew, h / eh) * 0.96));
+    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s };
+  }, [idx]);
+
+  // Keep the drawing fitted to the canvas until the user pans or zooms.
+  const userMoved = useRef(false);
+  useEffect(() => {
+    if (size.w > 1 && (!view || !userMoved.current)) setView(fitView());
+  }, [size, fitView]);
+
+  useEffect(() => {
+    if (!focus) return;
+    userMoved.current = true;
+    setView((v) => (v ? { ...v, cx: focus.x, cy: focus.y, s: Math.max(v.s, 40) } : v));
+  }, [focus]);
+
+  // wheel zoom about the cursor (native listener: React's wheel handler is passive)
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = svg.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      const k = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
+      userMoved.current = true;
+      setView((v) => {
+        if (!v) return v;
+        const { w, h } = sizeRef.current;
+        const wx = v.cx + (mx - w / 2) / v.s;
+        const wy = v.cy - (my - h / 2) / v.s;
+        const s = Math.max(MIN_S, Math.min(MAX_S, v.s * k));
+        return { s, cx: wx - (mx - w / 2) / s, cy: wy + (my - h / 2) / s };
+      });
+    };
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const zoomBy = (k: number) => {
+    userMoved.current = true;
+    setView((v) => (v ? { ...v, s: Math.max(MIN_S, Math.min(MAX_S, v.s * k)) } : v));
+  };
+
+  /* ---------------- pan & click ---------------- */
+
+  const drag = useRef<{ sx: number; sy: number; lx: number; ly: number; moved: boolean; id: number } | null>(null);
+  const suppressClick = useRef(false);
+
+  const onPointerDown = (e: RPointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0) return;
+    drag.current = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, id: e.pointerId };
+  };
+  const onPointerMove = (e: RPointerEvent<SVGSVGElement>) => {
+    const svg = svgRef.current;
+    if (view && svg && coordRef.current) {
+      const r = svg.getBoundingClientRect();
+      const wx = view.cx + (e.clientX - r.left - size.w / 2) / view.s;
+      const wy = view.cy - (e.clientY - r.top - size.h / 2) / view.s;
+      coordRef.current.textContent = `x ${wx.toFixed(2)}  y ${wy.toFixed(2)} m`;
+    }
+    const d = drag.current;
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4) {
+      d.moved = true;
+      svg?.setPointerCapture(d.id);
+    }
+    if (d.moved) {
+      const dx = e.clientX - d.lx, dy = e.clientY - d.ly;
+      d.lx = e.clientX; d.ly = e.clientY;
+      userMoved.current = true;
+      setView((v) => (v ? { ...v, cx: v.cx - dx / v.s, cy: v.cy + dy / v.s } : v));
+    }
+  };
+  const onPointerUp = (e: RPointerEvent<SVGSVGElement>) => {
+    const d = drag.current;
+    if (d?.moved) {
+      suppressClick.current = true;
+      svgRef.current?.releasePointerCapture(e.pointerId);
+    }
+    drag.current = null;
+  };
+  const onClick = (e: RMouseEvent<SVGSVGElement>) => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    const t = (e.target as Element).closest('[data-sel]');
+    if (!t) {
+      onSelect(null);
+      return;
+    }
+    const [kind, id, lvl] = (t.getAttribute('data-sel') ?? '').split('|');
+    if (kind && id) onSelect({ kind: kind as Selection['kind'], id, level: lvl || undefined });
+  };
+
+  /* ---------------- level content ---------------- */
+
+  const content = useMemo(() => {
+    const sheet = lv?.sheet ? data.drawings?.[lv.sheet] ?? null : null;
+    const cols: ColItem[] = [];
+    if (lv) {
+      for (const c of data.columns) {
+        const at = columnStoreyAt(c, lv);
+        if (at) cols.push({ c, st: at.storey, below: at.below, state: reviewState(at.storey.status, at.storey.checks) });
+      }
+    }
+    const beams: BeamItem[] = [];
+    for (const b of data.beams) {
+      const bl = beamLevelAt(b, level);
+      if (bl) beams.push({ b, bl, state: reviewState(bl.status, bl.checks) });
+    }
+    const slabs: Slab[] = idx.slabsByLevel.get(level) ?? [];
+    const undesigned: Panel[] = slabs.length
+      ? (data.panels ?? []).filter((p) => (p.kind === 'stair' || p.kind === 'lift') && !slabs.some((s) => s.id === p.id))
+      : [];
+    const footings: Footing[] = lv?.kind === 'foundation' ? data.footings : [];
+    const tank = data.project.tank && data.project.tank.level === level ? data.project.tank : null;
+    const walls = sheet ? wallPaths(sheet.walls ?? []) : null;
+    return { sheet, cols, beams, slabs, undesigned, footings, tank, walls };
+  }, [data, idx, level, lv]);
+
+  const stats = useMemo(() => {
+    const all: ReviewState[] = [
+      ...content.cols.map((c) => c.state),
+      ...content.beams.map((b) => b.state),
+      ...content.slabs.map((s) => reviewState(s.status, s.checks)),
+      ...content.footings.map((f) => reviewState(f.status, f.checks)),
+    ];
+    return { fail: all.filter((s) => s === 'fail').length, warn: all.filter((s) => s === 'warn').length, n: all.length };
+  }, [content]);
+
+  /* ---------------- render ---------------- */
+
+  const ready = view && size.w > 1;
+  const s = view?.s ?? 1;
+  const px = 1 / s;
+  // Below ~28 px/m labels of beams, slabs and rooms overlap: show column labels only.
+  const sparse = s >= 28;
+  const showLabels = layers.labels && sparse;
+  const viewBox = view ? `${view.cx - size.w / 2 / s} ${-view.cy - size.h / 2 / s} ${size.w / s} ${size.h / s}` : '0 0 1 1';
+
+  const sel = selection;
+  const isSel = (kind: Selection['kind'], id: string, lvl?: string) =>
+    !!sel && sel.kind === kind && sel.id === id && (kind !== 'slab' || sel.level === lvl);
+
+  const colStoreyLabel = (() => {
+    const first = content.cols[0];
+    if (!first) return 'none';
+    return `${first.st.storey}${first.below ? ' (below this level)' : ''}`;
+  })();
+
+  const grid = data.grids ?? { x: [], y: [] };
+  const [ex0, ey0, ex1, ey1] = idx.extents;
+  const gx0 = Math.min(ex0, ...grid.x.map((g) => g[1])) - 0.9;
+  const gx1 = Math.max(ex1, ...grid.x.map((g) => g[1])) + 0.9;
+  const gy0 = Math.min(ey0, ...grid.y.map((g) => g[1])) - 0.9;
+  const gy1 = Math.max(ey1, ...grid.y.map((g) => g[1])) + 0.9;
+  const bubbleR = 10 * px;
+
+  const markers: ReactNode[] = [];
+  const marker = (key: string, x: number, y: number, state: ReviewState) => {
+    if (state === 'ok') return;
+    const r = (state === 'fail' ? 7 : 6) * px;
+    markers.push(
+      <g key={key} className={`mk mk-${state}`} pointerEvents="none">
+        <circle cx={x} cy={Y(y)} r={r} fill={stateColor(pal, state)} stroke={pal.planHalo} strokeWidth={1.5 * px} />
+        <text x={x} y={Y(y)} dy="0.35em" textAnchor="middle" fontSize={10 * px} fill={pal.onStatus} fontWeight={700}>
+          {state === 'fail' ? '✗' : '!'}
+        </text>
+      </g>,
+    );
+  };
+
+  const plotRect = content.sheet?.rects?.['A-PLOT']?.[0] ?? data.project.plot;
+
+  return (
+    <div className="plan">
+      <div className="toolbar">
+        <div className="toolbar-group">
+          <span className="toolbar-label">Level</span>
+          <div className="segmented" role="radiogroup" aria-label="Plan level">
+            {idx.levels.map((l) => (
+              <button
+                key={l.name}
+                type="button"
+                role="radio"
+                aria-checked={l.name === level}
+                className={l.name === level ? 'on' : ''}
+                title={`${l.kind}, z = ${fmt(l.z, 3)} m`}
+                onClick={() => setLevel(l.name)}
+              >
+                {l.name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="toolbar-group layers">
+          {LAYERS.map((L) => (
+            <label key={L.key} className="chk">
+              <input
+                type="checkbox"
+                checked={layers[L.key]}
+                onChange={(e) => setLayers((x) => ({ ...x, [L.key]: e.target.checked }))}
+              />
+              {L.label}
+            </label>
+          ))}
+        </div>
+        <div className="toolbar-group">
+          <button type="button" className="btn" onClick={() => zoomBy(1.25)} aria-label="Zoom in">+</button>
+          <button type="button" className="btn" onClick={() => zoomBy(0.8)} aria-label="Zoom out">−</button>
+          <button type="button" className="btn" onClick={() => { userMoved.current = false; setView(fitView()); }}>Fit</button>
+        </div>
+      </div>
+
+      <div className="plan-info">
+        <span><b>{lv?.name}</b> · {lv?.kind} · z = {fmt(lv?.z, 3)} m</span>
+        <span>sheet: {lv?.sheet ?? '—'}</span>
+        <span>columns: {colStoreyLabel}</span>
+        <span>{content.beams.length} beams · {content.slabs.length} slabs{content.footings.length ? ` · ${content.footings.length} footings` : ''}</span>
+        <span className={stats.fail ? 'txt-fail' : 'txt-ok'}>
+          {stats.fail ? `✗ ${stats.fail} failing` : '✓ no failures'}
+        </span>
+        {stats.warn > 0 && <span className="txt-warn">! {stats.warn} with advisories</span>}
+        {ready && layers.labels && !sparse && <span className="muted">zoom in for beam and slab labels</span>}
+      </div>
+
+      <div className="plan-canvas" ref={wrapRef}>
+        <svg
+          ref={svgRef}
+          className="plan-svg"
+          width={size.w}
+          height={size.h}
+          viewBox={viewBox}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onClick={onClick}
+          role="img"
+          aria-label={`Structural plan at ${level}`}
+        >
+          <defs>
+            <pattern id="hatch" patternUnits="userSpaceOnUse" width={0.3} height={0.3} patternTransform="rotate(45)">
+              <line x1={0} y1={0} x2={0} y2={0.3} stroke={pal.planLeader} strokeWidth={0.03} />
+            </pattern>
+          </defs>
+          {ready && (
+            <>
+              {/* plot & architectural rectangles */}
+              {plotRect && (
+                <rect
+                  x={plotRect[0]} y={Y(plotRect[3])} width={plotRect[2] - plotRect[0]} height={plotRect[3] - plotRect[1]}
+                  fill="none" stroke={pal.planDash} strokeWidth={1 * px} strokeDasharray={`${8 * px} ${4 * px} ${2 * px} ${4 * px}`}
+                />
+              )}
+              {layers.walls && content.sheet && (
+                <g className="arch" pointerEvents="none">
+                  {Object.entries(content.sheet.rects ?? {}).filter(([k]) => k !== 'A-PLOT').flatMap(([k, rs]) =>
+                    rs.filter((r): r is [number, number, number, number] => !!r).map((r, i) => (
+                      <rect key={`${k}${i}`} x={r[0]} y={Y(r[3])} width={r[2] - r[0]} height={r[3] - r[1]}
+                        fill="none" stroke={pal.planDashFaint} strokeWidth={1 * px} strokeDasharray={`${3 * px} ${3 * px}`} />
+                    )),
+                  )}
+                  {content.walls && <path d={content.walls.solid} fill={pal.planWall} stroke={pal.planWallEdge} strokeWidth={0.5 * px} />}
+                  {content.walls && <path d={content.walls.windows} fill="none" stroke={pal.planWindow} strokeWidth={0.8 * px} />}
+                  {showLabels && (content.sheet.labels ?? []).map((l, i) => (
+                    <text key={i} x={l.x} y={Y(l.y)} textAnchor="middle" className="arch-label" fontSize={9.5 * px}>{l.text}</text>
+                  ))}
+                </g>
+              )}
+
+              {/* slabs */}
+              {layers.slabs && (
+                <g className="slabs">
+                  {content.undesigned.map((p) => (
+                    <g key={`u${p.id}`} pointerEvents="none">
+                      <rect x={p.x0} y={Y(p.y1)} width={p.x1 - p.x0} height={p.y1 - p.y0} fill="url(#hatch)" stroke={pal.planHatch} strokeWidth={1 * px} />
+                      {showLabels && (
+                        <text x={(p.x0 + p.x1) / 2} y={Y((p.y0 + p.y1) / 2) - 11 * px} textAnchor="middle" className="lbl lbl-slab" fontSize={10 * px} strokeWidth={3 * px}>
+                          <tspan fontWeight={700}>{p.id}</tspan> {p.kind}
+                          <tspan x={(p.x0 + p.x1) / 2} dy="1.2em">not designed</tspan>
+                        </text>
+                      )}
+                    </g>
+                  ))}
+                  {content.slabs.map((sl) => {
+                    const st = reviewState(sl.status, sl.checks);
+                    const fill = memberColor(pal, colorMode, st, null);
+                    const selected = isSel('slab', sl.id, sl.level);
+                    return (
+                      <g key={sl.id} data-sel={`slab|${sl.id}|${sl.level}`} className="hit">
+                        <title>{`${sl.id} @ ${sl.level}${sl.label ? ` · ${sl.label}` : ''}\n${sl.kind}, D ${fmtInt(sl.D)} mm, ${fmtInt(sl.lx)} × ${fmtInt(sl.ly)}\n${sl.case}\nstatus: ${sl.status}`}</title>
+                        <rect
+                          x={sl.x0} y={Y(sl.y1)} width={sl.x1 - sl.x0} height={sl.y1 - sl.y0}
+                          fill={fill} fillOpacity={colorMode === 'status' || st === 'fail' ? 0.22 : 0.28}
+                          stroke={selected ? pal.planSelect : pal.planBeam} strokeWidth={(selected ? 2.5 : 0.8) * px}
+                          strokeDasharray={selected ? undefined : `${4 * px} ${3 * px}`}
+                        />
+                        {showLabels && (
+                          <text x={(sl.x0 + sl.x1) / 2} y={Y((sl.y0 + sl.y1) / 2) - 11 * px} textAnchor="middle" className="lbl lbl-slab" fontSize={10 * px} strokeWidth={3 * px}>
+                            <tspan fontWeight={700}>{sl.id}</tspan> · {fmtInt(sl.D)}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                  {content.tank && (
+                    <g pointerEvents="none">
+                      <rect
+                        x={content.tank.rect[0]} y={Y(content.tank.rect[3])}
+                        width={content.tank.rect[2] - content.tank.rect[0]} height={content.tank.rect[3] - content.tank.rect[1]}
+                        fill="none" stroke={pal.planDashStrong} strokeWidth={1.2 * px} strokeDasharray={`${6 * px} ${3 * px}`}
+                      />
+                      <text x={(content.tank.rect[0] + content.tank.rect[2]) / 2} y={Y((content.tank.rect[1] + content.tank.rect[3]) / 2)}
+                        textAnchor="middle" className="lbl lbl-slab" fontSize={10 * px} strokeWidth={3 * px}>
+                        water tank {fmt(content.tank.load, 1)} kN/m²
+                      </text>
+                    </g>
+                  )}
+                </g>
+              )}
+
+              {/* grids */}
+              {layers.grids && (
+                <g className="grids" pointerEvents="none">
+                  {grid.x.map(([name, x]) => (
+                    <g key={`gx${name}`}>
+                      <line x1={x} y1={Y(gy0)} x2={x} y2={Y(gy1)} stroke={pal.planGrid} strokeWidth={0.8 * px} strokeDasharray={`${14 * px} ${3 * px} ${3 * px} ${3 * px}`} />
+                      {[gy1 + bubbleR, gy0 - bubbleR].map((yy, i) => (
+                        <g key={i}>
+                          <circle cx={x} cy={Y(yy)} r={bubbleR} fill={pal.planBubble} stroke={pal.planBubbleStroke} strokeWidth={1 * px} />
+                          <text x={x} y={Y(yy)} dy="0.36em" textAnchor="middle" fontSize={10.5 * px} className="grid-label">{name}</text>
+                        </g>
+                      ))}
+                    </g>
+                  ))}
+                  {grid.y.map(([name, y]) => (
+                    <g key={`gy${name}`}>
+                      <line x1={gx0} y1={Y(y)} x2={gx1} y2={Y(y)} stroke={pal.planGrid} strokeWidth={0.8 * px} strokeDasharray={`${14 * px} ${3 * px} ${3 * px} ${3 * px}`} />
+                      {[gx0 - bubbleR, gx1 + bubbleR].map((xx, i) => (
+                        <g key={i}>
+                          <circle cx={xx} cy={Y(y)} r={bubbleR} fill={pal.planBubble} stroke={pal.planBubbleStroke} strokeWidth={1 * px} />
+                          <text x={xx} y={Y(y)} dy="0.36em" textAnchor="middle" fontSize={10.5 * px} className="grid-label">{name}</text>
+                        </g>
+                      ))}
+                    </g>
+                  ))}
+                </g>
+              )}
+
+              {/* footings */}
+              {layers.footings && content.footings.length > 0 && (
+                <g className="footings">
+                  {content.footings.map((f) => {
+                    const st = reviewState(f.status, f.checks);
+                    const fill = memberColor(pal, colorMode, st, null);
+                    const selected = isSel('footing', f.id);
+                    marker(`mf${f.id}`, f.x + f.Bx / 2, f.y + f.By / 2, st);
+                    return (
+                      <g key={f.id} data-sel={`footing|${f.id}|`} className="hit">
+                        <title>{`${f.id} under ${f.column}\n${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m, D ${fmtInt(f.D)} mm\nbars ${f.bars_x} / ${f.bars_y}\nstatus: ${f.status}`}</title>
+                        <rect
+                          x={f.x - f.Bx / 2} y={Y(f.y + f.By / 2)} width={f.Bx} height={f.By}
+                          fill={fill} fillOpacity={0.45}
+                          stroke={selected ? pal.planSelect : pal.planColumnStroke} strokeWidth={(selected ? 2.5 : 1) * px}
+                        />
+                        {layers.labels && (
+                          <text x={f.x - f.Bx / 2 + 3 * px} y={Y(f.y - f.By / 2) - 4 * px} className="lbl" fontSize={9.5 * px} strokeWidth={3 * px}>
+                            {f.id}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
+
+              {/* beams */}
+              {layers.beams && (
+                <g className="beams">
+                  {content.beams.map(({ b, bl, state }) => {
+                    const L = Math.hypot(b.x2 - b.x1, b.y2 - b.y1);
+                    if (L < 1e-6) return null;
+                    const ux = (b.x2 - b.x1) / L, uy = (b.y2 - b.y1) / L;
+                    const hw = bl.b / 2000;
+                    const nx = -uy * hw, ny = ux * hw;
+                    const color = memberColor(pal, colorMode, state, beamColorValue(bl));
+                    const edge = darken(color, 0.25);
+                    const selected = isSel('beam', b.id);
+                    const p1 = `M${b.x1 + nx},${Y(b.y1 + ny)}L${b.x2 + nx},${Y(b.y2 + ny)}`;
+                    const p2 = `M${b.x1 - nx},${Y(b.y1 - ny)}L${b.x2 - nx},${Y(b.y2 - ny)}`;
+                    const poly = `${p1}L${b.x2 - nx},${Y(b.y2 - ny)}L${b.x1 - nx},${Y(b.y1 - ny)}Z`;
+                    const mx = (b.x1 + b.x2) / 2, my = (b.y1 + b.y2) / 2;
+                    // label sits on the +normal side, reading left-to-right / bottom-to-top
+                    const vertical = Math.abs(uy) > Math.abs(ux);
+                    const off = hw + 8 * px;
+                    const lx = mx + (vertical ? -off : 0), ly = my + (vertical ? 0 : off);
+                    marker(`mb${b.id}`, mx + (vertical ? off : 0), my + (vertical ? 0 : -off), state);
+                    return (
+                      <g key={b.id} data-sel={`beam|${b.id}|${bl.level}`} className="hit">
+                        <title>{`${b.id} @ ${bl.level} (line ${b.line})\n${fmtInt(bl.b)} × ${fmtInt(bl.D)} mm, L ${fmtInt(bl.L)} mm\nbottom ${bl.bottom}, top ${bl.top_cont} (+${bl.top_L} / +${bl.top_R})\nsection util ${fmt(bl.section_util, 2)} · steel req/prov ${fmt(bl.util, 2)} · status ${bl.status}${b.note ? `\n${b.note}` : ''}`}</title>
+                        {/* fat transparent hit target */}
+                        <path d={`M${b.x1},${Y(b.y1)}L${b.x2},${Y(b.y2)}`} stroke="transparent" strokeWidth={Math.max(bl.b / 1000, 10 * px)} fill="none" />
+                        <path d={poly} fill={color} fillOpacity={0.5} stroke="none" />
+                        <path d={p1 + p2} stroke={selected ? pal.planSelect : edge} strokeWidth={(selected ? 2.5 : 1.3) * px} fill="none" />
+                        {!b.on_wall && (
+                          <path d={`M${b.x1},${Y(b.y1)}L${b.x2},${Y(b.y2)}`} stroke={edge} strokeWidth={0.8 * px} strokeDasharray={`${4 * px} ${3 * px}`} fill="none" />
+                        )}
+                        {showLabels && (
+                          <text
+                            x={lx} y={Y(ly)} dy="0.35em" textAnchor="middle"
+                            transform={vertical ? `rotate(-90 ${lx} ${Y(ly)})` : undefined}
+                            className={`lbl lbl-beam ${state === 'fail' ? 'lbl-fail' : ''}`} fontSize={9.5 * px} strokeWidth={3 * px}
+                          >
+                            {b.id}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
+
+              {/* columns */}
+              {layers.columns && (
+                <g className="columns">
+                  {content.cols.map(({ c, st, state }) => {
+                    const bw = (st.b || c.b * 1000) / 1000, dd = (st.d || c.d * 1000) / 1000;
+                    const color = memberColor(pal, colorMode, state, st.util);
+                    const selected = isSel('column', c.id);
+                    marker(`mc${c.id}`, c.x + bw / 2, c.y + dd / 2, state);
+                    return (
+                      <g key={c.id} data-sel={`column|${c.id}|${st.level}`} className="hit">
+                        <title>{`${c.id} · ${st.storey}\n${fmtInt(st.b)} × ${fmtInt(st.d)} mm, ${st.main}, ties ${st.ties}\nutil ${fmt(st.util, 2)} · status ${st.status}`}</title>
+                        {selected && (
+                          <rect x={c.x - bw / 2 - 4 * px} y={Y(c.y + dd / 2) - 4 * px} width={bw + 8 * px} height={dd + 8 * px}
+                            fill="none" stroke={pal.planHighlight} strokeWidth={2 * px} />
+                        )}
+                        <rect
+                          x={c.x - bw / 2} y={Y(c.y + dd / 2)} width={bw} height={dd}
+                          fill={color} stroke={selected ? pal.planSelect : pal.planFootingStroke} strokeWidth={(selected ? 2 : 1) * px}
+                        />
+                        {layers.labels && (
+                          <text x={c.x - bw / 2 - 3 * px} y={Y(c.y - dd / 2) + 3 * px} dy="0.7em" textAnchor="end"
+                            className={`lbl lbl-col ${state === 'fail' ? 'lbl-fail' : ''}`} fontSize={9.5 * px} strokeWidth={3 * px}>
+                            {c.id}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
+
+              {markers}
+            </>
+          )}
+        </svg>
+
+        <div className="plan-overlay-bl">
+          {legendOpen ? (
+            <div className="overlay-card">
+              <button type="button" className="overlay-close" onClick={() => setLegendOpen(false)} aria-label="Hide legend">×</button>
+              <Legend colorMode={colorMode} setColorMode={props.setColorMode} />
+            </div>
+          ) : (
+            <button type="button" className="btn" onClick={() => setLegendOpen(true)}>Legend</button>
+          )}
+        </div>
+
+        <div className="plan-overlay-br">
+          {view && (
+            <div className="scalebar" aria-hidden="true">
+              <span className="scalebar-bar" style={{ width: niceScale(view.s) * view.s }} />
+              <span>{niceScale(view.s)} m</span>
+            </div>
+          )}
+          <span className="coords" ref={coordRef} />
+        </div>
+      </div>
+    </div>
+  );
+}

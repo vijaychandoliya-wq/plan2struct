@@ -1,0 +1,23 @@
+[package]
+name = "p2s-cli"
+description = "p2s-core command line: run models, run verification, benchmark."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "p2s-core"
+path = "src/main.rs"
+
+[dependencies]
+p2s-model.workspace = true
+p2s-units.workspace = true
+p2s-analysis.workspace = true
+p2s-verify.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

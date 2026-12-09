@@ -1,0 +1,352 @@
+"""Bar bending schedule (IS 2502 conventions) from the final design.
+
+Conventions used (stated in the report; the detailer should confirm them):
+- unit weight d^2/162 kg/m; bend deductions 45 deg = 1d, 90 deg = 2d, 135 deg = 3d;
+- seismic hooks on stirrups, hoops and crossties: 135 deg with max(10d, 75 mm) extension (conservative);
+- Ld from IS 456 cl 26.2.1; tension lap max(Ld, 30d) (cl 26.2.5.1); bars longer than 12 m stock get laps;
+- beams: bottom and continuous top bars run face to face plus Ld at an interior support, or Ld + 10d with a
+  90 deg bend into an exterior column (IS 13920); support top extras run Lc/3 into the span;
+- columns: one lap per storey; foundation bars bend 90 deg on the footing mesh; top-storey bars bend 12d into
+  the roof beam; hoops continue through the joint at the confining spacing;
+- slabs: bottom bars beam-centre to beam-centre; top bars 0.3 lx at continuous edges, half the mid-span
+  steel over 0.1 lx at discontinuous edges, torsion mesh lx/5 at discontinuous corners (IS 456 Annex D);
+- footings: bars cover to cover with 90 deg legs of max(12d, 150 mm).
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+
+from ..codes import is456
+from ..design.common import BAR_AREA  # noqa: F401  (kept for callers that want areas)
+
+STOCK = 12000.0
+
+
+def kg_per_m(dia: float) -> float:
+    return dia * dia / 162.0
+
+
+def hook(dia: float) -> float:
+    return max(10 * dia, 75.0)
+
+
+def _parse_spacing(text: str):
+    """'8 @ 275' -> (8, 275)."""
+    if not text or "@" not in text:
+        return None
+    a, b = text.split("@")
+    return int(float(a.strip())), float(b.strip().split()[0])
+
+
+class BBS:
+    def __init__(self, basis):
+        self.basis = basis
+        self.rows: list[dict] = []
+        self._mark = defaultdict(int)
+
+    def ld(self, dia, fck):
+        return is456.development_length(dia, self.basis.fy, fck)
+
+    def lap(self, dia, fck):
+        return is456.lap_length_tension(dia, self.basis.fy, fck)
+
+    def add(self, mtype, member, level, desc, shape, dia, n, length, fck=None, laps_ok=True):
+        if n <= 0 or length <= 0:
+            return
+        laps = 0
+        if laps_ok and length > STOCK:
+            lap = self.lap(dia, fck or self.basis.fck_beam)
+            laps = math.ceil((length - STOCK) / (STOCK - lap))
+            length += laps * lap
+        self._mark[member] += 1
+        total_m = n * length / 1000
+        self.rows.append({
+            "type": mtype, "member": member, "level": level, "mark": f"{member}-{self._mark[member]}",
+            "description": desc + (f" (incl. {laps} lap{'s' if laps > 1 else ''})" if laps else ""),
+            "shape": shape, "dia": int(dia), "n": int(n), "length_mm": int(round(float(length))),
+            "total_m": round(float(total_m), 2), "kg": round(float(total_m * kg_per_m(dia)), 2),
+        })
+
+    # ------------------------------------------------------------------ summaries
+    def by_dia(self):
+        out = defaultdict(float)
+        for r in self.rows:
+            out[r["dia"]] += r["kg"]
+        return {d: round(v, 1) for d, v in sorted(out.items())}
+
+    def by_type(self):
+        out = defaultdict(lambda: defaultdict(float))
+        for r in self.rows:
+            out[r["type"]][r["dia"]] += r["kg"]
+        return {t: {d: round(v, 1) for d, v in sorted(m.items())} for t, m in out.items()}
+
+    def total_kg(self):
+        return round(sum(r["kg"] for r in self.rows), 1)
+
+
+# ---------------------------------------------------------------------- beams
+def _beam_supports(job):
+    """Per beam design key: support width (mm) and whether each end is exterior."""
+    cols = {(round(c.x, 3), round(c.y, 3)): c for c in job.scheme.columns}
+    by_level = defaultdict(list)
+    for bd in job.beams.values():
+        by_level[bd["level"]].append(bd)
+
+    def collinear_neighbour(bd, pt):
+        horiz = abs(bd["y1"] - bd["y2"]) < 1e-6
+        for o in by_level[bd["level"]]:
+            if o is bd or (abs(o["y1"] - o["y2"]) < 1e-6) != horiz:
+                continue
+            if horiz and abs(o["y1"] - bd["y1"]) > 1e-6:
+                continue
+            if not horiz and abs(o["x1"] - bd["x1"]) > 1e-6:
+                continue
+            ends = {(round(o["x1"], 3), round(o["y1"], 3)), (round(o["x2"], 3), round(o["y2"], 3))}
+            if pt in ends:
+                return True
+        return False
+
+    def support_width(bd, pt):
+        horiz = abs(bd["y1"] - bd["y2"]) < 1e-6
+        c = cols.get(pt)
+        if c is not None:
+            return 1000 * (c.b if horiz else c.d), True
+        for o in by_level[bd["level"]]:          # beam-on-beam: the carrying beam's width
+            if o is bd or (abs(o["y1"] - o["y2"]) < 1e-6) == horiz:
+                continue
+            xs, ys = sorted((o["x1"], o["x2"])), sorted((o["y1"], o["y2"]))
+            if xs[0] - 1e-6 <= pt[0] <= xs[1] + 1e-6 and ys[0] - 1e-6 <= pt[1] <= ys[1] + 1e-6:
+                return o["b"], False
+        return 230.0, False
+
+    out = {}
+    for key, bd in job.beams.items():
+        ends = {}
+        for side, pt in (("L", (round(bd["x1"], 3), round(bd["y1"], 3))), ("R", (round(bd["x2"], 3), round(bd["y2"], 3)))):
+            w, on_col = support_width(bd, pt)
+            ends[side] = {"w": w, "column": on_col, "exterior": not collinear_neighbour(bd, pt)}
+        out[key] = ends
+    return out
+
+
+def beams(bbs: BBS, job):
+    basis = bbs.basis
+    fck = basis.fck_beam
+    c = basis.cover_beam
+    sup = _beam_supports(job)
+    for key, bd in sorted(job.beams.items()):
+        b, D, Lc = bd["b"], bd["D"], bd["Lc"]
+        member = key.replace(":", "/")
+        ends = sup[key]
+
+        def run_ext(dia):
+            ext, bends = 0.0, 0
+            for side in ("L", "R"):
+                e = ends[side]
+                if e["exterior"]:
+                    ext += bbs.ld(dia, fck) + 10 * dia
+                    bends += 1
+                else:
+                    ext += bbs.ld(dia, fck)
+            return ext, bends
+
+        for name, label in (("bottom", "bottom bars"), ("top_cont", "top continuous bars")):
+            n, dia = bd[name]
+            if not n:
+                continue
+            ext, bends = run_ext(dia)
+            shape = {0: "straight", 1: "L, one 90° bend", 2: "U, two 90° bends"}[bends]
+            bbs.add("Beam", member, bd["level"], label, shape, dia, n, Lc + ext - bends * 2 * dia, fck)
+        for side in ("L", "R"):
+            n, dia = bd[f"top_{side}"]
+            if not n:
+                continue
+            e = ends[side]
+            if e["exterior"]:
+                length = Lc / 3 + bbs.ld(dia, fck) + 10 * dia - 2 * dia
+                shape = "L, one 90° bend"
+            else:
+                length = Lc / 3 + e["w"] / 2
+                shape = "straight"
+            bbs.add("Beam", member, bd["level"], f"top extra bars at {'left' if side == 'L' else 'right'} support",
+                    shape, dia, n, length, fck)
+        st = bd["stirrups"]
+        d_eff = bd["d"]
+        sd = st["end"]["dia"]
+        n_end = math.ceil(2 * d_eff / st["end"]["s"]) + 1
+        n_mid = max(0, math.ceil(max(Lc - 4 * d_eff, 0) / st["mid"]["s"]) - 1)
+        nst = 2 * n_end + n_mid
+        legs = max(st["end"]["legs"], 2)
+        closed = legs // 2
+        length = 2 * ((b - 2 * c) + (D - 2 * c)) + 2 * hook(sd) - 3 * 2 * sd - 2 * 3 * sd
+        bbs.add("Beam", member, bd["level"], f"closed stirrups ({2 * n_end} in end zones, {n_mid} mid)",
+                "closed stirrup, 135° hooks", sd, nst * closed, length, fck, laps_ok=False)
+        if legs % 2:
+            bbs.add("Beam", member, bd["level"], "single-leg ties", "crosstie, 135° hooks", sd, nst,
+                    D - 2 * c + 2 * hook(sd) - 2 * 3 * sd, fck, laps_ok=False)
+
+
+# ---------------------------------------------------------------------- columns
+def columns(bbs: BBS, job):
+    basis = bbs.basis
+    fck = basis.fck_column
+    order = [lv.name for lv in job.project.levels]
+    z = {lv.name: lv.z for lv in job.project.levels}
+    foot = {f["column"]: f for f in job.footings}
+    beam_depth = defaultdict(float)          # (level, column id) -> deepest beam framing in (mm)
+    cols = {cc.id: cc for cc in job.scheme.columns}
+    for bd in job.beams.values():
+        for pt in ((bd["x1"], bd["y1"]), (bd["x2"], bd["y2"])):
+            for cc in cols.values():
+                if abs(cc.x - pt[0]) < 1e-3 and abs(cc.y - pt[1]) < 1e-3:
+                    beam_depth[(bd["level"], cc.id)] = max(beam_depth[(bd["level"], cc.id)], bd["D"])
+    per = defaultdict(list)
+    for cd in job.columns.values():
+        per[cd["id"]].append(cd)
+    for cid, rows in per.items():
+        rows.sort(key=lambda d: order.index(d["level"]))
+        for i, cd in enumerate(rows):
+            top_level = order[order.index(cd["level"]) + 1]
+            h = (z[top_level] - z[cd["level"]]) * 1000
+            n, dia = cd["bars"]
+            member = f"{cd['level']}/{cid}"
+            length, bends, notes = h, 0, []
+            if i == 0 and cid in foot:
+                f = foot[cid]
+                leg = max(12 * dia, 300.0)
+                length += f["D"] - basis.cover_footing - 2 * 12 + leg
+                bends += 1
+                notes.append(f"90° bend {leg:.0f} on footing mesh")
+            if i == len(rows) - 1:
+                length += -basis.cover_beam + 12 * dia
+                bends += 1
+                notes.append("bent 12d into roof beam")
+            else:
+                length += bbs.lap(dia, fck)
+                notes.append("lap into storey above")
+            length -= bends * 2 * dia
+            shape = {0: "straight", 1: "L, one 90° bend", 2: "U, two 90° bends"}[bends]
+            bbs.add("Column", member, cd["level"], "main bars, " + "; ".join(notes), shape, dia, n, length, fck,
+                    laps_ok=False)
+            t = cd["ties"]
+            td = t["dia"]
+            hc = basis.cover_column - td
+            core_l, core_s = max(cd["b"], cd["d"]) - 2 * hc, min(cd["b"], cd["d"]) - 2 * hc
+            Db = beam_depth.get((top_level, cid), 0.0)
+            clear = max(h - Db, 0.0)
+            lo = min(t["lo"], clear / 2)
+            n_lo = 2 * (math.ceil(lo / t["s_lo"]) + 1)
+            n_mid = max(0, math.ceil(max(clear - 2 * lo, 0) / t["s_out"]) - 1)
+            n_joint = math.ceil(Db / t["s_lo"]) if Db else 0
+            sets = n_lo + n_mid + n_joint
+            hoop = 2 * (core_l + core_s) + 2 * hook(td) - 3 * 2 * td - 2 * 3 * td
+            bbs.add("Column", member, cd["level"],
+                    f"perimeter hoops ({n_lo} confining, {n_mid} mid, {n_joint} in joint)",
+                    "closed hoop, 135° hooks", td, sets, hoop, fck, laps_ok=False)
+            x_long, x_short = t["legs_long"] - 2, t["legs_short"] - 2
+            if x_long > 0:
+                bbs.add("Column", member, cd["level"], "crossties across the short side", "crosstie, 135° hooks",
+                        td, sets * x_long, core_s + 2 * hook(td) - 2 * 3 * td, fck, laps_ok=False)
+            if x_short > 0:
+                bbs.add("Column", member, cd["level"], "crossties across the long side", "crosstie, 135° hooks",
+                        td, sets * x_short, core_l + 2 * hook(td) - 2 * 3 * td, fck, laps_ok=False)
+
+
+# ---------------------------------------------------------------------- slabs
+def slabs(bbs: BBS, job):
+    basis = bbs.basis
+    fck = basis.fck_slab
+    for s in job.slabs:
+        member = f"{s['level']}/{s['id']}"
+        wx, wy = (s["x1"] - s["x0"]) * 1000, (s["y1"] - s["y0"]) * 1000
+        st = s["steel"]
+        D = s["D"]
+        if s["kind"] == "cantilever":
+            main, dist = _parse_spacing(st.get("top_main")), _parse_spacing(st.get("dist"))
+            along_y = s["edge"] in ("N", "S")
+            span, width = (wy, wx) if along_y else (wx, wy)
+            if main:
+                dia, sp = main
+                length = span + max(bbs.ld(dia, fck), span) + (D - 2 * basis.cover_slab) - 2 * dia
+                bbs.add("Slab", member, s["level"], "cantilever top main bars, anchored into back span",
+                        "L, one 90° bend", dia, math.floor(width / sp) + 1, length, fck)
+            if dist:
+                dia, sp = dist
+                bbs.add("Slab", member, s["level"], "distribution bars", "straight", dia,
+                        math.floor(span / sp) + 1, width, fck)
+            continue
+        if s["kind"] != "slab":
+            continue
+        lx = min(wx, wy)
+        bot = {"x": _parse_spacing(st.get("x_mid")), "y": _parse_spacing(st.get("y_mid"))}
+        if bot["x"]:
+            dia, sp = bot["x"]
+            bbs.add("Slab", member, s["level"], "bottom bars along X", "straight", dia, math.floor(wy / sp) + 1, wx, fck)
+        if bot["y"]:
+            dia, sp = bot["y"]
+            bbs.add("Slab", member, s["level"], "bottom bars along Y", "straight", dia, math.floor(wx / sp) + 1, wy, fck)
+        cont = s.get("continuity", {})
+        for edge in ("W", "E", "S", "N"):
+            bars_along_x = edge in ("W", "E")
+            edge_len = wy if bars_along_x else wx
+            key_sup = "x_sup" if bars_along_x else "y_sup"
+            cant = _parse_spacing(st.get(f"cant_{edge}"))
+            if cant or cont.get(edge):
+                spec = cant or _parse_spacing(st.get(key_sup))
+                if not spec:
+                    continue
+                dia, sp = spec
+                length = 0.3 * lx + 115
+                what = "top bars for the balcony moment" if cant else "top bars over continuous edge"
+            else:
+                mid = bot["x" if bars_along_x else "y"]
+                if not mid:
+                    continue
+                dia, sp = mid[0], min(2 * mid[1], 300)
+                length = 0.1 * lx + (D - 2 * basis.cover_slab) + 150 - 2 * dia
+                what = "top bars at discontinuous edge (half mid-span steel)"
+            n = math.floor(edge_len / sp) + 1
+            bbs.add("Slab", member, s["level"], f"{what}, {edge} edge", "straight" if "continuous edge" in what
+                    or "balcony" in what else "L, one 90° bend", dia, n, length, fck)
+            dist_n = max(2, math.ceil(length / 300))
+            bbs.add("Slab", member, s["level"], f"distribution under top bars, {edge} edge", "straight", 8,
+                    dist_n, edge_len, fck)
+        # torsion mesh at corners (IS 456 D-1.8, D-1.9)
+        mid = bot["x"] or bot["y"]
+        if mid:
+            dia, sp = mid
+            m = lx / 5
+            for a, b in (("S", "W"), ("S", "E"), ("N", "W"), ("N", "E")):
+                disc = (not cont.get(a, True)) + (not cont.get(b, True))
+                if not disc:
+                    continue
+                spc = sp if disc == 2 else min(2 * sp, 300)
+                n = (math.floor(m / spc) + 1) * 4
+                bbs.add("Slab", member, s["level"], f"torsion mesh at {a}{b} corner, 4 layers", "straight",
+                        dia, n, m, fck, laps_ok=False)
+
+
+# ---------------------------------------------------------------------- footings
+def footings(bbs: BBS, job):
+    basis = bbs.basis
+    fck = basis.fck_footing
+    c = basis.cover_footing
+    for f in job.footings:
+        member = f["id"]
+        for axis, across in (("x", f["By"]), ("y", f["Bx"])):
+            dia, sp = f["bars"][axis]
+            span = (f["Bx"] if axis == "x" else f["By"]) * 1000
+            leg = max(12 * dia, 150.0)
+            n = math.floor((across * 1000 - 2 * c) / sp) + 1
+            bbs.add("Footing", member, "Foundation", f"bottom mesh bars along {axis.upper()}", "U, two 90° bends",
+                    dia, n, span - 2 * c + 2 * leg - 2 * 2 * dia, fck, laps_ok=False)
+
+
+def build(job) -> BBS:
+    out = BBS(job.project.basis)
+    footings(out, job)
+    columns(out, job)
+    beams(out, job)
+    slabs(out, job)
+    return out

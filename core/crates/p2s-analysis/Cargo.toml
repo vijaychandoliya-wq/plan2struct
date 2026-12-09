@@ -1,0 +1,20 @@
+[package]
+name = "p2s-analysis"
+description = "Linear static and modal analysis of 3D frames with rigid diaphragms."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+faer.workspace = true
+p2s-geom.workspace = true
+p2s-model.workspace = true
+p2s-fem.workspace = true
+p2s-solve.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

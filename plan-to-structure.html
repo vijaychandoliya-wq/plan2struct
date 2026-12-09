@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan to Structure</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: an engineering requirements spec: calm, exact, conclusion first.
+IDEA: a structural drawing sheet: grid bubbles, centre lines, title block, rebar in red.
+PICTURE: one floor plan drawn three ways: architect's plan, structural scheme, column detail.
+COLOUR and TYPE: drawing-paper white, ink, concrete grey fields, rebar red accent; Archivo, condensed for titles.
+LAYOUT: title block, full-width drawing band, verdict, sheet index, sections up to 1240px, concrete footer.
+*/
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121517);--ink:light-dark(#15191c,#e7eaec);--mute:light-dark(#5a6268,#9aa3a9);
+--line:light-dark(#dadddf,#2b3135);--conc:light-dark(#e9ebec,#1b2023);--sheet:light-dark(#ffffff,#15191b);
+--wall:light-dark(#8f979c,#6f787e);--red:light-dark(#cc1f2b,#ff5e67);--redbg:light-dark(#fdeced,#3a1518);--hatch:light-dark(#c9cdd0,#3a4246)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Archivo,system-ui,sans-serif;font-stretch:100%;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-stretch:78%;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:780;max-width:22ch}
+h2{font-size:clamp(25px,3vw,32px);font-weight:760;margin-bottom:14px;max-width:30ch}
+h3{font-size:20px;font-weight:720;margin:30px 0 8px}
+p,li{max-width:70ch}
+a{color:inherit;text-decoration-color:var(--red);text-underline-offset:3px}
+.lede{font-size:18px;color:var(--mute);max-width:64ch;margin:16px 0 0}
+small,.s{font-size:13.5px;color:var(--mute)}
+.tb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end;border-bottom:2px solid var(--ink);padding-bottom:22px}
+.tb dl{display:grid;grid-template-columns:auto auto;gap:2px 14px;margin:0;font-size:13.5px;border:1px solid var(--line);padding:10px 14px}
+.tb dt{color:var(--mute)}.tb dd{margin:0;font-weight:600}
+.hero{background:var(--conc)}
+.sheets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.sh{background:var(--sheet);border:1px solid var(--line);padding:12px 12px 6px}
+.sh h3{font-size:16px;margin:0 0 4px;font-stretch:85%}
+.sh svg{display:block;width:100%;height:auto}
+.w{fill:none;stroke:var(--wall);stroke-width:8}
+.cut{fill:var(--sheet)}.thin{fill:none;stroke:var(--wall);stroke-width:1.2}
+.gl{stroke:var(--mute);stroke-width:.8;stroke-dasharray:14 3 2 3}
+.bub{fill:var(--sheet);stroke:var(--ink);stroke-width:1.2}
+.bm{stroke:var(--ink);stroke-width:2.2;stroke-dasharray:7 4}
+.col{fill:var(--ink)}.hi{fill:var(--red)}
+svg text{font-family:Archivo,sans-serif;fill:var(--ink);font-size:12px}
+svg .lab{fill:var(--mute);font-size:11px}svg .rt{fill:var(--red)}
+.rb{fill:var(--red)}.tie{fill:none;stroke:var(--red);stroke-width:2}
+.dim{stroke:var(--ink);stroke-width:.8}
+.pipe{display:flex;flex-wrap:wrap;gap:8px 0;margin:22px 0 0;padding:0;list-style:none}
+.pipe li{flex:1 1 130px;padding:10px 14px 10px 0;border-top:3px solid var(--ink);position:relative}
+.pipe b{display:block;font-stretch:85%;font-size:17px}
+.pipe span{font-size:13.5px;color:var(--mute);display:block;line-height:1.4;padding-right:6px}
+.pipe .ck{border-top-color:var(--red)}
+.pipe .ck::after{content:"Engineer check";position:absolute;top:-24px;left:0;font-size:12px;color:var(--red);font-weight:650}
+.nav{display:flex;gap:6px 18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg);font-size:14px;white-space:nowrap}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover{color:var(--ink)}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:5}}
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0 28px;margin-top:8px}
+.verdict div{border-top:1px solid var(--line);padding:14px 0}
+.verdict b{display:block;font-stretch:85%;font-size:18.5px;line-height:1.25;margin-bottom:4px}
+.verdict p{margin:0;font-size:15px;color:var(--mute)}
+.key{background:var(--redbg);border-left:4px solid var(--red);padding:12px 16px;margin:18px 0;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin:10px 0 6px}
+th{text-align:left;font-weight:650;color:var(--mute);font-size:13px;border-bottom:1.5px solid var(--ink);padding:6px 10px 6px 0;vertical-align:bottom}
+td{border-bottom:1px solid var(--line);padding:8px 10px 8px 0;vertical-align:top;line-height:1.45}
+td:first-child{white-space:nowrap;font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap}
+.ph{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;border:1.5px solid currentColor;border-radius:3px;white-space:nowrap}
+.m{color:var(--red)}.p2{color:var(--ink)}.p3{color:var(--mute)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:4px 40px}
+.cols ul{padding-left:18px;margin:6px 0}.cols li{margin:4px 0}
+.arch{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;margin:14px 0}
+.arch div{border:1px solid var(--line);padding:12px 14px;background:var(--sheet)}
+.arch b{display:block;font-stretch:85%;font-size:16.5px}.arch span{font-size:13.5px;color:var(--mute)}
+.arch .core{border:2px solid var(--ink)}
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:18px;margin-top:12px}
+.road div{border-top:3px solid var(--ink);padding-top:10px}.road div:first-child{border-top-color:var(--red)}
+.road b{font-stretch:85%;font-size:18px}.road ul{padding-left:18px;margin:6px 0;font-size:15px}
+.foot{background:var(--conc)}
+ol.q li{margin:8px 0}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+@media(max-width:860px){.sheets{grid-template-columns:minmax(0,540px);justify-content:center}.tb{grid-template-columns:minmax(0,1fr)}.tb dl{justify-self:start}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-weight:400}.stack td:empty{display:none}.pipe .ck::after{top:-20px}}
+@media(prefers-reduced-motion:no-preference){.sh{animation:up .6s ease both}.sh:nth-child(2){animation-delay:.12s}.sh:nth-child(3){animation-delay:.24s}@keyframes up{from{opacity:0;transform:translateY(10px)}}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+
+<header class="band"><div class="wrap">
+<div class="tb">
+<div>
+<h1>Plan-to-structure software for India is buildable — as an engineer's co&#8209;pilot, not an autopilot</h1>
+<p class="lede">Requirements deep-dive for a platform where a designer uploads architectural drawings and gets a complete structural design back: column layout, 3D analysis, member design, ductile detailing, drawings, bar-bending schedules and quantities, to IS 456, IS 1893, IS 13920, IS 875 and IS 800.</p>
+</div>
+<dl><dt>Document</dt><dd>Product requirements</dd><dt>Status</dt><dd>Research draft</dd><dt>Date</dt><dd>7 Dec 2026</dd><dt>Scope</dt><dd>Buildings, RCC first</dd><dt>Primary user</dt><dd>Structural engineer</dd><dt>Platform</dt><dd>Web + Windows desktop</dd><dt>First building</dt><dd>G+4 residential RCC</dd></dl>
+</div>
+</div></header>
+
+<section class="band hero" aria-label="What the software does, drawn"><div class="wrap">
+<div class="sheets">
+<figure class="sh" style="margin:0">
+<h3>What the architect uploads</h3>
+<svg viewBox="0 0 400 330" role="img" aria-label="Architect's floor plan: living, bedroom, dining, kitchen and WC with doors and windows">
+<g id="plan">
+<rect class="w" x="40" y="40" width="320" height="260"/>
+<path class="w" d="M200 40V300M40 170H360M290 170V300"/>
+<rect class="cut" x="90" y="34" width="40" height="12"/><path class="thin" d="M90 40V80M130 40A40 40 0 0 1 90 80"/>
+<rect class="cut" x="150" y="164" width="30" height="12"/><path class="thin" d="M150 170V200M180 170A30 30 0 0 1 150 200"/>
+<rect class="cut" x="194" y="100" width="12" height="30"/><path class="thin" d="M200 100H230M200 130A30 30 0 0 0 230 100"/>
+<rect class="cut" x="220" y="164" width="30" height="12"/><path class="thin" d="M220 170V200M250 170A30 30 0 0 1 220 200"/>
+<rect class="cut" x="310" y="164" width="25" height="12"/><path class="thin" d="M310 170V195M335 170A25 25 0 0 1 310 195"/>
+<rect class="cut" x="250" y="36" width="70" height="8"/><path class="thin" d="M250 36H320M250 40H320M250 44H320"/>
+<rect class="cut" x="36" y="70" width="8" height="60"/><path class="thin" d="M36 70V130M40 70V130M44 70V130"/>
+<rect class="cut" x="36" y="210" width="8" height="60"/><path class="thin" d="M36 210V270M40 210V270M44 210V270"/>
+<rect class="cut" x="220" y="296" width="50" height="8"/><path class="thin" d="M220 296H270M220 300H270M220 304H270"/>
+<rect class="cut" x="356" y="225" width="8" height="25"/><path class="thin" d="M356 225V250M360 225V250M364 225V250"/>
+</g>
+<text x="120" y="110" text-anchor="middle">Living</text><text x="120" y="245" text-anchor="middle">Bedroom</text>
+<text x="280" y="110" text-anchor="middle">Dining</text><text x="245" y="245" text-anchor="middle">Kitchen</text><text x="325" y="245" text-anchor="middle">WC</text>
+<text class="lab" x="40" y="322">DWG · DXF · IFC · PDF · scan</text>
+</svg>
+</figure>
+<figure class="sh" style="margin:0">
+<h3>What the software proposes</h3>
+<svg viewBox="0 0 400 330" role="img" aria-label="Structural scheme: grids A to D and 1 to 3, eleven columns at wall junctions, beams along walls, slab panels S1 to S5">
+<use href="#plan" opacity=".28"/>
+<path class="gl" d="M40 22V312M200 22V312M290 22V312M360 22V312M22 40H378M22 170H378M22 300H378"/>
+<g><circle class="bub" cx="40" cy="12" r="10"/><circle class="bub" cx="200" cy="12" r="10"/><circle class="bub" cx="290" cy="12" r="10"/><circle class="bub" cx="360" cy="12" r="10"/>
+<circle class="bub" cx="12" cy="40" r="10"/><circle class="bub" cx="12" cy="170" r="10"/><circle class="bub" cx="12" cy="300" r="10"/></g>
+<g text-anchor="middle"><text x="40" y="16">A</text><text x="200" y="16">B</text><text x="290" y="16">C</text><text x="360" y="16">D</text><text x="12" y="44">1</text><text x="12" y="174">2</text><text x="12" y="304">3</text></g>
+<path class="bm" d="M40 40H360M40 170H360M40 300H360M40 40V300M200 40V300M290 170V300M360 40V300"/>
+<g class="col"><rect x="35" y="32" width="10" height="16"/><rect x="195" y="32" width="10" height="16"/><rect x="355" y="32" width="10" height="16"/>
+<rect x="35" y="162" width="10" height="16"/><rect x="285" y="162" width="10" height="16"/><rect x="355" y="162" width="10" height="16"/>
+<rect x="35" y="292" width="10" height="16"/><rect x="195" y="292" width="10" height="16"/><rect x="285" y="292" width="10" height="16"/><rect x="355" y="292" width="10" height="16"/></g>
+<rect class="hi" x="195" y="162" width="10" height="16"/><text class="rt" x="210" y="160" font-weight="700">B2</text>
+<g class="lab" text-anchor="middle"><text x="120" y="110">S1</text><text x="120" y="240">S2</text><text x="280" y="110">S3</text><text x="245" y="240">S4</text><text x="325" y="240">S5</text>
+<text x="120" y="324">6.0 m</text><text x="245" y="324">3.4 m</text><text x="325" y="324">2.6 m</text></g>
+</svg>
+</figure>
+<figure class="sh" style="margin:0">
+<h3>What the engineer reviews and signs</h3>
+<svg viewBox="0 0 400 330" role="img" aria-label="Column B2 section 300 by 450 with eight 16 mm bars, 8 mm ties at 75 mm, and a two-line bar bending schedule">
+<defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V7" stroke="var(--hatch)" stroke-width="1.2"/></pattern></defs>
+<rect x="40" y="30" width="120" height="180" fill="url(#hatch)" stroke="var(--ink)" stroke-width="1.6"/>
+<rect class="tie" x="57" y="47" width="86" height="146" rx="5"/><path class="tie" d="M58 55l13 13M65 48l13 13M63 120H137"/>
+<g class="rb"><circle cx="63" cy="53" r="5"/><circle cx="100" cy="53" r="5"/><circle cx="137" cy="53" r="5"/><circle cx="63" cy="120" r="5"/><circle cx="137" cy="120" r="5"/><circle cx="63" cy="187" r="5"/><circle cx="100" cy="187" r="5"/><circle cx="137" cy="187" r="5"/></g>
+<path class="dim" d="M40 226H160M40 221V231M160 221V231M176 30V210M171 30H181M171 210H181"/>
+<text x="100" y="242" text-anchor="middle" class="lab">300</text><text x="190" y="124" class="lab" transform="rotate(90 190 124)" text-anchor="middle">450</text>
+<text x="212" y="44" font-weight="700">Column B2, ground storey</text>
+<text x="212" y="66">300 × 450, M25</text>
+<text x="212" y="86" class="rt">8 bars 16 φ, Fe 500D</text>
+<text x="212" y="106" class="rt">Ties 8 φ @ 75 at ends</text>
+<text x="212" y="126">135° hooks, 6d extension</text>
+<text x="212" y="146">Cover 40 to main bars</text>
+<text x="212" y="166" class="lab">IS 456 cl 39.6 · IS 13920 cl 7</text>
+<path class="dim" d="M40 262H380"/>
+<g class="lab"><text x="40" y="256">Mark</text><text x="100" y="256">Dia</text><text x="150" y="256">Nos</text><text x="210" y="256">Length</text><text x="380" y="256" text-anchor="end">Weight</text></g>
+<g><text x="40" y="282">C1</text><text x="100" y="282">16</text><text x="150" y="282">8</text><text x="210" y="282">3.80 m</text><text x="380" y="282" text-anchor="end">48.0 kg</text>
+<text x="40" y="302">T1</text><text x="100" y="302">8</text><text x="150" y="302">28</text><text x="210" y="302">1.28 m</text><text x="380" y="302" text-anchor="end">14.2 kg</text></g>
+<text class="lab" x="40" y="324">Illustrative values, one storey</text>
+</svg>
+</figure>
+</div>
+<ul class="pipe" aria-label="Pipeline stages">
+<li><b>Ingest</b><span>DWG, DXF, IFC, PDF, scans; levels and heights</span></li>
+<li class="ck"><b>Understand</b><span>Walls, openings, rooms, cores, parking, stacking</span></li>
+<li class="ck"><b>Scheme</b><span>Grids, columns, beams, slabs, walls, footings</span></li>
+<li><b>Load</b><span>IS 875 dead, live, wind; IS 1893 seismic; combinations</span></li>
+<li class="ck"><b>Analyse</b><span>3D model, modal, response spectrum, P-Δ, drift, irregularity</span></li>
+<li><b>Design</b><span>IS 456 + IS 13920 members, foundations; IS 800 steel</span></li>
+<li class="ck"><b>Deliver</b><span>Drawings, BBS, BOQ, design report, sign-off</span></li>
+</ul>
+</div></section>
+
+<nav class="nav scroll" aria-label="Sections">
+<a href="#verdict">Verdict</a><a href="#scope">Scope</a><a href="#users">Users</a><a href="#engineer">For engineers</a><a href="#platform">Platform</a><a href="#mvp">MVP building</a><a href="#reqs">Requirements</a><a href="#codes">IS codes</a><a href="#signoff">Sign-off law</a><a href="#market">Market</a><a href="#oss">Open source</a><a href="#repos">Your links</a><a href="#arch">Architecture</a><a href="#quality">Quality</a><a href="#risks">Risks</a><a href="#roadmap">Roadmap</a><a href="#questions">Questions</a>
+</nav>
+
+<section class="band" id="verdict"><div class="wrap">
+<h2>Verdict: the gap is real, the law sets the shape, and the codes move</h2>
+<div class="verdict">
+<div><b>No product reads an architect's plan and returns an IS-code design</b><p>ETABS, STAAD with RCDC, Tekla, Robot and MIDAS analyse and design to IS codes, but none places the structure from architecture. STRUDS and ProtaStructure do it partly from DXF; a US start-up (Genia) claims it. No verified Indian product does it end to end.</p></div>
+<div><b>Only a registered engineer may sign, so build an engineer-assist tool</b><p>The Model Building Bye-Laws 2016 reserve structural design for a Structural Engineer on Record; buildings above seven storeys need their detailed design proof-checked. Sign-off, audit trail and the design basis report belong in the MVP.</p></div>
+<div><b>Codes change under you: version every rule</b><p>IS 1893 (Part 1):2025 was notified in Nov 2025 and withdrawn in Mar 2026; NBC 2016 was replaced by NBCS 2026 in Apr 2026; the IS 456 fifth revision is still a draft. Each project pins its editions.</p></div>
+<div><b>Use permissive open source; own the core</b><p>Pynite (MIT) for analysis — OpenSees is non-commercial. Port structural_engineering_lib (MIT) after an audit. ezdxf and IfcOpenShell for files, CalcpadCE for reports. Scheme generation, the Indian-code layer and plan-recognition training data must be yours.</p></div>
+<div><b>Sell to structural engineers; start narrow and prove correctness</b><p>The engineer of record is the primary user and G+4 residential RCC the first building type (both decided 7 Dec 2026). End to end in about nine months, checked against published design examples and ETABS on every release, piloted in shadow mode with 5–10 structural firms.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="scope"><div class="wrap">
+<h2>"All of civil engineering" is five products; start with RCC framed buildings</h2>
+<p>Civil engineering software spans buildings, bridges and roads (IRC codes), water and hydraulics, geotechnics, and estimation/project control. Each has its own codes, users and incumbents. The request — an architect's design turned into columns, beams, slabs, footings, steel and concrete quantities — is <b>building structural design</b>. That is where to start, and it is already a large product.</p>
+<table class="stack">
+<thead><tr><th>In scope</th><th>What it covers</th><th>When</th></tr></thead>
+<tbody>
+<tr><td>G+4 residential RCC</td><td>Stilt or ground floor plus up to four upper floors, special moment frame with masonry infill, on isolated, combined and strap footings; shops at ground level allowed. Envelope in <a href="#mvp">MVP building</a>.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>Mid-rise RCC frames</td><td>Residential and commercial up to about G+10.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>Dual systems and rafts</td><td>Shear walls at stair and lift cores, basements, retaining walls, raft foundations, up to about G+20.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>Steel members and connections</td><td>IS 800 beams, columns, bracing, base plates; industrial sheds and mezzanines.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>Tall, piled and special</td><td>IS 16700 tall buildings, pile foundations, flat and post-tensioned slabs, water tanks (IS 3370), retrofit (IS 15988).</td><td><span class="ph p3">P3</span></td></tr>
+<tr><td>Out of scope</td><td>Bridges and roads (IRC), hydraulics, survey, MEP, project scheduling. Separate products with separate codes.</td><td>Not planned</td></tr>
+</tbody></table>
+<p class="s">Phases: MVP ≈ first 9 months, P2 ≈ months 9–18, P3 ≈ months 18–30. Storey limits are planning assumptions to be tested with pilot firms.</p>
+</div></section>
+
+<section class="band" id="users" style="padding-top:0"><div class="wrap">
+<h2>The structural engineer drives the product; everyone else reviews or receives its output</h2>
+<table class="stack">
+<thead><tr><th>User</th><th>Job to be done</th><th>What they must get</th></tr></thead>
+<tbody>
+<tr><td>Structural engineer of record (primary)</td><td>Produce a code-compliant, constructible design and drawings fast, and be able to defend every number.</td><td>Full control and override of every assumption, a transparent 3D analysis, clause-referenced calc sheets, drawings in their CAD standard, export to ETABS/STAAD for an independent check.</td></tr>
+<tr><td>Architect / designer (secondary)</td><td>Know early where columns and beam drops land and roughly what the frame costs.</td><td>The engineer's proposed layout overlaid on their own plan, clash flags (column in a doorway, beam below a window head), quantities. Shared by the engineer; a self-serve architect tier comes later.</td></tr>
+<tr><td>Checker / proof consultant</td><td>Review someone else's design for a permit or a client.</td><td>Read-only model, design basis report, irregularity and drift summary, comment threads pinned to elements.</td></tr>
+<tr><td>Contractor / site engineer</td><td>Build it.</td><td>Column schedules, beam and slab drawings, BBS by floor and member, quantities, printable sets, regional-language notes later.</td></tr>
+<tr><td>Owner / builder</td><td>Budget and approvals.</td><td>Quantity and cost summary, status of sign-off.</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" id="engineer" style="padding-top:0"><div class="wrap">
+<h2>Built for the engineer: a faster route from the architect's DWG to signed drawings</h2>
+<p>A typical consultancy job today: re-model the architect's DWG by hand in ETABS, analyse, design in ETABS or RCDC, clean up drawings in AutoCAD, build the BBS in a spreadsheet. The product compresses that chain. The model is drafted from the drawing, design and detailing live in the same model, and drawings and BBS come out of it. The engineer stays in charge of every decision. The pitch is <b>hours saved per project with nothing hidden</b>, not "the software designs it for you".</p>
+<div class="key"><b>Decided 7 Dec 2026:</b> the structural engineer of record is the primary user. The automatic scheme is a first draft the engineer edits, not an answer handed to an architect.</div>
+<h3>What this changes in the plan</h3>
+<div class="cols">
+<ul><li><b>First screen:</b> a project with its design basis, the imported drawings and a model-review checklist, not an upload-and-see demo.</li>
+<li><b>Automation:</b> every scheme rule (span limits, column orientation, beam depth caps) is visible and tunable; nothing is locked away.</li>
+<li><b>Interoperability first:</b> ETABS/STAAD export stays in the MVP; importing an existing ETABS model (IO-03) becomes the first item of Phase 2.</li></ul>
+<ul><li><b>Architect features move later:</b> clash mark-ups for the architect (SCH-09) go to Phase 2; a self-serve architect tier becomes a later sales channel.</li>
+<li><b>Pricing to test:</b> a per-seat annual licence priced below STAAD.Pro plus RCDC, with pay-per-project for one- to three-person practices.</li>
+<li><b>Channel:</b> direct sales to structural consultancies, shadow-mode pilots, structural-engineering associations, and student licences in engineering colleges.</li></ul>
+</div>
+<h3>Engineer-workflow requirements</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>ENG-01</td><td>Firm standards profile</td><td>Preferred bar diameters, minimum member sizes, covers, span/depth rules, detailing habits, CAD layers, title block and calc-sheet letterhead, applied to every project and shareable within the firm.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ENG-02</td><td>Tunable scheme rules</td><td>All placement rules shown and editable per project; changing one regenerates the unlocked parts of the scheme and shows what moved.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ENG-03</td><td>Override and lock</td><td>Any member size, reinforcement, load or support can be overridden and locked with a reason; later runs respect locks and report any lock that now fails a check.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ENG-04</td><td>Design iteration loop</td><td>Building-wide resize and re-check with member grouping and column continuity; a run-to-run summary of members resized and steel and concrete deltas.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ENG-05</td><td>Results you can interrogate</td><td>Click any member: forces, governing combination, every check with clause and utilisation, and the drawings and BBS rows where it appears.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ENG-06</td><td>Dense, fast interface</td><td>Keyboard shortcuts, multi-select and bulk edit, tables beside plan and 3D views, two-monitor layouts; smooth on a G+10 model.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ENG-07</td><td>Run comparison</td><td>Two runs or two code editions side by side: periods, base shear, drift, member utilisation, quantities.</td><td><span class="ph p2">P2</span></td></tr>
+</tbody></table>
+<h3>How pilots will judge it</h3>
+<p>Run in <b>shadow mode</b> on 10–20 live projects: the firm designs as usual while the product runs the same building in parallel. Measure, with targets agreed with each firm:</p>
+<div class="cols">
+<ul><li>Time from the architect's DWG to an analysis-ready model, against the firm's ETABS modelling time</li><li>Share of auto-placed columns and beams the engineer keeps unchanged</li><li>Agreement with the firm's ETABS model on periods, base shear and member forces</li></ul>
+<ul><li>Steel and concrete quantities against the firm's own design</li><li>Time to issue drawings and BBS</li><li>Whether the engineer would sign the output — the test that matters</li></ul>
+</div>
+</div></section>
+
+<section class="band" id="platform" style="padding-top:0"><div class="wrap">
+<h2>Platform: one web codebase, also shipped as a Windows desktop app</h2>
+<div class="key"><b>Decided 7 Dec 2026:</b> a web app with a desktop wrapper. Engineers get a Windows app that opens fast, plots drawings and works offline. Checkers, architects and clients open the same project in a browser with nothing to install.</div>
+<p><b>Recommended shell: Tauri 2.</b> On Windows it renders with Edge WebView2, which is Chromium-based, so the 3D viewer behaves as it does in Chrome. Installers are small, and it can bundle the Python engine (and the .NET DWG/report service) as sidecar processes. CalcpadCE and Open CalcSheet Studio already ship this way. Fall back to Electron only if WebView differences cause real problems.</p>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>PLT-01</td><td>One codebase</td><td>The React/TypeScript app runs in current Chrome and Edge and inside the desktop shell, with no feature forks except native extras (plotting, local files, local engine).</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PLT-02</td><td>Windows desktop app</td><td>Signed installer for Windows 10/11 64-bit, silent install for IT teams, auto-update with a release channel the firm controls.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PLT-03</td><td>Offline viewing</td><td>Recently opened projects are cached (encrypted) so the model, drawings, schedules, BBS and reports can be viewed, printed and exported to PDF without internet.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PLT-04</td><td>Plotting</td><td>Print drawing sets at scale to A0–A3 plotters and office printers directly from the desktop app.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PLT-05</td><td>Project locking</td><td>One editor per project at a time (check-out / check-in); reviewers comment concurrently. Avoids merge conflicts by design, online and offline.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PLT-06</td><td>Engine version pinning</td><td>Each project records the engine version it was designed with. Old engine versions stay available in the cloud and download on demand to the desktop, so a signed design re-produces exactly after updates.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PLT-07</td><td>Licensing</td><td>Per-seat sign-in, an offline grace period (for example 14 days) before re-validation, seat transfer between machines.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PLT-08</td><td>Local files</td><td>Open DWG/DXF/IFC from local and network drives; watch a folder for architect revisions; save exports beside the firm's project files.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>PLT-09</td><td>Local engine</td><td>Analysis and design run on the engineer's machine when offline or for large models; each run uploads as an immutable snapshot when back online.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>PLT-10</td><td>Other desktops</td><td>macOS and Linux builds if demand justifies them.</td><td><span class="ph p3">P3</span></td></tr>
+</tbody></table>
+<p class="s">Cloud side: hosted in an Indian region; heavy analysis runs as queued jobs; DWG conversion and report rendering stay server-side in the MVP, so offline work in the MVP is viewing, printing and exporting.</p>
+</div></section>
+
+<section class="band" id="mvp" style="padding-top:0"><div class="wrap">
+<h2>First building: G+4 residential — repeatable, mostly regular, and sitting on the code's 15 m thresholds</h2>
+<div class="key"><b>Decided 7 Dec 2026:</b> the MVP designs G+4 residential RCC buildings end to end. Anything outside the envelope below is flagged to the engineer, never silently designed.</div>
+<p>It is a good first target. The structure repeats from project to project (frames with masonry infill on footings), the engineer's pain is volume rather than complexity, and framed buildings up to seven storeys sit in the bye-law tier where the design basis report and preliminary design are checked — so the MVP's output package matches what authorities ask for.</p>
+<table class="stack">
+<thead><tr><th>Parameter</th><th>In the MVP</th><th>Flagged to the engineer (later phase)</th></tr></thead>
+<tbody>
+<tr><td>Height</td><td>Stilt or ground floor plus up to four upper floors, terrace, stair mumty, overhead tank; roughly 15–18 m</td><td>Basements, more storeys (P2)</td></tr>
+<tr><td>Plan</td><td>One block up to about 45 m in each direction (no expansion joint, IS 456 cl 27); rectangular, L and T shapes with re-entrant-corner checks</td><td>Expansion joints, multiple blocks (P2)</td></tr>
+<tr><td>Lateral system</td><td>RC special moment frame with brick or AAC infill</td><td>RC lift cores and shear walls (P2). Floating columns and transfer girders are flagged and never generated</td></tr>
+<tr><td>Floors</td><td>One-way and two-way slabs, cantilever balconies, sunken toilets, duct and stair cut-outs, chajjas</td><td>Flat slabs (P3)</td></tr>
+<tr><td>Foundations</td><td>Isolated, combined and strap footings; plinth beams</td><td>Raft (P2), piles (P3)</td></tr>
+<tr><td>Hazard and soil</td><td>Seismic zones II–V, soil types I–III, wind per IS 875-3</td><td>Liquefiable soil, sloping sites</td></tr>
+<tr><td>Occupancy</td><td>Residential floors; shops or offices at ground level through per-room loads</td><td>Schools, hospitals and other institutional buildings (P2)</td></tr>
+<tr><td>Materials</td><td>M20–M30; Fe 500, 500D, 550D</td><td>Higher grades (P2)</td></tr>
+</tbody></table>
+<h3>Residential-specific requirements</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>RES-01</td><td>Stilt parking</td><td>Detect an open ground storey from the drawings; keep parking bays and the driveway column-free; run soft- and weak-storey checks and apply IS 1893's open-storey provisions (and any stricter bye-law rule); option to model upper-floor infill stiffness.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RES-02</td><td>Typical floors</td><td>Detect identical floors, design them as a group, and issue "typical floor" drawings, while keeping variations (first floor over stilt, top floor, terrace) separate.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RES-03</td><td>Terrace and roof items</td><td>Overhead water tank on the slab or on raised columns, stair mumty, lift machine room or machine-room-less lift loads, parapets.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RES-04</td><td>Balconies, sunken slabs, chajjas</td><td>Cantilever balconies with back-span anchorage and deflection checks; sunken toilet slabs with drop beams; chajjas over windows.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RES-05</td><td>Boundary footings</td><td>Where a column sits near the plot boundary or a neighbour's foundation, switch automatically to a strap or combined footing instead of an eccentric pad.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RES-06</td><td>15 m thresholds</td><td>Compute building height as the code defines it and show which side of each threshold the project falls on: dynamic analysis is mandatory unless the building is regular and under 15 m in Zone II (IS 1893 cl 7.7.1); M25 is the minimum above 15 m in Zones III–V (IS 13920 cl 5.2).</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RES-07</td><td>Lift well</td><td>Lift shaft as an infilled frame with lift pit and machine loads; RC lift-core walls follow with shear walls.</td><td><span class="ph m">MVP</span>–<span class="ph p2">P2</span></td></tr>
+</tbody></table>
+<p><b>Pilot set:</b> 10–20 real G+4 projects across zones II–V and soil types I–III, including stilt parking, boundary footings and cantilever balconies, plus the published IITK-GSDMA six-storey design example as the building-level benchmark.</p>
+</div></section>
+
+<section class="band" id="reqs" style="padding-top:0"><div class="wrap">
+<h2>Functional requirements, module by module</h2>
+<p>IDs are stable so they can move into a backlog. Clause numbers refer to the current editions in the <a href="#codes">code register</a>; the engine must keep each check tied to its clause so a code revision is a ruleset change, not a rewrite.</p>
+
+<h3>Project set-up and design basis</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>PRJ-01</td><td>Site-driven hazard parameters</td><td>From the site location, propose seismic zone and Z (IS 1893-1), basic wind speed V<sub>b</sub> and terrain category (IS 875-3). Show the source map/table; engineer can override with a logged reason.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PRJ-02</td><td>Building classification</td><td>Occupancy (IS 875-2), importance factor I, lateral system and response reduction factor R (IS 1893-1 Table 9) with system-by-zone restrictions enforced.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PRJ-03</td><td>Soil and foundation data</td><td>Safe bearing capacity, soil type for the design spectrum, founding depth, water table, from the geotech report. Manual entry first; report parsing later.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PRJ-04</td><td>Materials and durability</td><td>Concrete grade per element type, rebar grade (Fe 415/500/500D/550D per IS 1786), exposure class → minimum grade and nominal cover (IS 456 Tables 3, 5, 16), fire rating → cover and minimum sizes (Table 16A); M25 minimum above 15 m in Zones III–V (IS 13920).</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PRJ-05</td><td>Code edition pinning</td><td>Each project pins code editions and amendments. A project can be re-checked against a newer edition side-by-side without losing the original.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>PRJ-06</td><td>Design basis report</td><td>Auto-generated, versioned Structural Design Basis Report covering all of the above, ready for the authority submission.</td><td><span class="ph m">MVP</span></td></tr>
+</tbody></table>
+
+<h3>Architecture ingest</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>ING-01</td><td>DXF / DWG import</td><td>Layer-mapping wizard (walls, doors, windows, text, dimensions, hatches), unit and scale detection, blocks exploded. DWG needs a licensed reader (see <a href="#oss">open source</a>).</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ING-02</td><td>IFC import</td><td>IFC 2x3 and IFC4: walls, slabs, spaces, doors, windows, stairs, storeys. Covers Revit, ArchiCAD and SketchUp exports.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ING-03</td><td>PDF and image import</td><td>Vector PDF paths read directly; raster scans and photos go through ML vectorisation. Scale calibrated from one known dimension.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>ING-04</td><td>Multi-level assembly</td><td>Assign each sheet to a level, set floor-to-floor heights, align sheets on a shared reference, detect typical floors.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ING-05</td><td>Vertical data</td><td>Plinth, floor heights, sunken slabs, parapets, stair headroom, mumty, overhead tank, lift machine room — from sections or a short form.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>ING-06</td><td>Live connectors</td><td>Revit / Rhino / ArchiCAD round-trip (e.g. through Speckle) so an architect's revision flows in without re-export.</td><td><span class="ph p3">P3</span></td></tr>
+</tbody></table>
+
+<h3>Understanding the drawing</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>UND-01</td><td>Walls</td><td>Centre-lines, thickness and material (230 brick, 115/150 partition, 200 AAC), external vs internal, load-bearing intent.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>UND-02</td><td>Openings</td><td>Door and window widths, sill and head heights — they cap beam depth and reduce wall load.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>UND-03</td><td>Rooms</td><td>Closed spaces with OCR'd names mapped to occupancy → imposed load (IS 875-2), floor finish, sunken slab.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>UND-04</td><td>Special zones</td><td>Stairs, lift cores, shafts, balconies and cantilevers, terraces, parking bays and driveways (column-free zones), ramps.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>UND-05</td><td>Confidence and review</td><td>Every recognised entity carries a confidence score; the review screen shows low-confidence items first. Corrections are logged as training data (opt-in).</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>UND-06</td><td>Stacking check</td><td>Flag walls, cores and shafts that do not stack across floors before any column is placed.</td><td><span class="ph m">MVP</span></td></tr>
+</tbody></table>
+
+<h3>Structural scheme generation</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>SCH-01</td><td>Column placement</td><td>Candidates at wall junctions, corners and ends; never in openings; hidden inside walls where possible; configurable span limits (e.g. 3–7.5 m for residential RCC); parking clearances; vertical continuity. Floating and stub columns flagged as IS 1893 irregularities.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>SCH-02</td><td>Column orientation and sizing</td><td>Long side along the wall; preliminary size from tributary axial load; IS 13920 minimum dimension; size reductions stepped every few floors.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>SCH-03</td><td>Beam network</td><td>Beams under walls and to cut slab spans; depth from span/depth rules, capped by door heads and false-ceiling levels; secondary beams where needed.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>SCH-04</td><td>Slab panels</td><td>One-way / two-way from l<sub>y</sub>/l<sub>x</sub>, cantilevers, sunken and cut-out panels; flat-slab option later.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>SCH-05</td><td>Lateral system</td><td>Moment frame vs dual system; shear walls proposed at cores when zone and height warrant; centre of mass vs centre of rigidity checked at layout time to avoid torsional irregularity.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>SCH-06</td><td>Foundation type</td><td>From loads and SBC: isolated → combined/strap → raft when footing area grows past a set share of plinth area; piles flagged for the engineer.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>SCH-07</td><td>Alternatives</td><td>Two or three schemes scored on estimated frame cost, architectural intrusion (columns in rooms, beam drops) and regularity, each with a plain-language reason.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>SCH-08</td><td>Manual editing</td><td>Drag, add, delete, resize and lock columns and beams; downstream stages re-run incrementally.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>SCH-09</td><td>Architect feedback</td><td>Clashes shown on the architect's own plan and exportable as a marked-up DXF/PDF.</td><td><span class="ph p2">P2</span></td></tr>
+</tbody></table>
+
+<h3>Loads and combinations</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>LD-01</td><td>Dead loads</td><td>Self-weight from geometry; wall line loads from thickness × height × unit weight less opening share; parapets; finishes, waterproofing, services (IS 875-1).</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>LD-02</td><td>Imposed loads</td><td>Per room occupancy (IS 875-2), roof loads, partition allowance, live-load reduction for multi-storey columns.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>LD-03</td><td>Wind</td><td>IS 875-3: design wind speed with k<sub>1</sub>–k<sub>4</sub>, pressure and force coefficients, along- and across-wind triggers for tall/flexible buildings.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>LD-04</td><td>Seismic</td><td>IS 1893-1: seismic weight with the code share of imposed load, empirical period, A<sub>h</sub>, design eccentricity 1.5 e<sub>s</sub> ± 0.05 b, 100% + 30% orthogonal combination, vertical component where required.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>LD-05</td><td>Special loads</td><td>Water tanks, lift machine rooms, earth and water pressure on basement walls, snow (IS 875-4) for hill states, temperature.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>LD-06</td><td>Combinations</td><td>Generated per IS 456 / IS 875-5 / IS 1893-1, including serviceability sets; fully editable; every member design traces back to its governing combination.</td><td><span class="ph m">MVP</span></td></tr>
+</tbody></table>
+
+<h3>Analysis</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>AN-01</td><td>3D model</td><td>Frame and shell elements, rigid diaphragms (semi-rigid option), rigid end offsets, releases, supports or soil springs.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>AN-02</td><td>Static and seismic coefficient</td><td>Linear static for all load cases; equivalent static seismic.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>AN-03</td><td>Dynamic</td><td>Modal analysis to 90% mass participation with missing-mass correction; response spectrum with CQC; dynamic base shear scaled up to the static value. Mandatory except for regular buildings under 15 m in Zone II.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>AN-04</td><td>Stiffness modifiers</td><td>Cracked-section inertia per IS 1893-1:2016 (0.70 I<sub>g</sub> columns, 0.35 I<sub>g</sub> beams) applied by default and shown.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>AN-05</td><td>P-Δ</td><td>Second-order effects as an analysis option; IS 16700 checks where it governs.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>AN-06</td><td>Irregularity and drift report</td><td>Storey drift ≤ 0.004 h; torsional (Δ<sub>max</sub>/Δ<sub>min</sub> 1.5 and 2.0 limits), soft and weak storey, mass, vertical geometry, re-entrant corners, diaphragm openings, out-of-plane offsets, floating columns (IS 1893-1 Tables 5 and 6). Shown per storey with pass/fail.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>AN-07</td><td>Slab analysis</td><td>IS 456 Annex D coefficients for regular panels; plate FEM for irregular panels and flat slabs.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>AN-08</td><td>Advanced</td><td>Construction-sequence loading, pushover for review, time history, floor vibration.</td><td><span class="ph p3">P3</span></td></tr>
+</tbody></table>
+
+<h3>RCC design and detailing rules</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>RC-01</td><td>Beams</td><td>Flexure (singly, doubly, flanged), shear including IS 13920 capacity-design shear, torsion, deflection by span/depth with modification factors, optional crack width, min/max steel and spacing, curtailment and anchorage, 13920 ductility rules at faces and continuity bars.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RC-02</td><td>Columns</td><td>Short/slender classification, minimum eccentricity, additional moments for slender columns, biaxial interaction (IS 456 cl 39.6), steel limits, ties, IS 13920 special confining reinforcement and laps only in the middle half.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RC-03</td><td>Capacity checks</td><td>Strong-column / weak-beam (IS 13920:2016, ΣM<sub>c</sub> ≥ 1.4 ΣM<sub>b</sub>) and beam-column joint shear, reported per joint.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RC-04</td><td>Slabs</td><td>One-way, two-way (Annex D), cantilever, continuous; deflection; minimum steel; flat slabs with punching shear later.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RC-05</td><td>Staircases</td><td>Dog-legged, open-well and waist-slab stairs with code effective spans; landing beam interaction.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RC-06</td><td>Shear walls</td><td>Axial + in-plane flexure, shear, boundary elements (IS 13920), coupling beams.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>RC-07</td><td>Foundations</td><td>Isolated pad and sloped footings (bearing ≤ SBC, one-way and punching shear, bending, development length); combined and strap footings; raft (IS 2950) in P2; pile caps (IS 2911) in P3; settlement (IS 8009).</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RC-08</td><td>Secondary elements</td><td>Plinth beams, lintels, chajjas, parapets, retaining and basement walls, overhead tanks.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>RC-09</td><td>Rebar rationalisation</td><td>Preferred bar set, at most two diameters per face, vibrator and aggregate clear spacing, grouping of identical members to cut drawing count, steel-vs-concrete cost trade-off.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RC-10</td><td>Glass-box calculations</td><td>Every check shows clause, formula, inputs with units, result and utilisation. No hidden numbers.</td><td><span class="ph m">MVP</span></td></tr>
+</tbody></table>
+
+<h3>Steel design</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>ST-01</td><td>Members to IS 800</td><td>Section classification, tension, compression with buckling curves, flexure with lateral-torsional buckling, combined actions, serviceability; Indian section tables (IS 808) and IS 2062 grades.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>ST-02</td><td>Connections</td><td>Bolted and welded shear and moment connections, base plates, bracing connections.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>ST-03</td><td>Industrial and composite</td><td>Portal frames, trusses, purlins with IS 875-3 pressure coefficients; seismic steel frames (IS 18168); composite (IS 11384); cold-formed members.</td><td><span class="ph p3">P3</span></td></tr>
+</tbody></table>
+
+<h3>Drawings, schedules and quantities</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>DR-01</td><td>Centre-line and column layout</td><td>Grids, column marks and setting-out dimensions, footing marks.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>DR-02</td><td>Foundation drawings</td><td>Foundation plan, footing schedule, sections, plinth beams.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>DR-03</td><td>Column schedule</td><td>Size and bars per storey, ties, confining zones, lap zones.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>DR-04</td><td>Beam drawings</td><td>Framing plan per floor and beam elevations with bar marks and curtailment.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>DR-05</td><td>Slab drawings</td><td>Bottom and top reinforcement plans, extra bars at cut-outs, sunken details.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>DR-06</td><td>Other details and notes</td><td>Staircase, shear wall, lift pit, tank details; general notes (grades, covers, laps, codes) and typical details.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>DR-07</td><td>CAD output</td><td>DXF/DWG in the firm's layer, text and title-block standard; PDF sets; revision clouds and revision table.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>DR-08</td><td>Bar bending schedule</td><td>Per IS 2502 (BS 8666 shapes as an option): shape codes, cutting length with bend deductions, hooks and laps, weight by diameter, member and floor; Excel export.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>DR-09</td><td>Quantities and cost</td><td>Concrete m³ by grade/element/floor, steel kg by diameter, formwork m², PCC, excavation; rates from CPWD DSR or a state SOR; kg/m³ and kg/m² ratios as sanity checks.</td><td><span class="ph m">MVP</span></td></tr>
+</tbody></table>
+
+<h3>Reports, review and interoperability</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>RP-01</td><td>Analysis report</td><td>Modal table, base shear and scaling, drift, irregularities, reactions — in the order a checker reads them.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>RP-02</td><td>Design calc sheets</td><td>Per member or member group, clause-referenced; a failures-and-warnings summary at the front. PDF and Excel.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>CO-01</td><td>Roles</td><td>Architect, engineer of record, checker, viewer; per-project permissions.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>CO-02</td><td>Reproducible runs</td><td>Each run snapshots inputs, code editions, engine version and overrides; any past run can be re-opened and re-produced exactly.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>CO-03</td><td>Architectural revision diff</td><td>Re-import a revised plan, see what changed, propagate with an impact list (members resized, drawings affected).</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>CO-04</td><td>Sign-off</td><td>Drawings watermarked "not for construction" until the engineer of record signs (DSC or eSign); signed sets locked; full audit log of overrides with reasons.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>IO-01</td><td>Export for independent check</td><td>Analysis model to ETABS (.e2k) and STAAD (.std). This is how engineers will learn to trust the tool.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>IO-02</td><td>BIM export</td><td>IFC4 structural model including reinforcement for coordination.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>IO-03</td><td>Bring your own analysis</td><td>Import an ETABS/STAAD model and results, then use only our design, detailing, drawings and BBS. A proven entry point into firms that will not switch analysis tools. First item of Phase 2.</td><td><span class="ph p2">P2</span></td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" id="codes"><div class="wrap">
+<h2>The code set: IS 456, IS 1893 and IS 13920 carry most of the logic, and two big ones just moved</h2>
+<p>Status as of 7 Dec 2026, from BIS listings and Gazette notices. Re-check every edition against purchased BIS copies before implementation.</p>
+<table class="stack">
+<thead><tr><th>Standard</th><th>In force</th><th>Revision watch</th><th>What the software implements</th><th>Phase</th></tr></thead>
+<tbody>
+<tr><td>IS 456</td><td>2000, Amendment 6 (Apr 2024)</td><td>Fifth revision "Structural Concrete" in draft since 2025 (merges IS 1343, up to M100 / Fe 550); not published</td><td>Limit-state design of every RC member, as a swappable module</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>IS 1893 (Part 1)</td><td>2016, Amendments 1 and 2</td><td>2025 edition plus new Part 5 (Buildings, with a Zone VI) notified 6 Nov 2025, withdrawn 3 Mar 2026; 2016 reinstated</td><td>Seismic loads, spectrum, dynamic analysis, irregularity, drift. Keep the 2025 provisions as a dormant switchable module</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>IS 13920</td><td>2016, Amendments 1 and 2</td><td>Second-revision drafts (2024), split into General and Buildings</td><td>Ductile design and detailing of beams, columns, joints, walls</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>IS 875 Parts 1–5</td><td>Parts 1, 2, 5: 1987; Part 3: 2015 (wind); Part 4: 2021 (snow)</td><td>Part 1 third-revision draft (comments closed Oct 2025)</td><td>Dead, imposed, wind, snow loads and combinations</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>IS 1786</td><td>2008; grades Fe 415/415D/415S, 500/500D/500S, 550/550D, 600</td><td>Fifth-revision draft (2025)</td><td>Rebar grade library</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>IS 2502 · SP 34 · SP 16</td><td>1963 (reviewed 2018) · 1987 · 1980</td><td>IS 2502 to be revised in line with BS 8666:2020</td><td>BBS shape codes (offer BS 8666 too), detailing conventions, design-aid validation</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>Foundations</td><td>IS 1904:2021; IS 6403:1981; IS 8009; IS 2950 (Part 1):1981; IS 2911 parts; IS 1080:1985</td><td>IS 6403 under revision</td><td>Footings, raft, piles and pile caps, bearing capacity, settlement</td><td><span class="ph m">MVP</span>–<span class="ph p3">P3</span></td></tr>
+<tr><td>IS 16700</td><td>2023 (replaces 2017), Amendment 1 (Nov 2024); RC buildings to 250 m</td><td>—</td><td>Tall-building rule set</td><td><span class="ph p3">P3</span></td></tr>
+<tr><td>Steel</td><td>IS 800:2007; IS 808:2021 sections; IS 2062 (Part 1):2025 grades; IS 18168:2023 seismic steel; IS 11384:2022 composite; IS 801/811 cold-formed</td><td>IS 800 revision panel active; no public draft</td><td>Member and connection design, section and grade libraries</td><td><span class="ph p2">P2</span>–<span class="ph p3">P3</span></td></tr>
+<tr><td>Other</td><td>IS 3370 (tanks), IS 1343 (prestressed), IS 10262:2019 (mix design), IS 4326, IS 1905 (masonry), IS 15988 (retrofit), IS 15916:2020 (precast)</td><td>IS 1343 to merge into IS 456</td><td>Special structures and retrofit</td><td><span class="ph p3">P3</span></td></tr>
+<tr><td>Building code</td><td>NBC 2016 withdrawn 30 Apr 2026; replaced by the voluntary National Building Construction Standards 2026 (SP 7:2026) until a state adopts it</td><td>Part numbering differs across sources</td><td>Jurisdiction rule packs reference whichever code each authority has adopted</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>IS 18299:2023</td><td>Structural design and proof-checking consultancy services</td><td>—</td><td>Roles and qualifications in the sign-off workflow</td><td><span class="ph p2">P2</span></td></tr>
+</tbody></table>
+<h3>IS 1893:2016 values that differ from older habits</h3>
+<div class="cols">
+<ul><li><b>Dynamic analysis is mandatory</b> except for regular buildings under 15 m in Zone II (cl 7.7.1).</li>
+<li><b>Torsional irregularity</b> uses Δ<sub>max</sub>/Δ<sub>min</sub>: 1.5–2.0 triggers torsional-mode and 3D dynamic checks; above 2.0 the layout must change (Table 5).</li>
+<li><b>Design eccentricity</b> is 1.5 e<sub>s</sub> ± 0.05 b (cl 7.8.2).</li></ul>
+<ul><li><b>Floating columns</b> are prohibited in the lateral system; in-plane discontinuity is not permitted in Zones III–V (Table 6).</li>
+<li><b>Minimum M25</b> for buildings over 15 m in Zones III–V (IS 13920 cl 5.2).</li>
+<li><b>P-Δ:</b> IS 1893 defines it but gives no explicit check clause; offer it as an analysis option and apply IS 16700 where it governs.</li></ul>
+</div>
+<div class="key"><b>BIS copyright.</b> BIS owns the standards, and the BIS Act 2016 (s.11) bars reproducing any part without authorisation. Implement the equations and parameters as code, cite clause numbers, and do not reproduce clause text or full tables in the app or reports unless you obtain a written BIS licence (requested on BIS "Form A"). This is not legal advice; get counsel to confirm.</div>
+</div></section>
+
+<section class="band" id="signoff" style="padding-top:0"><div class="wrap">
+<h2>A registered engineer must sign, so the product is built around review, not replacement</h2>
+<p>India has no national structural-engineer licence; registration is local. The Model Building Bye-Laws 2016 (which states adapt) reserve structural design for a <b>Structural Engineer on Record</b> or a Structural Design Agency on Record: a civil degree or IE(I) membership plus three years' experience (two with a structural master's, one with a PhD). The SDBR has four parts (general, masonry, RC, steel), is due at plan approval and again before construction, and goes with structural safety certificates.</p>
+<table class="stack">
+<thead><tr><th>Building</th><th>Proof checking under the bye-laws (Table 6.1)</th><th>What the product must produce</th></tr></thead>
+<tbody>
+<tr><td>Load-bearing, up to 3 storeys</td><td>Design basis report submitted, not checked</td><td>SDBR</td></tr>
+<tr><td>Framed, up to 7 storeys</td><td>Report and preliminary design checked</td><td>SDBR, analysis summary, member design summary</td></tr>
+<tr><td>Above 7 storeys and special structures</td><td>Detailed design and drawings checked; a Structural Design Review Panel re-certifies later changes</td><td>Full proof-check package: model export, calc sheets, drawings, change addenda</td></tr>
+</tbody></table>
+<p>States differ: Gujarat's CGDCR-2017 has graded registrations and a High-Rise Committee requiring third-party structural safety reports above 45 m; Mumbai attaches latent-defect liability to the structural engineer; Bengaluru requires construction under a registered structural engineer. Some bye-laws still quote rules from the 2002 seismic code (for example a soft-storey rule of 2.5 × storey shear) that differ from IS 1893:2016.</p>
+<h3>Requirements this adds</h3>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Detail and acceptance</th><th>Phase</th></tr></thead><tbody>
+<tr><td>PRJ-07</td><td>Jurisdiction rule packs</td><td>Per authority: adopted building code, bye-law overrides, proof-check thresholds, SDBR and certificate formats.</td><td><span class="ph m">MVP</span></td></tr>
+<tr><td>CO-05</td><td>Proof-check package</td><td>One-click package scaled to the bye-law tier: SDBR, ETABS/STAAD export, calc sheets, drawings, change addenda.</td><td><span class="ph p2">P2</span></td></tr>
+<tr><td>CO-06</td><td>Immutable audit trail</td><td>Every input, code edition, override and AI suggestion recorded with who accepted it and when; exportable for an authority or a court.</td><td><span class="ph m">MVP</span></td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" id="market" style="padding-top:0"><div class="wrap">
+<h2>Incumbents analyse and design to IS codes; none turns an architect's plan into a structure</h2>
+<table class="stack">
+<thead><tr><th>Product</th><th>IS support</th><th>Reads architecture?</th><th>Indicative price</th><th>Known weak spots</th></tr></thead>
+<tbody>
+<tr><td>ETABS (CSI)</td><td>IS 1893:2016 auto-seismic and response spectrum; IS 456 with IS 13920:2016</td><td>No</td><td>On request; moved to cloud sign-in licensing</td><td>Learning curve, cost</td></tr>
+<tr><td>STAAD.Pro + RCDC (Bentley)</td><td>IS 456, 13920, 800, 801, 1893:2016 loads; RCDC designs, draws and schedules RC members from STAAD or ETABS models</td><td>No (RCDC post-processes an analysis model)</td><td>≈ ₹0.9–1.7 lakh a year through resellers</td><td>Hard to learn; RCDC import gaps from ETABS (e.g. walls)</td></tr>
+<tr><td>ProtaStructure</td><td>IS 456, 800, 1893 (still lists the withdrawn 2025 edition)</td><td>Partly: DXF import of columns, beams, slabs; Revit, IFC</td><td>Not published</td><td>Vendor advises modelling beams and walls natively</td></tr>
+<tr><td>Tekla Structural Designer</td><td>Indian loading, IS 800; IS 456 and 1893 unverified</td><td>No</td><td>≈ ₹2.2 lakh a year (reseller)</td><td>—</td></tr>
+<tr><td>Revit + Robot</td><td>Robot 2026 has IS 1893:2016 parameters; IS member design unverified</td><td>No</td><td>AEC Collection ≈ US$3,675 a year</td><td>—</td></tr>
+<tr><td>MIDAS Gen</td><td>IS 456 + 13920 design, IS 1893:2016 irregularity checks, IS 18168</td><td>No</td><td>On request</td><td>—</td></tr>
+<tr><td>STRUDS (SoftTech, Pune)</td><td>IS 1893:2002, IS 13920; 2016 support unverified</td><td>Partly: architectural DXF to structural plan</td><td>Unverified</td><td>May lag current codes</td></tr>
+<tr><td>Genia (US start-up)</td><td>Not stated</td><td>Claims automatic wall detection and hundreds of layouts</td><td>US$3M seed round</td><td>Claims not independently verified; US focus</td></tr>
+</tbody></table>
+<p class="s">Also checked, none doing IS structural design from architecture: Augmenta (electrical), Hypar (framing via SkyCiv), TestFit (feasibility), Autodesk Forma (schematic), Civils.ai (take-offs), CADler (PDF to Tekla steel). Indian service and early-stage players (Buildiyo, CivilAI, Optibuild) make vendor claims only.</p>
+<h3>Positioning</h3>
+<p>Own the two ends incumbents ignore — <b>architecture → scheme</b> at the front, <b>drawings, BBS and quantities</b> at the back — and interoperate in the middle. Exporting to ETABS/STAAD earns trust from checkers; importing ETABS models (IO-03) lets firms adopt the design-and-drawing half without abandoning their analysis tool, which is how RCDC won its market. Sell to structural consultancies first; architects come in through the projects their engineers share.</p>
+</div></section>
+
+<section class="band" id="oss"><div class="wrap">
+<h2>Open source covers file formats, sections and reports; the analysis engine and training data are licence traps</h2>
+<div class="key"><b>Do not build on OpenSees.</b> Its licence (and OpenSeesPy's, and the inherited code in its fork xara) grants use only to "educational, research, and non-profit entities for noncommercial purposes", and source headers prohibit commercial use without permission from UC Berkeley. Use Pynite (MIT) as the base, or license OpenSees from UC.</div>
+<table class="stack">
+<thead><tr><th>Layer</th><th>Pick</th><th>Alternate</th><th>Avoid (licence)</th></tr></thead>
+<tbody>
+<tr><td>DXF</td><td><a href="https://github.com/mozman/ezdxf">ezdxf</a> — MIT; read, write, render to SVG/PDF</td><td>ACadSharp (MIT, C#)</td><td>libdxfrw (GPL)</td></tr>
+<tr><td>DWG</td><td><a href="https://github.com/DomCR/ACadSharp">ACadSharp</a> — MIT, .NET service; version coverage to be tested</td><td>ODA Drawings SDK (paid); CADCraft / acadrust (MPL-2.0, young)</td><td>LibreDWG (GPL-3.0)</td></tr>
+<tr><td>IFC</td><td><a href="https://github.com/IfcOpenShell/IfcOpenShell">IfcOpenShell</a> (LGPL-3.0) on the server, <a href="https://github.com/ThatOpen/engine_web-ifc">web-ifc</a> (MPL-2.0) in the browser</td><td>ifc-lite (MPL-2.0)</td><td>Bonsai (GPL-3.0)</td></tr>
+<tr><td>Revit, SketchUp, ETABS</td><td><a href="https://github.com/specklesystems">Speckle</a> connectors — Apache-2.0, except enterprise server modules</td><td>Revit's IFC export; ODA BimRv (paid)</td><td>No open reader exists for .rvt or .skp</td></tr>
+<tr><td>PDF</td><td>pdfplumber / pdfminer.six (MIT) on the server; pdf.js (Apache-2.0) in the browser</td><td>pypdfium2 (Apache/BSD)</td><td>PyMuPDF (AGPL unless licensed from Artifex)</td></tr>
+<tr><td>Plan recognition</td><td><a href="https://github.com/WesKwong/VecFormer">VecFormer</a> code (Apache-2.0) retrained on your own data; pre-train on ResPlan (CC BY 4.0) and MSD (CC BY-SA 4.0)</td><td>CADTransformer (MIT)</td><td>CubiCasa5K, FloorPlanCAD, ArchCAD-400K data (CC BY-NC); SymPoint (non-commercial); DeepFloorplan (GPL)</td></tr>
+<tr><td>Scheme generation</td><td>In-house rules plus optimisation; re-implement ideas from Tsinghua's GNN beam and shear-wall layout papers (2023–24)</td><td>—</td><td>StructGAN repositories (no licence: all rights reserved)</td></tr>
+<tr><td>Analysis</td><td><a href="https://github.com/JWock82/Pynite">Pynite</a> — MIT; 3D frames, P-Δ, modal, plates. Add IS 1893 response spectrum, diaphragms and combinations yourself</td><td>Kratos (BSD-style with advertising clause); Code_Aster as an external verifier only</td><td>OpenSees, OpenSeesPy, xara (UC non-commercial); Stabileo (AGPL); Frame3DD, CalculiX (GPL); awatif (custom)</td></tr>
+<tr><td>Sections</td><td>sectionproperties, concreteproperties (MIT) with IS 456 stress blocks configured</td><td>structuralcodes (Apache-2.0) as an architecture template</td><td>PyCBA (AGPL)</td></tr>
+<tr><td>IS code checks</td><td>In-house, seeded by porting structural_engineering_lib (MIT) after audit</td><td>Steltic (MIT, IS 800/875/1893 for sheds; new, 0–5 stars)</td><td>Osdag (treat as GPL), barf (GPL)</td></tr>
+<tr><td>Units</td><td>pint (BSD-3) or forallpeople (Apache-2.0)</td><td>—</td><td>—</td></tr>
+<tr><td>3D viewer</td><td>That Open components + fragments (MIT) on web-ifc</td><td>—</td><td>xeokit (AGPL unless licensed)</td></tr>
+<tr><td>Calc reports</td><td>CalcpadCE (MIT, .NET) or Typst (Apache-2.0) with handcalcs (Apache-2.0)</td><td>WeasyPrint, ReportLab (BSD)</td><td>—</td></tr>
+<tr><td>Drawings, BBS, BOQ</td><td>ezdxf for drawings; BBS and BOQ in-house; IfcOpenShell quantity take-off for IFC</td><td>FreeCAD-Reinforcement as a reference (LGPL-2.1)</td><td>—</td></tr>
+</tbody></table>
+<h3>Three findings that change the plan</h3>
+<div class="cols">
+<ul><li><b>Training data must be your own.</b> Nearly every large labelled floor-plan dataset is non-commercial. Budget for a labelled corpus of Indian architectural drawings, collected with permission from pilot firms.</li>
+<li><b>Patents on automatic layout.</b> Autodesk holds US 12,197,822 B2 (automatic structural-system design from a floor outline, granted Jan 2025) and US 11,941,327 (reinforcement-learning column placement, granted Mar 2024). Get a freedom-to-operate review before you market auto-layout outside India.</li></ul>
+<ul><li><b>The Indian-code ecosystem is thin.</b> There is no mature, permissively licensed library for IS 456, 1893 and 13920. structural_engineering_lib is the only broad one, and it is unaudited. Plan to own this layer and validate it against SP 16 and published examples.</li>
+<li><b>Licence hygiene is a build gate.</b> Many of these projects are AGPL or GPL, which would force you to publish your own source. Scan dependencies automatically and block those licences in CI.</li></ul>
+</div>
+</div></section>
+
+<section class="band" id="repos" style="padding-top:0"><div class="wrap">
+<h2>Your links: one library worth porting, a few test oracles, nothing that reads a plan</h2>
+<p>Each repository was cloned and its source read (not just the README) on 7 Dec 2026. "In code" means the check exists as a function, not that it has been verified as correct.</p>
+<table class="stack">
+<thead><tr><th>Link</th><th>What it really is</th><th>Licence</th><th>IS coverage in code</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/Pravin-surawase/structural_engineering_lib">structural_engineering_lib</a></td><td>Python IS 456 design library with a FastAPI service, React workbench and Excel add-in. One human author with heavy AI tooling; 30 releases in a year; about 6,200 test functions. Its README says professional review is still in progress.</td><td>MIT</td><td>Beams: flexure, shear, torsion, serviceability (span/depth modification factors default to 1.0 unless supplied). Columns: biaxial cl 39.6, slenderness cl 39.7. Slabs: two-way coefficients, flat-slab punching. Footings: isolated, combined, strap. Stairs. IS 13920 ductility, confinement, strong-column/weak-beam, joint shear. No IS 1893, IS 875 or IS 800; analysis is single beam lines or ETABS CSV import.</td><td><b>Fork and port module by module</b> after an independent engineering audit; reuse its test vectors.</td></tr>
+<tr><td><a href="https://github.com/osdag-admin/Osdag">Osdag</a></td><td>IIT Bombay / FOSSEE desktop app for IS 800 steel connections and members with a 3D CAD view. Active work is on tag 2026.11.0.x; the default branch has been idle since January 2025.</td><td>Unclear: header says LGPL-3.0, text says GPL-3.0; PyQt5 is GPL; "Osdag" is a trademark. Treat as GPL.</td><td>73 IS 800 clause functions: tension, compression, bending with lateral-torsional buckling, shear, bolts and welds. Shear and moment connections, base plates, plate girders. No analysis; frame and beam-column modules are empty.</td><td><b>Validation cases and steel reference.</b> Ask FOSSEE in writing before embedding anything.</td></tr>
+<tr><td><a href="https://github.com/satish-annigeri/rcdesign">rcdesign</a></td><td>Small, clean Python library for IS 456 section analysis by strain compatibility; Sphinx docs, about 96 tests.</td><td>MIT</td><td>Stress block, rectangular and flanged sections with multiple bar layers, shear capacity, detailing limits. Design is singly reinforced only; no biaxial, slenderness, slabs or footings.</td><td><b>Test oracle:</b> an independent implementation to cross-check your section engine.</td></tr>
+<tr><td><a href="https://github.com/akhileshsv/barf">barf</a></td><td>One author's Go toolkit, self-described "rough demo": 2D/3D frames, trusses, grids, nonlinear frames, sub-frames, slab-to-beam load distribution.</td><td>GPL-3.0</td><td>Partial IS 456 (deflection and torsion actually follow BS 8110), IS 800 member checks, partial IS 875-3 tables. No IS 13920; IS 1893 is a placeholder.</td><td><b>Reference only.</b> GPL means any reuse must be a clean-room rewrite.</td></tr>
+<tr><td><a href="https://open-aec.com/en/open-calcsheet-studio/">Open CalcSheet Studio</a></td><td>OpenAEC's TypeScript/Tauri calculation-sheet app in the Calcpad style, with a headless REST/MCP service. Public for about six weeks, Dutch-language, labelled beta.</td><td>LGPL-3.0</td><td>None: design checks are Eurocode 2/3 with the Dutch annex; IS codes appear only in a reference list.</td><td><b>Reference</b> for how calc reports should look and be generated headlessly.</td></tr>
+<tr><td><a href="https://github.com/jukti3742/SteelDesign_IS800">SteelDesign_IS800</a></td><td>A 689-line script written and pushed in one day in April 2023; no README or tests.</td><td>None (all rights reserved)</td><td>Three IS 800 checks for 14 ISMB sections, with bugs: <code>== 'plastic' or 'compact'</code> is always true; tension-field branch returns nothing; cantilever effective length fixed at 2L.</td><td><b>Skip.</b></td></tr>
+<tr><td><a href="https://github.com/imartincei/CalcpadCE">CalcpadCE</a></td><td>Community edition of Calcpad (re-created March 2026 from v7.6.2 after the original went closed-source): a worksheet language that renders formula → substituted values → result with units, as HTML, Word or PDF. C#/.NET 10 core library, REST server, CLI, Vue web editor. About 5,400 tests; two main maintainers; v8 in beta.</td><td>MIT</td><td>None. Its 766 structural examples follow Eurocodes (EN 1992, 1993, 1998, 1991).</td><td><b>Strong candidate for the calc-report renderer:</b> the design engine emits worksheets, Calcpad renders them. Pin v7.6.x, run it as an internal service, sandbox file includes, write every IS worksheet yourselves.</td></tr>
+<tr><td><a href="https://getartcraft.com/apps/craft-anything">ArtCraft · Craft Anything</a></td><td>ArtCraft is an open-source AI image/video/3D tool for artists. Craft Anything is an early-alpha Rust tool that studies an existing app and drives a coding agent to rebuild it.</td><td>Apache-2.0 / MIT</td><td>Not related to structural engineering.</td><td><b>Not for this product.</b> Using it to clone ETABS or STAAD would be an IP risk. A sibling project, CADCraft (Rust 2D/3D CAD with DXF and DWG read/write), is worth a separate look for drawing import and export.</td></tr>
+</tbody></table>
+<h3>What none of them covers</h3>
+<div class="cols">
+<ul><li>Reading architectural drawings and placing grids, columns and beams</li><li>Building-level 3D analysis with diaphragms, cracked stiffness and P-Δ</li><li>IS 1893 seismic: spectrum, response spectrum, irregularity, drift</li><li>Complete IS 875 load generation and combinations</li><li>A building-wide design loop: envelopes, grouping, resizing, column continuity</li></ul>
+<ul><li>Shear walls with boundary elements; rafts and piles</li><li>Whole-building drawings and project-wide BBS (StructLib does one member at a time)</li><li>Steel buildings from analysis through connections</li><li>Verification suites, code-edition tracking, audit trail, sign-off, multi-user projects, BOQ</li></ul>
+</div>
+<p>That gap list is the product. The member-design layer is the part open source already partly solves.</p>
+</div></section>
+
+<section class="band" id="arch"><div class="wrap">
+<h2>One canonical building model, deterministic engines, AI only where perception is needed</h2>
+<p>Every stage reads and writes one versioned <b>structural building model</b> (levels, grids, elements, sections, materials, load cases, combinations, results, reinforcement, drawings) that keeps a link from each structural element back to the architectural entity that caused it. That link is what makes revision diffs, clash flags and explanations possible.</p>
+<div class="arch">
+<div><b>Ingest service</b><span>DXF/DWG/IFC/PDF readers, layer mapping, scale and level assembly.</span></div>
+<div><b>Perception (ML)</b><span>Wall, opening, room and symbol recognition; OCR of labels and dimensions; confidence scores.</span></div>
+<div><b>Scheme engine</b><span>Rules plus optimisation for grids, columns, beams, slabs, cores, footings. Deterministic and explainable.</span></div>
+<div class="core"><b>Building model</b><span>Typed schema, versioned snapshots, element lineage to architecture, unit-safe values.</span></div>
+<div><b>Analysis core</b><span>3D FE solver (static, modal, RSA, P-Δ) running as queued jobs; benchmarked every release.</span></div>
+<div><b>Code rulesets</b><span>IS 456, 13920, 1893, 875, 800 as versioned, clause-tagged modules with unit tests.</span></div>
+<div><b>Detailing and drawings</b><span>Rebar rationalisation, drawing generation (DXF/PDF), BBS, BOQ.</span></div>
+<div><b>Web and desktop app</b><span>One React codebase in the browser and a Windows desktop shell: plan and 3D views, review, overlays, comments, sign-off, plotting.</span></div>
+</div>
+<h3>Where AI helps, and where it must not decide</h3>
+<div class="cols">
+<ul><li><b>Perception:</b> ML reads walls, rooms, symbols and text from messy drawings. Errors here are caught in the review screen.</li>
+<li><b>Ranking:</b> learned preferences can rank alternative schemes, but every scheme is produced and checked by rules.</li></ul>
+<ul><li><b>Assistant:</b> an LLM explains why a member failed, answers questions about the model, and turns requests like "keep the living room column-free" into model edits that go through the same deterministic pipeline.</li>
+<li><b>Never:</b> no AI-generated force, reinforcement or capacity. Every design number comes from a code formula with a traceable input.</li></ul>
+</div>
+<h3>Suggested technology</h3>
+<p>A Python engineering core (NumPy/SciPy, Pynite, pint) for scheme, analysis and design, running as queued jobs; a TypeScript/React app with That Open/three.js for plan and 3D views, shipped in browsers and in a Tauri 2 desktop shell for Windows; a small .NET sidecar for DWG (ACadSharp) and, if chosen, Calcpad report rendering; PostgreSQL for versioned building models and object storage for drawings and reports. Move hot paths (the solver's assembly and sparse solve) to C++ or Rust only when profiling says so.</p>
+</div></section>
+
+<section class="band" id="quality" style="padding-top:0"><div class="wrap">
+<h2>Correctness is the product: every release runs against a benchmark suite</h2>
+<table class="stack"><thead><tr><th>Quality area</th><th>Requirement</th></tr></thead><tbody>
+<tr><td>Clause-level tests</td><td>Each code check unit-tested against hand calculations, SP 16 charts and tables, and textbook worked examples.</td></tr>
+<tr><td>Building-level benchmarks</td><td>Published design examples (for instance the IITK-GSDMA building design examples for IS 1893/13920) reproduced within stated tolerances, plus 10–20 real projects designed by practising engineers.</td></tr>
+<tr><td>Cross-software tolerance</td><td>Against ETABS/STAAD on the same model: periods and base shear within about 2%, member forces within about 5%, reinforcement within about 5%. Targets to be fixed with pilot engineers.</td></tr>
+<tr><td>Determinism</td><td>Same inputs, editions and engine version produce byte-identical results and reports.</td></tr>
+<tr><td>Units</td><td>Units enforced in code (unit-aware types), SI internally; no bare numbers cross module boundaries.</td></tr>
+<tr><td>Performance</td><td>G+10, about 2,000 members: full analysis and design under 2 minutes server-side; single-member edits re-checked in under 2 seconds; 3D viewer smooth to about 20,000 elements.</td></tr>
+<tr><td>Security and privacy</td><td>Drawings are the client's IP: tenant isolation, encryption at rest and in transit, data stored in India, DPDP Act 2023 compliance, no training on customer data without opt-in.</td></tr>
+<tr><td>Connectivity</td><td>Site offices have weak internet: the desktop app views, prints and exports cached projects offline (PLT-03) and runs analysis locally from Phase 2 (PLT-09).</td></tr>
+<tr><td>Hardware baseline</td><td>Windows 10/11 64-bit with 16 GB RAM and a WebGL2-capable GPU recommended for design work; 8 GB is enough for viewing.</td></tr>
+<tr><td>Licence hygiene</td><td>Software bill of materials and automated licence scanning on every build (see <a href="#oss">open source</a>).</td></tr>
+<tr><td>Accessibility and language</td><td>WCAG 2.2 AA for the web app; English first, Hindi and regional languages for site-facing outputs.</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" id="risks" style="padding-top:0"><div class="wrap">
+<h2>The largest risks are liability and trust, not technology</h2>
+<table class="stack">
+<thead><tr><th>Risk</th><th>Why it matters</th><th>Mitigation</th></tr></thead>
+<tbody>
+<tr><td>Liability</td><td>A design error can kill people; the signer and possibly the vendor are exposed.</td><td>Engineer of record signs; "not for construction" until signed; glass-box calcs; clear terms; professional indemnity and tech E&amp;O cover.</td></tr>
+<tr><td>Wrong numbers</td><td>One public error ends adoption.</td><td>Benchmark suite on every release, ETABS/STAAD export, an external checker during pilots.</td></tr>
+<tr><td>Code churn</td><td>IS 1893 changed and reverted within four months; IS 456 and IS 13920 revisions are pending.</td><td>Versioned, clause-tagged rulesets pinned per project; side-by-side re-check.</td></tr>
+<tr><td>BIS copyright</td><td>Reproducing clause text or tables needs permission.</td><td>Implement formulas, cite clauses, seek a BIS licence for any tables shown.</td></tr>
+<tr><td>Open-source licences</td><td>OpenSees (non-commercial) or AGPL/GPL code would block a closed product.</td><td>SBOM and licence gate in CI; the pick list in <a href="#oss">open source</a>.</td></tr>
+<tr><td>Patents</td><td>Autodesk holds US patents on automatic structural layout and column placement.</td><td>Freedom-to-operate review before marketing auto-layout outside India; document independent design.</td></tr>
+<tr><td>Messy drawings</td><td>Indian architectural DWGs vary wildly in layers, blocks and scale.</td><td>DXF/IFC first, mapping wizard, confidence-ranked review, PDF/scan only in P2.</td></tr>
+<tr><td>Training data</td><td>Public plan datasets are mostly non-commercial.</td><td>Consented corpus from pilot firms; labelling budget.</td></tr>
+<tr><td>Jurisdiction differences</td><td>Bye-laws and adopted codes vary by state and city.</td><td>Rule packs per authority (PRJ-07).</td></tr>
+<tr><td>Market</td><td>Incumbents are entrenched, pirated copies are common, firms are price-sensitive.</td><td>Interoperate rather than replace; free tier for architects; per-project pricing for small firms.</td></tr>
+<tr><td>Scope creep</td><td>"Everything civil engineering" never ships.</td><td>Buildings only; RCC first; phase gates.</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" id="roadmap" style="padding-top:0"><div class="wrap">
+<h2>A credible MVP is about nine months for G+4 RCC; steel and towers come after</h2>
+<div class="road">
+<div><b>Phase 0 · months 0–3</b><ul><li>Building-model schema and unit system</li><li>IS 456 / 13920 element library with tests</li><li>Analysis core selected and benchmarked</li><li>DXF import with manual mapping; plan and 3D viewer</li><li>Exit: a published six-storey design example reproduced within tolerance</li></ul></div>
+<div><b>MVP · months 3–9</b><ul><li>G+4 RCC residential, end to end</li><li>DXF/IFC in, semi-automatic scheme with editing</li><li>Loads, static + response-spectrum seismic, wind</li><li>Beams, columns, slabs, stairs, isolated/combined footings</li><li>Column schedule, beam/slab drawings, BBS, BOQ, design basis report, ETABS export</li><li>Windows desktop app with offline viewing and plotting</li><li>Pilot with 5–10 structural firms</li></ul></div>
+<div><b>Phase 2 · months 9–18</b><ul><li>Mid-rise residential and commercial to about G+15; shear walls, lift cores, rafts, basements</li><li>PDF and scan recognition with ML</li><li>Scheme alternatives and cost optimisation</li><li>Collaboration, revision diff, sign-off</li><li>IS 800 steel members and connections; bring-your-own ETABS model</li><li>Local analysis and design engine in the desktop app</li></ul></div>
+<div><b>Phase 3 · months 18–30</b><ul><li>Tall buildings (IS 16700), piles</li><li>Flat and post-tensioned slabs</li><li>Industrial steel and PEB, water tanks</li><li>Retrofit assessment (IS 15988)</li><li>Live Revit/ArchiCAD connectors</li><li>macOS and Linux desktop builds if demand justifies</li></ul></div>
+</div>
+<h3>Team for Phase 0 and MVP</h3>
+<p>About 11–13 people: two senior structural engineers (one registered to sign, plus a part-time external checker), three numerical/back-end developers (Python, with C++ or Rust where the solver needs it), two front-end developers (React, WebGL and the desktop shell), one platform engineer (cloud, installers, auto-update, licensing), one or two computer-vision/ML engineers, one product designer, one QA engineer with a civil background, and a product lead.</p>
+</div></section>
+
+<section class="band foot" id="questions"><div class="wrap">
+<h2>Three decisions made, three still needed before design work starts</h2>
+<ol class="q">
+<li><b>Primary user — decided 7 Dec 2026:</b> the structural engineer of record. See <a href="#engineer">built for the engineer</a>.</li>
+<li><b>Platform — decided 7 Dec 2026:</b> a web app plus a Windows desktop wrapper from the same code. See <a href="#platform">platform</a>.</li>
+<li><b>First building type — decided 7 Dec 2026:</b> G+4 residential RCC. See <a href="#mvp">MVP building</a>.</li>
+<li><b>Engineering partner:</b> is there a registered structural engineer or firm to own validation and sign-off workflows?</li>
+<li><b>Business model:</b> per project, per seat, or freemium for architects with paid engineering?</li>
+<li><b>Budget and timeline:</b> the roadmap above assumes 11–13 people for nine months to MVP.</li>
+</ol>
+<p class="s">Prepared from public sources and repository reviews on 7 Dec 2026. Code clause references should be re-checked against the purchased BIS editions before implementation.</p>
+</div></section>
+
+</body>
+</html>

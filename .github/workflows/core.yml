@@ -1,0 +1,59 @@
+name: core
+
+on:
+  push:
+    paths: ["core/**", "engine/**", ".github/workflows/core.yml"]
+  pull_request:
+    paths: ["core/**", "engine/**", ".github/workflows/core.yml"]
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo run --release -p p2s-cli -- verify --report verification.md
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: verification-report
+          path: core/verification.md
+
+  python:
+    # The engine's test suite on both solvers, then the JSON parity check.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "engine[dev]" ./core/crates/p2s-py
+      - run: python -c "import p2s_core; print(p2s_core.__version__)"
+      - name: tests on the Python solver
+        run: pytest -q engine/tests
+      - name: tests on the Rust solver
+        run: pytest -q engine/tests
+        env:
+          P2S_SOLVER: rust
+      - run: cargo build --release -p p2s-cli
+        working-directory: core
+      - run: |
+          python export_sample.py ../../samples/g4-from-dxf out/g4-from-dxf.json
+          python compare.py out/g4-from-dxf.json
+        working-directory: core/parity

@@ -1,0 +1,26 @@
+[package]
+name = "p2s-py"
+description = "Python bindings for the p2s analysis kernel (import p2s_core)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "p2s_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+p2s-model.workspace = true
+p2s-codes.workspace = true
+p2s-analysis.workspace = true
+p2s-solve.workspace = true
+p2s-verify.workspace = true
+pyo3.workspace = true
+serde_json.workspace = true
+
+# Not the workspace lints: PyO3's generated glue code is unsafe by nature.
+[lints.clippy]
+needless_range_loop = "allow"
+too_many_arguments = "allow"  # Python-facing signatures mirror the engine's functions

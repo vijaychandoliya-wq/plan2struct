@@ -1,0 +1,72 @@
+{
+  "name": "Sample G+4 residential, two 2BHK flats per floor",
+  "sheets": {
+    "stilt": "stilt.dxf",
+    "typical": "typical.dxf",
+    "terrace": "terrace.dxf"
+  },
+  "levels": [
+    {
+      "name": "Plinth",
+      "z": 0.0,
+      "kind": "plinth",
+      "sheet_above": "stilt"
+    },
+    {
+      "name": "First",
+      "z": 3.0,
+      "kind": "floor",
+      "sheet_above": "typical"
+    },
+    {
+      "name": "Second",
+      "z": 6.0,
+      "kind": "floor",
+      "sheet_above": "typical"
+    },
+    {
+      "name": "Third",
+      "z": 9.0,
+      "kind": "floor",
+      "sheet_above": "typical"
+    },
+    {
+      "name": "Fourth",
+      "z": 12.0,
+      "kind": "floor",
+      "sheet_above": "typical"
+    },
+    {
+      "name": "Terrace",
+      "z": 15.0,
+      "kind": "roof",
+      "sheet_above": "terrace"
+    }
+  ],
+  "structure_sheet": "typical",
+  "parapet_height": 1.0,
+  "tank": {
+    "rect": [
+      6.5,
+      0.0,
+      9.5,
+      4.5
+    ],
+    "load": 7.5,
+    "level": "Terrace",
+    "note": "two 5,000 L tanks on raised plinths over the lobby"
+  },
+  "basis": {
+    "zone": "III",
+    "soil": 2,
+    "importance": 1.0,
+    "basic_wind_speed": 39.0,
+    "terrain": 2,
+    "sbc": 200.0,
+    "fck_column": 25.0,
+    "fck_beam": 25.0,
+    "fck_slab": 25.0,
+    "fck_footing": 25.0,
+    "fy": 500.0
+  }
+}

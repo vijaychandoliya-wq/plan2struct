@@ -1,0 +1,15 @@
+[package]
+name = "p2s-solve"
+description = "Sparse SPD solver and dense generalised eigen solver (faer)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+faer.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

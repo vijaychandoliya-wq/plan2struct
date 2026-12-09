@@ -1,0 +1,64 @@
+{
+  "name": "G+4 residential (from DXF sheets)",
+  "sheets": {
+    "stilt": "stilt.dxf",
+    "terrace": "terrace.dxf",
+    "typical": "typical.dxf"
+  },
+  "levels": [
+    {
+      "name": "Plinth",
+      "z": 0.0,
+      "kind": "plinth",
+      "sheet_above": "stilt"
+    },
+    {
+      "name": "First",
+      "z": 3.0,
+      "kind": "floor",
+      "sheet_above": "typical"
+    },
+    {
+      "name": "Second",
+      "z": 6.0,
+      "kind": "floor",
+      "sheet_above": "typical"
+    },
+    {
+      "name": "Third",
+      "z": 9.0,
+      "kind": "floor",
+      "sheet_above": "typical"
+    },
+    {
+      "name": "Fourth",
+      "z": 12.0,
+      "kind": "floor",
+      "sheet_above": "typical"
+    },
+    {
+      "name": "Terrace",
+      "z": 15.0,
+      "kind": "roof",
+      "sheet_above": "terrace"
+    }
+  ],
+  "structure_sheet": "typical",
+  "parapet_height": 1.0,
+  "basis": {
+    "zone": "III",
+    "soil": 2,
+    "sbc": 200.0,
+    "fy": 500.0,
+    "fck_column": 25.0,
+    "fck_beam": 25.0,
+    "fck_slab": 25.0,
+    "fck_footing": 25.0
+  },
+  "_review": [
+    "Storey height 3.0 m, 4 typical floors (G+4) and parapet 1.0 m are not in the DXF; confirm.",
+    "Safe bearing capacity 200 kN/m2 is the value used in the sample, not from a soil report; replace it with the site value.",
+    "No tank is drawn in the DXF, so no tank is included. Add a 'tank' block if the building has one.",
+    "Zone III, soil II, M25 concrete and Fe500 steel are defaults; confirm against the project brief."
+  ]
+}

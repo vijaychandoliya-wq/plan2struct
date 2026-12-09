@@ -1,0 +1,59 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# The Python extension is built with maturin (crates/p2s-py/pyproject.toml), not by
+# `cargo test` at the root, because linking it needs a Python interpreter.
+default-members = [
+    "crates/p2s-units",
+    "crates/p2s-geom",
+    "crates/p2s-model",
+    "crates/p2s-codes",
+    "crates/p2s-fem",
+    "crates/p2s-solve",
+    "crates/p2s-analysis",
+    "crates/p2s-verify",
+    "crates/p2s-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+faer = { version = "0.24", default-features = false, features = ["std", "rayon", "sparse-linalg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+p2s-units = { path = "crates/p2s-units" }
+p2s-geom = { path = "crates/p2s-geom" }
+p2s-model = { path = "crates/p2s-model" }
+p2s-fem = { path = "crates/p2s-fem" }
+p2s-solve = { path = "crates/p2s-solve" }
+p2s-analysis = { path = "crates/p2s-analysis" }
+p2s-verify = { path = "crates/p2s-verify" }
+p2s-codes = { path = "crates/p2s-codes" }
+pyo3 = { version = "0.30", features = ["abi3-py39"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+many_single_char_names = "allow"
+
+# Dependencies are optimised even in dev builds: faer is very slow unoptimised.
+# Debug info is off to keep the target folder small.
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+debug = 0
+codegen-units = 4

@@ -1,0 +1,15 @@
+[package]
+name = "p2s-fem"
+description = "Frame element: stiffness, transformation, member loads, end releases, internal forces."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+p2s-geom.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
