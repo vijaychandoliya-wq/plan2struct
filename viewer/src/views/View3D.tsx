@@ -1,5 +1,5 @@
 import { usePalette } from '../theme/ThemeContext';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { MemberKind, Results, Selection } from '../types';
@@ -13,7 +13,7 @@ import {
   type ReviewState,
 } from '../lib';
 import { Legend } from '../components/Legend';
-import { Segmented } from '../components/common';
+import type { Layers, View3DHandle, ViewPreset } from '../cad/types';
 
 interface Props {
   data: Results;
@@ -22,6 +22,15 @@ interface Props {
   onSelect: (s: Selection | null) => void;
   colorMode: ColorMode;
   setColorMode: (m: ColorMode) => void;
+  layers: Layers;
+  /** index of the highest level shown */
+  upTo: number;
+  modeOn: boolean;
+  modeIdx: number;
+  amp: number;
+  legendOpen: boolean;
+  setLegendOpen: (v: boolean) => void;
+  ref?: Ref<View3DHandle>;
 }
 
 interface MeshInfo {
@@ -49,7 +58,20 @@ interface SceneRefs {
   raf: number;
 }
 
-type ViewPreset = 'iso' | 'top' | 'front' | 'side';
+const PRESETS: { id: ViewPreset; label: string; title: string }[] = [
+  { id: 'iso', label: 'Iso', title: 'Isometric (VIEW ISO)' },
+  { id: 'top', label: 'Top', title: 'From above (VIEW TOP)' },
+  { id: 'front', label: 'Front', title: 'Looking along −Y, elevation on X (VIEW FRONT)' },
+  { id: 'side', label: 'Side', title: 'Looking along −X, elevation on Y (VIEW SIDE)' },
+];
+
+/** engine axes in three.js space, for the axis tripod */
+const AXES: { key: 'x' | 'y' | 'z'; v: THREE.Vector3 }[] = [
+  { key: 'x', v: new THREE.Vector3(1, 0, 0) },
+  { key: 'y', v: new THREE.Vector3(0, 0, -1) },
+  { key: 'z', v: new THREE.Vector3(0, 1, 0) },
+];
+const TRIPOD = { c: 34, len: 22 };
 
 const STATE_TEXT: Record<ReviewState, string> = { ok: '✓ OK', warn: '! OK, advisory', fail: '✗ FAIL' };
 
@@ -60,18 +82,13 @@ function v3(x: number, y: number, z: number): THREE.Vector3 {
 
 export function View3D(props: Props) {
   const pal = usePalette();
-  const { data, idx, selection, onSelect, colorMode } = props;
+  const { data, idx, selection, onSelect, colorMode, setColorMode, layers, upTo, modeOn, modeIdx, amp, legendOpen, setLegendOpen, ref } = props;
   const hostRef = useRef<HTMLDivElement>(null);
   const hoverRef = useRef<HTMLDivElement>(null);
+  const tripodRef = useRef<SVGSVGElement>(null);
   const S = useRef<SceneRefs | null>(null);
-
-  const [showSlabs, setShowSlabs] = useState(true);
-  const [showFootings, setShowFootings] = useState(true);
-  const [upTo, setUpTo] = useState<number>(idx.levels.length - 1);
-  const [modeOn, setModeOn] = useState(false);
-  const [modeIdx, setModeIdx] = useState(0);
-  const [amp, setAmp] = useState(1.0);
-  const [legendOpen, setLegendOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches);
+  const [preset, setPresetState] = useState<ViewPreset>('iso');
+  const presetRef = useRef<ViewPreset>('iso');
 
   const modes = data.model3d?.modes ?? [];
   const modal = data.analysis?.modal ?? [];
@@ -250,7 +267,7 @@ export function View3D(props: Props) {
       renderer, scene, camera, controls, members, meshes, frame, frameLines, basePos,
       dirty: true, center, radius, raf: 0,
     };
-    setPreset('iso');
+    setPreset(presetRef.current);
 
     // sizing
     const resize = () => {
@@ -316,6 +333,27 @@ export function View3D(props: Props) {
     renderer.domElement.addEventListener('pointermove', onMove);
     renderer.domElement.addEventListener('pointerleave', onLeave);
 
+    // axis tripod: the engine axes as the camera sees them
+    const qInv = new THREE.Quaternion();
+    const tv = new THREE.Vector3();
+    const drawTripod = () => {
+      const svg = tripodRef.current;
+      if (!svg) return;
+      qInv.copy(camera.quaternion).invert();
+      for (const a of AXES) {
+        tv.copy(a.v).applyQuaternion(qInv);
+        const x = TRIPOD.c + tv.x * TRIPOD.len, y = TRIPOD.c - tv.y * TRIPOD.len;
+        const line = svg.querySelector<SVGLineElement>(`.tri-${a.key} line`);
+        const text = svg.querySelector<SVGTextElement>(`.tri-${a.key} text`);
+        line?.setAttribute('x2', x.toFixed(1));
+        line?.setAttribute('y2', y.toFixed(1));
+        text?.setAttribute('x', (TRIPOD.c + tv.x * (TRIPOD.len + 8)).toFixed(1));
+        text?.setAttribute('y', (TRIPOD.c - tv.y * (TRIPOD.len + 8)).toFixed(1));
+        // axes pointing away from the viewer are drawn fainter
+        line?.setAttribute('opacity', tv.z < -0.2 ? '0.45' : '1');
+      }
+    };
+
     // loop: render on demand, continuously while a mode shape animates
     const t0 = performance.now();
     const tick = () => {
@@ -344,9 +382,11 @@ export function View3D(props: Props) {
           attr.needsUpdate = true;
         }
         renderer.render(scene, camera);
+        drawTripod();
         s.dirty = false;
       } else if (moved || s.dirty) {
         renderer.render(scene, camera);
+        drawTripod();
         s.dirty = false;
       }
     };
@@ -380,6 +420,8 @@ export function View3D(props: Props) {
   /* ---------------- camera presets ---------------- */
 
   function setPreset(p: ViewPreset) {
+    presetRef.current = p;
+    setPresetState(p);
     const s = S.current;
     if (!s) return;
     const { camera, controls, center, radius } = s;
@@ -398,6 +440,20 @@ export function View3D(props: Props) {
     controls.update();
     s.dirty = true;
   }
+
+  useImperativeHandle(ref, () => ({
+    preset: setPreset,
+    fit: () => setPreset(presetRef.current),
+    zoom: (k: number) => {
+      const s = S.current;
+      if (!s) return;
+      const { camera, controls } = s;
+      const off = camera.position.clone().sub(controls.target).multiplyScalar(1 / k);
+      camera.position.copy(controls.target).add(off);
+      controls.update();
+      s.dirty = true;
+    },
+  }));
 
   /* ---------------- colours, selection, visibility ---------------- */
 
@@ -421,7 +477,8 @@ export function View3D(props: Props) {
       if (info.kind === 'slab') mat.opacity = selected ? 0.85 : 0.55;
 
       const lvOk = info.levelIdx <= upTo;
-      const kindOk = info.kind === 'slab' ? showSlabs : info.kind === 'footing' ? showFootings : true;
+      const kindOk = info.kind === 'slab' ? layers.slabs : info.kind === 'footing' ? layers.footings
+        : info.kind === 'beam' ? layers.beams : layers.columns;
       m.visible = lvOk && kindOk;
       for (const ch of m.children) ch.visible = !modeOn;
       if (modeOn) {
@@ -442,52 +499,12 @@ export function View3D(props: Props) {
       attr.needsUpdate = true;
     }
     s.dirty = true;
-  }, [colorMode, selection, upTo, showSlabs, showFootings, modeOn, data, pal]);
+  }, [colorMode, selection, upTo, layers, modeOn, data, pal]);
 
   const modalRow = mode ? modal.find((m) => m.mode === mode.mode) : undefined;
 
   return (
     <div className="view3d">
-      <div className="toolbar">
-        <div className="toolbar-group">
-          <span className="toolbar-label">View</span>
-          <div className="segmented">
-            <button type="button" onClick={() => setPreset('iso')}>Iso</button>
-            <button type="button" onClick={() => setPreset('top')}>Top</button>
-            <button type="button" onClick={() => setPreset('front')} title="looking along −Y (elevation on X)">Front</button>
-            <button type="button" onClick={() => setPreset('side')} title="looking along −X (elevation on Y)">Side</button>
-          </div>
-        </div>
-        <div className="toolbar-group">
-          <label className="toolbar-label" htmlFor="upto">Up to</label>
-          <select id="upto" value={upTo} onChange={(e) => setUpTo(Number(e.target.value))}>
-            {idx.levels.map((l, i) => (
-              <option key={l.name} value={i}>{l.name}</option>
-            ))}
-          </select>
-          <label className="chk"><input type="checkbox" checked={showSlabs} onChange={(e) => setShowSlabs(e.target.checked)} />Slabs</label>
-          <label className="chk"><input type="checkbox" checked={showFootings} onChange={(e) => setShowFootings(e.target.checked)} />Footings</label>
-        </div>
-        <div className="toolbar-group">
-          <label className={`chk chk-strong ${modes.length ? '' : 'disabled'}`}>
-            <input type="checkbox" checked={modeOn} disabled={!modes.length} onChange={(e) => setModeOn(e.target.checked)} />
-            Mode shapes
-          </label>
-          {modeOn && modes.length > 0 && (
-            <>
-              <Segmented
-                label="Mode"
-                value={String(modeIdx)}
-                onChange={(v) => setModeIdx(Number(v))}
-                options={modes.map((m, i) => ({ value: String(i), label: `Mode ${m.mode}` }))}
-              />
-              <label className="toolbar-label" htmlFor="amp">Scale</label>
-              <input id="amp" type="range" min={0.2} max={3} step={0.1} value={amp} onChange={(e) => setAmp(Number(e.target.value))} />
-            </>
-          )}
-        </div>
-      </div>
-
       <div className="three-host" ref={hostRef}>
         {modeOn && mode && (
           <div className="mode-badge">
@@ -501,18 +518,50 @@ export function View3D(props: Props) {
             <div className="muted small">peak displacement drawn as {fmt(amp, 1)} m (normalised shape)</div>
           </div>
         )}
+        <div className="vp-label">
+          <span className="vp-chip">3D</span>
+          <div className="vp-seg" role="group" aria-label="3D view">
+            {PRESETS.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                className={`vp-chip vp-btn ${preset === v.id ? 'on' : ''}`}
+                aria-pressed={preset === v.id}
+                onClick={() => setPreset(v.id)}
+                title={v.title}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="vp-chip vp-btn"
+            onClick={() => setColorMode(colorMode === 'util' ? 'status' : 'util')}
+            title="Colour members by utilisation or by status (COLOR)"
+          >
+            {colorMode === 'util' ? 'Utilisation' : 'Status'}
+          </button>
+          {upTo < idx.levels.length - 1 && <span className="vp-hint">up to {idx.levels[upTo]?.name}</span>}
+        </div>
         <div className="hover-label" ref={hoverRef} style={{ display: 'none' }} />
-        <div className="plan-overlay-bl">
+        <div className="vp-overlay-tr">
           {legendOpen ? (
             <div className="overlay-card">
               <button type="button" className="overlay-close" onClick={() => setLegendOpen(false)} aria-label="Hide legend">×</button>
-              <Legend colorMode={colorMode} setColorMode={props.setColorMode} />
+              <Legend colorMode={colorMode} setColorMode={setColorMode} />
             </div>
           ) : (
-            <button type="button" className="btn" onClick={() => setLegendOpen(true)}>Legend</button>
+            <button type="button" className="vp-chip vp-btn" onClick={() => setLegendOpen(true)}>Legend</button>
           )}
         </div>
-        <div className="plan-overlay-br muted small">drag: orbit · right-drag / shift: pan · wheel: zoom · click: select</div>
+        <svg className="ucs tripod" ref={tripodRef} width={TRIPOD.c * 2} height={TRIPOD.c * 2} viewBox={`0 0 ${TRIPOD.c * 2} ${TRIPOD.c * 2}`} aria-hidden="true">
+          <g className="tri-x"><line x1={TRIPOD.c} y1={TRIPOD.c} x2={TRIPOD.c} y2={TRIPOD.c} stroke={pal.axisX} strokeWidth="2" /><text fill={pal.axisX}>X</text></g>
+          <g className="tri-y"><line x1={TRIPOD.c} y1={TRIPOD.c} x2={TRIPOD.c} y2={TRIPOD.c} stroke={pal.axisY} strokeWidth="2" /><text fill={pal.axisY}>Y</text></g>
+          <g className="tri-z"><line x1={TRIPOD.c} y1={TRIPOD.c} x2={TRIPOD.c} y2={TRIPOD.c} stroke={pal.axisZ} strokeWidth="2" /><text fill={pal.axisZ}>Z</text></g>
+          <circle cx={TRIPOD.c} cy={TRIPOD.c} r="2.5" fill={pal.crosshair} />
+        </svg>
+        <div className="plan-overlay-br vp-hint-br">drag: orbit · right-drag / shift: pan · wheel: zoom · click: select</div>
       </div>
     </div>
   );

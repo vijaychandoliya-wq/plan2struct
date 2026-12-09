@@ -1,26 +1,57 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SCHEMA_ID, type Results, type Selection } from './types';
-import { buildIndex, defaultLevelFor, selectionPoint, type ColorMode } from './lib';
-import { OpenFileButton, TopBar } from './components/TopBar';
-import { ThemeSwitch } from './components/ThemeSwitch';
+import { buildIndex, defaultLevelFor, DRIFT_LIMIT, fmt, reviewState, selectionPoint, type ColorMode, type ReviewState } from './lib';
 import { Inspector } from './components/Inspector';
 import { PlanView } from './views/PlanView';
 import { View3D } from './views/View3D';
 import { AnalysisView } from './views/AnalysisView';
 import { SchedulesView, type SchedKind } from './views/SchedulesView';
 import { NotesView } from './views/NotesView';
-
-type Tab = 'plan' | '3d' | 'analysis' | 'schedules' | 'notes';
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'plan', label: 'Plan' },
-  { id: '3d', label: '3D' },
-  { id: 'analysis', label: 'Analysis' },
-  { id: 'schedules', label: 'Schedules' },
-  { id: 'notes', label: 'Notes' },
-];
+import { PaletteScope, useTheme } from './theme/ThemeContext';
+import { palettes, type ThemeMode } from './theme/palette';
+import { TitleBar } from './cad/TitleBar';
+import { Ribbon, type RibbonTab } from './cad/Ribbon';
+import { LayerPalette } from './cad/LayerPalette';
+import { CommandLine, type CommandLineHandle, type LogLine } from './cad/CommandLine';
+import { StatusBar } from './cad/StatusBar';
+import { Icon, type IconName } from './cad/icons';
+import { levelStats } from './cad/levelStats';
+import { designSummary } from './cad/summary';
+import { execute, type CommandContext } from './cad/commands';
+import {
+  ALL_LAYERS_ON, LAYERS, TABS,
+  type Aids, type CanvasHandle, type LayerKey, type Layers, type StatusOut, type Tab, type View3DHandle, type ViewPreset,
+} from './cad/types';
 
 const DEFAULT_RESULTS = './sample/results.json';
+
+const TAB_ICON: Record<Tab, IconName> = { plan: 'plan', '3d': 'cube', analysis: 'chart', schedules: 'table', notes: 'notes' };
+
+/* ---------------- persisted workspace settings ---------------- */
+
+const AIDS_KEY = 'plan2struct-aids';
+const CANVAS_KEY = 'plan2struct-canvas';
+const RIBBON_KEY = 'plan2struct-ribbon';
+
+function readJSON<T extends object>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const v: unknown = raw ? JSON.parse(raw) : null;
+    return v && typeof v === 'object' ? { ...fallback, ...(v as Partial<T>) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJSON(key: string, v: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(v));
+  } catch {
+    /* storage blocked: the setting lasts for this page only */
+  }
+}
+
+/* ---------------- loading ---------------- */
 
 /** Parse and lightly normalise a results document; throws with a readable message. */
 function parseResults(text: string): { data: Results; warning: string | null } {
@@ -60,7 +91,29 @@ function parseResults(text: string): { data: Results; warning: string | null } {
   return { data, warning };
 }
 
+/** A member that fails or passes with advisories, for NEXT / PREVIOUS. */
+interface Issue { sel: Selection; state: ReviewState; label: string }
+
+function findIssues(data: Results): Issue[] {
+  const fail: Issue[] = [];
+  const warn: Issue[] = [];
+  const add = (i: Issue) => {
+    if (i.state === 'fail') fail.push(i);
+    else if (i.state === 'warn') warn.push(i);
+  };
+  for (const c of data.columns) {
+    for (const st of c.storeys) add({ sel: { kind: 'column', id: c.id, level: st.level }, state: reviewState(st.status, st.checks), label: `column ${c.id} · ${st.storey}` });
+  }
+  for (const b of data.beams) {
+    for (const bl of b.levels) add({ sel: { kind: 'beam', id: b.id, level: bl.level }, state: reviewState(bl.status, bl.checks), label: `beam ${b.id} @ ${bl.level}` });
+  }
+  for (const sl of data.slabs) add({ sel: { kind: 'slab', id: sl.id, level: sl.level }, state: reviewState(sl.status, sl.checks), label: `slab ${sl.id} @ ${sl.level}` });
+  for (const f of data.footings) add({ sel: { kind: 'footing', id: f.id }, state: reviewState(f.status, f.checks), label: `footing ${f.id}` });
+  return [...fail, ...warn];
+}
+
 export function App() {
+  const { setPreference } = useTheme();
   const [data, setData] = useState<Results | null>(null);
   const [version, setVersion] = useState(0);
   const [source, setSource] = useState('');
@@ -74,11 +127,56 @@ export function App() {
   const [planLevel, setPlanLevel] = useState('');
   const [focus, setFocus] = useState<{ x: number; y: number; n: number } | null>(null);
   const [schedKind, setSchedKind] = useState<SchedKind>('columns');
-  // On narrow screens the inspector is a drawer over the content: start closed there.
-  const [inspectorOpen, setInspectorOpen] = useState(() => window.matchMedia('(min-width: 1181px)').matches);
   const [dragOver, setDragOver] = useState(false);
 
+  // workspace
+  const [ribbon, setRibbon] = useState(() => readJSON(RIBBON_KEY, { tab: 'home' as RibbonTab, minimized: false }));
+  const [layers, setLayers] = useState<Layers>(ALL_LAYERS_ON);
+  const [aids, setAids] = useState<Aids>(() => readJSON(AIDS_KEY, { grid: true, snap: true, crosshair: true }));
+  const [canvasMode, setCanvasMode] = useState<ThemeMode>(() => {
+    try {
+      return window.localStorage.getItem(CANVAS_KEY) === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [legendOpen, setLegendOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches);
+  // On narrow screens the palettes are drawers over the drawing: start closed there.
+  const [inspectorOpen, setInspectorOpen] = useState(() => window.matchMedia('(min-width: 1181px)').matches);
+  const [showLayers, setShowLayers] = useState(() => window.matchMedia('(min-width: 1000px)').matches);
+  const [showCmd, setShowCmd] = useState(true);
+  const [cmdLog, setCmdLog] = useState<LogLine[]>([]);
+
+  // 3D
+  const [upTo, setUpTo] = useState(0);
+  const [modeOn, setModeOn] = useState(false);
+  const [modeIdx, setModeIdx] = useState(0);
+  const [amp, setAmp] = useState(1.0);
+
+  const planRef = useRef<CanvasHandle>(null);
+  const view3dRef = useRef<View3DHandle>(null);
+  const cmdRef = useRef<CommandLineHandle>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const coordsRef = useRef<HTMLSpanElement>(null);
+  const scaleRef = useRef<HTMLSpanElement>(null);
+  const out = useMemo<StatusOut>(() => ({ coords: coordsRef, scale: scaleRef }), []);
+  const logId = useRef(0);
+  const issuePos = useRef(-1);
+
+  useEffect(() => writeJSON(AIDS_KEY, aids), [aids]);
+  useEffect(() => writeJSON(RIBBON_KEY, ribbon), [ribbon]);
+  useEffect(() => {
+    try { window.localStorage.setItem(CANVAS_KEY, canvasMode); } catch { /* storage blocked */ }
+  }, [canvasMode]);
+
   const idx = useMemo(() => (data ? buildIndex(data) : null), [data]);
+  const stats = useMemo(() => (data && idx ? levelStats(data, idx) : null), [data, idx]);
+  const summary = useMemo(() => (data ? designSummary(data) : null), [data]);
+  const issues = useMemo(() => (data ? findIssues(data) : []), [data]);
+
+  const print = useCallback((lines: string[], kind: LogLine['kind']) => {
+    setCmdLog((log) => [...log, ...lines.map((text) => ({ id: ++logId.current, text, kind }))].slice(-200));
+  }, []);
 
   const load = useCallback((text: string, src: string) => {
     try {
@@ -91,10 +189,15 @@ export function App() {
       setSelection(null);
       const lv = d.project.levels.find((l) => l.kind === 'floor') ?? d.project.levels[0];
       setPlanLevel(lv?.name ?? '');
+      setUpTo(Math.max(0, d.project.levels.length - 1));
+      setModeOn(false);
+      setModeIdx(0);
+      issuePos.current = -1;
+      print([`Loaded ${src}: ${d.columns.length} columns, ${d.beams.length} beams, ${d.slabs.length} slabs, ${d.footings.length} footings. Type HELP for commands.`], 'out');
     } catch (e) {
       setError(`${src}: ${(e as Error).message}`);
     }
-  }, []);
+  }, [print]);
 
   // initial load from ?results=<url>
   useEffect(() => {
@@ -131,6 +234,7 @@ export function App() {
     },
     [load],
   );
+  const openDialog = useCallback(() => fileRef.current?.click(), []);
 
   // drag & drop anywhere
   useEffect(() => {
@@ -163,19 +267,12 @@ export function App() {
     };
   }, [openFile]);
 
-  // Esc clears the selection
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) setSelection(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  /* ---------------- actions shared by ribbon, palettes, command line ---------------- */
 
-  const goTab = (t: Tab) => {
+  const goTab = useCallback((t: Tab) => {
     setTab(t);
     setVisited((v) => (v.has(t) ? v : new Set(v).add(t)));
-  };
+  }, []);
 
   const onSelect = useCallback((s: Selection | null) => {
     setSelection(s);
@@ -191,37 +288,216 @@ export function App() {
       if (p) setFocus((f) => ({ x: p[0], y: p[1], n: (f?.n ?? 0) + 1 }));
       goTab('plan');
     },
-    [data, idx],
+    [data, idx, goTab],
   );
 
-  return (
-    <div className={`app ${inspectorOpen ? 'inspector-open' : ''}`}>
-      <TopBar data={data} source={source} />
+  /** select a member; on the plan or a sheet, show it on the plan, in 3D stay in 3D */
+  const show = useCallback((s: Selection) => {
+    setSelection(s);
+    setInspectorOpen(true);
+    if (tab !== '3d') onLocate(s);
+  }, [tab, onLocate]);
 
-      <nav className="tabs" role="tablist" aria-label="Views">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            className={`tab ${tab === t.id ? 'on' : ''}`}
-            onClick={() => goTab(t.id)}
-          >
-            {t.label}
-            {t.id === 'notes' && data && data.notes.some((n) => n.severity === 'error' || n.severity === 'warning') && (
-              <span className="tab-badge" title="warnings or errors">{data.notes.filter((n) => n.severity === 'error' || n.severity === 'warning').length}</span>
-            )}
-          </button>
-        ))}
-        <div className="tabs-right">
-          <ThemeSwitch />
-          <OpenFileButton onOpenFile={openFile} />
-          <button type="button" className="btn btn-small" onClick={() => setInspectorOpen((o) => !o)} aria-pressed={inspectorOpen}>
-            {inspectorOpen ? 'Hide inspector' : 'Show inspector'}
-          </button>
-        </div>
-      </nav>
+  const nextIssue = useCallback((step: 1 | -1): string => {
+    const n = issues.length;
+    if (!n) return 'No failing or advisory members.';
+    issuePos.current = issuePos.current < 0 ? (step > 0 ? 0 : n - 1) : (issuePos.current + step + n) % n;
+    const it = issues[issuePos.current];
+    show(it.sel);
+    return `Issue ${issuePos.current + 1} of ${n}: ${it.state === 'fail' ? '✗ fails' : '! advisory'} · ${it.label}`;
+  }, [issues, show]);
+  const nextIssueUI = useCallback((step: 1 | -1) => print([nextIssue(step)], 'out'), [nextIssue, print]);
+
+  const find = useCallback((q: string): string => {
+    if (!data || !idx) return 'No results loaded.';
+    const w = q.trim().toLowerCase();
+    const eq = (id: string) => id.toLowerCase() === w;
+    let sel: Selection | null = null;
+    const col = data.columns.find((c) => eq(c.id));
+    const beam = data.beams.find((b) => eq(b.id));
+    const ftg = data.footings.find((f) => eq(f.id));
+    const slab = data.slabs.find((s) => eq(s.id) && s.level === planLevel) ?? data.slabs.find((s) => eq(s.id));
+    if (col) sel = { kind: 'column', id: col.id, level: col.storeys.some((s) => s.level === planLevel) ? planLevel : undefined };
+    else if (beam) sel = { kind: 'beam', id: beam.id, level: beam.levels.some((l) => l.level === planLevel) ? planLevel : beam.levels[0]?.level };
+    else if (ftg) sel = { kind: 'footing', id: ftg.id };
+    else if (slab) sel = { kind: 'slab', id: slab.id, level: slab.level };
+    if (!sel) {
+      const ids = [...data.columns, ...data.beams, ...data.footings].map((m) => m.id).filter((id) => id.toLowerCase().startsWith(w));
+      return ids.length ? `No member "${q}". Did you mean ${ids.slice(0, 6).join(', ')}?` : `No member "${q}".`;
+    }
+    show(sel);
+    return `Selected ${sel.kind} ${sel.id}${sel.level ? ` @ ${sel.level}` : ''}`;
+  }, [data, idx, planLevel, show]);
+
+  const setLayerState = useCallback((keys: LayerKey[], on: boolean | 'toggle'): string => {
+    const next = on === 'toggle' ? !keys.every((k) => layers[k]) : on;
+    setLayers((L) => {
+      const n = { ...L };
+      for (const k of keys) n[k] = next;
+      return n;
+    });
+    const codes = keys.length === LAYERS.length ? 'all layers' : keys.map((k) => LAYERS.find((l) => l.key === k)?.code ?? k).join(', ');
+    return `${codes}: ${next ? 'on' : 'off'}`;
+  }, [layers]);
+
+  const setAid = useCallback((a: keyof Aids, on: boolean | 'toggle'): string => {
+    const next = on === 'toggle' ? !aids[a] : on;
+    setAids((x) => ({ ...x, [a]: next }));
+    return `${a === 'snap' ? 'Object snap' : a === 'grid' ? 'Grid' : 'Crosshair'}: ${next ? 'on' : 'off'}`;
+  }, [aids]);
+
+  /** run on the 3D view, waiting one tick when the tab is first opened */
+  const with3d = useCallback((fn: (v: View3DHandle) => void) => {
+    if (view3dRef.current) fn(view3dRef.current);
+    else setTimeout(() => { if (view3dRef.current) fn(view3dRef.current); }, 0);
+  }, []);
+
+  const zoom = useCallback((k: number) => {
+    if (tab === '3d') view3dRef.current?.zoom(k);
+    else { goTab('plan'); planRef.current?.zoom(k); }
+  }, [tab, goTab]);
+  const fit = useCallback(() => {
+    if (tab === '3d') view3dRef.current?.fit();
+    else { goTab('plan'); planRef.current?.fit(); }
+  }, [tab, goTab]);
+  const preset = useCallback((p: ViewPreset) => { goTab('3d'); with3d((v) => v.preset(p)); }, [goTab, with3d]);
+
+  const schedule = useCallback((k: SchedKind) => { setSchedKind(k); goTab('schedules'); }, [goTab]);
+
+  const modes = data?.model3d?.modes ?? [];
+  const setMode = useCallback((n: number | null): string => {
+    if (n === null) { setModeOn(false); return 'Mode shapes off'; }
+    setModeIdx(n);
+    setModeOn(true);
+    goTab('3d');
+    const m = modes[n];
+    return m ? `Mode ${m.mode}: T = ${fmt(m.T, 3)} s` : 'Mode shapes on';
+  }, [modes, goTab]);
+
+  const togglePalette = useCallback((p: 'layers' | 'props' | 'cmd') => {
+    if (p === 'layers') setShowLayers((x) => !x);
+    else if (p === 'props') setInspectorOpen((x) => !x);
+    else setShowCmd((x) => !x);
+  }, []);
+
+  const ctx = useMemo<CommandContext>(() => ({
+    levels: idx?.levels ?? [],
+    level: planLevel,
+    setLevel: setPlanLevel,
+    goTab,
+    zoom,
+    fit,
+    find,
+    setLayers: setLayerState,
+    setColorMode,
+    setTheme: setPreference,
+    setCanvas: setCanvasMode,
+    preset,
+    setAid,
+    openFile: openDialog,
+    clear: () => setSelection(null),
+    nextIssue,
+    schedule,
+    modeCount: modes.length,
+    setMode,
+  }), [idx, planLevel, goTab, zoom, fit, find, setLayerState, setPreference, preset, setAid, openDialog, nextIssue, schedule, modes.length, setMode]);
+
+  const runLine = useCallback((line: string) => {
+    setShowCmd(true);
+    print([line], 'cmd');
+    const r = execute(line, ctx);
+    print(r.out, r.ok ? 'out' : 'err');
+  }, [ctx, print]);
+
+  // Keys over the drawing: Esc clears the selection, F3 / F7 toggle snap / grid,
+  // and typing starts a command in the command line.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const editing = !!t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+      if (e.key === 'Escape') {
+        if (!editing) setSelection(null);
+        return;
+      }
+      if (editing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'F7') { e.preventDefault(); print([setAid('grid', 'toggle')], 'out'); return; }
+      if (e.key === 'F3') { e.preventDefault(); print([setAid('snap', 'toggle')], 'out'); return; }
+      if (e.key.length === 1 && e.key !== ' ' && data) {
+        e.preventDefault();
+        const ch = e.key;
+        if (showCmd) cmdRef.current?.type(ch);
+        else { setShowCmd(true); setTimeout(() => cmdRef.current?.type(ch), 0); }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setAid, print, showCmd, data]);
+
+  const palettesOpen = { layers: showLayers, props: inspectorOpen, cmd: showCmd };
+  const driftOk = data?.summary ? data.summary.max_drift_ratio <= DRIFT_LIMIT : null;
+  const noteCount = data ? data.notes.filter((n) => n.severity === 'error' || n.severity === 'warning').length : 0;
+  const gridLines = data ? (data.grids?.x.length ?? 0) + (data.grids?.y.length ?? 0) : 0;
+
+  return (
+    <div className="app cad">
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) openFile(f);
+          e.target.value = '';
+        }}
+      />
+      <TitleBar data={data} source={source} openFile={openDialog} runHelp={() => runLine('HELP')} />
+
+      {data && idx && summary && (
+        <Ribbon
+          data={data}
+          idx={idx}
+          summary={summary}
+          tab={ribbon.tab}
+          setTab={(t) => setRibbon((r) => ({ ...r, tab: t }))}
+          minimized={ribbon.minimized}
+          setMinimized={(m) => setRibbon((r) => ({ ...r, minimized: m }))}
+          view={tab}
+          goTab={goTab}
+          level={planLevel}
+          setLevel={setPlanLevel}
+          layers={layers}
+          setLayers={setLayerState}
+          palettes={palettesOpen}
+          togglePalette={togglePalette}
+          selection={selection}
+          onLocate={onLocate}
+          clearSelection={() => setSelection(null)}
+          nextIssue={nextIssueUI}
+          find={() => { setShowCmd(true); setTimeout(() => cmdRef.current?.focus('FIND '), 0); }}
+          colorMode={colorMode}
+          setColorMode={setColorMode}
+          legendOpen={legendOpen}
+          setLegendOpen={setLegendOpen}
+          zoom={zoom}
+          fit={fit}
+          preset={preset}
+          aids={aids}
+          setAid={setAid}
+          canvasMode={canvasMode}
+          setCanvasMode={setCanvasMode}
+          upTo={upTo}
+          setUpTo={setUpTo}
+          modeOn={modeOn}
+          setModeOn={setModeOn}
+          modeIdx={modeIdx}
+          setModeIdx={setModeIdx}
+          amp={amp}
+          setAmp={setAmp}
+          schedule={schedule}
+          openFile={openDialog}
+        />
+      )}
 
       {error && (
         <div className="error-bar" role="alert">
@@ -231,64 +507,119 @@ export function App() {
       )}
       {warning && <div className="warn-bar" role="status">! {warning}</div>}
 
-      <main className="main">
-        <section className="content">
-          {!data || !idx ? (
-            <div className="placeholder">
-              {loading ? <p>Loading results…</p> : (
-                <>
-                  <p><b>No results loaded.</b></p>
-                  <p className="muted">Use <b>Open results.json</b>, drop a file anywhere, or pass <code>?results=&lt;url&gt;</code>.</p>
-                </>
-              )}
-            </div>
-          ) : (
-            <div className="panes" key={version}>
-              {visited.has('plan') && (
-                <div className="pane pane-fill" hidden={tab !== 'plan'}>
-                  <PlanView
-                    data={data}
-                    idx={idx}
-                    level={planLevel}
-                    setLevel={setPlanLevel}
-                    selection={selection}
-                    onSelect={onSelect}
-                    colorMode={colorMode}
-                    setColorMode={setColorMode}
-                    focus={focus}
-                  />
-                </div>
-              )}
-              {visited.has('3d') && (
-                <div className="pane pane-fill" hidden={tab !== '3d'}>
-                  <View3D
-                    data={data}
-                    idx={idx}
-                    selection={selection}
-                    onSelect={onSelect}
-                    colorMode={colorMode}
-                    setColorMode={setColorMode}
-                  />
-                </div>
-              )}
-              {tab === 'analysis' && (
-                <div className="pane pane-scroll">
-                  <AnalysisView data={data} />
-                </div>
-              )}
-              {tab === 'schedules' && (
-                <div className="pane pane-fill">
-                  <SchedulesView data={data} selection={selection} onSelect={onSelect} kind={schedKind} setKind={setSchedKind} />
-                </div>
-              )}
-              {tab === 'notes' && (
-                <div className="pane pane-scroll">
-                  <NotesView data={data} idx={idx} onSelect={onSelect} />
-                </div>
-              )}
-            </div>
-          )}
-        </section>
+      <main className="workspace">
+        {showLayers && data && idx && stats && (
+          <LayerPalette
+            idx={idx}
+            stats={stats}
+            level={planLevel}
+            setLevel={setPlanLevel}
+            view={tab}
+            goTab={goTab}
+            layers={layers}
+            setLayers={setLayerState}
+            gridLines={gridLines}
+            canvas={palettes[canvasMode]}
+            onClose={() => setShowLayers(false)}
+          />
+        )}
+
+        <div className="docarea">
+          <section className="content">
+            {!data || !idx ? (
+              <div className="placeholder">
+                {loading ? <p>Loading results…</p> : (
+                  <>
+                    <p><b>No results loaded.</b></p>
+                    <p className="muted">Use <b>Open</b> in the title bar, drop a file anywhere, or pass <code>?results=&lt;url&gt;</code>.</p>
+                    <button type="button" className="btn" onClick={openDialog}>Open results.json…</button>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="panes" key={version}>
+                {visited.has('plan') && (
+                  <div className="pane pane-fill" hidden={tab !== 'plan'}>
+                    <PaletteScope mode={canvasMode} className="scope-fill">
+                      <PlanView
+                        ref={planRef}
+                        data={data}
+                        idx={idx}
+                        level={planLevel}
+                        selection={selection}
+                        onSelect={onSelect}
+                        colorMode={colorMode}
+                        setColorMode={setColorMode}
+                        focus={focus}
+                        layers={layers}
+                        aids={aids}
+                        legendOpen={legendOpen}
+                        setLegendOpen={setLegendOpen}
+                        active={tab === 'plan'}
+                        out={out}
+                      />
+                    </PaletteScope>
+                  </div>
+                )}
+                {visited.has('3d') && (
+                  <div className="pane pane-fill" hidden={tab !== '3d'}>
+                    <PaletteScope mode={canvasMode} className="scope-fill">
+                      <View3D
+                        ref={view3dRef}
+                        data={data}
+                        idx={idx}
+                        selection={selection}
+                        onSelect={onSelect}
+                        colorMode={colorMode}
+                        setColorMode={setColorMode}
+                        layers={layers}
+                        upTo={upTo}
+                        modeOn={modeOn}
+                        modeIdx={modeIdx}
+                        amp={amp}
+                        legendOpen={legendOpen}
+                        setLegendOpen={setLegendOpen}
+                      />
+                    </PaletteScope>
+                  </div>
+                )}
+                {tab === 'analysis' && (
+                  <div className="pane pane-scroll">
+                    <AnalysisView data={data} />
+                  </div>
+                )}
+                {tab === 'schedules' && (
+                  <div className="pane pane-fill">
+                    <SchedulesView data={data} selection={selection} onSelect={onSelect} kind={schedKind} setKind={setSchedKind} />
+                  </div>
+                )}
+                {tab === 'notes' && (
+                  <div className="pane pane-scroll">
+                    <NotesView data={data} idx={idx} onSelect={onSelect} />
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          <nav className="view-tabs" role="tablist" aria-label="Views">
+            {TABS.map((t, i) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                className={`vt vt-${t.kind} ${tab === t.id ? 'on' : ''} ${i > 0 && TABS[i - 1].kind !== t.kind ? 'vt-gap' : ''}`}
+                onClick={() => goTab(t.id)}
+                title={t.kind === 'model' ? `${t.label} (model space)` : `${t.label} (report sheet)`}
+              >
+                <Icon name={TAB_ICON[t.id]} size={14} />
+                {t.label}
+                {t.id === 'notes' && noteCount > 0 && <span className="tab-badge" title="warnings or errors">{noteCount}</span>}
+              </button>
+            ))}
+          </nav>
+        </div>
 
         {inspectorOpen && data && idx && (
           <Inspector
@@ -301,6 +632,22 @@ export function App() {
           />
         )}
       </main>
+
+      {showCmd && data && <CommandLine ref={cmdRef} ctx={ctx} log={cmdLog} print={print} onClose={() => setShowCmd(false)} />}
+
+      <StatusBar
+        view={tab}
+        out={out}
+        aids={aids}
+        setAid={(a, on) => { setAid(a, on); }}
+        layers={layers}
+        setLayers={(k, on) => { setLayerState(k, on); }}
+        summary={summary}
+        driftOk={driftOk}
+        nextIssue={nextIssueUI}
+        palettes={palettesOpen}
+        togglePalette={togglePalette}
+      />
 
       {dragOver && (
         <div className="drop-overlay" onDragLeave={() => setDragOver(false)}>

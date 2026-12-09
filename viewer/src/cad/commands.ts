@@ -1,0 +1,310 @@
+import type { ColorMode } from '../lib';
+import type { ThemeMode, ThemePreference } from '../theme/palette';
+import type { Level } from '../types';
+import type { SchedKind } from '../views/SchedulesView';
+import { LAYERS, type Aids, type LayerKey, type Tab, type ViewPreset } from './types';
+
+/** What the command line can drive. App supplies it; every handler returns its message. */
+export interface CommandContext {
+  levels: Level[];
+  level: string;
+  setLevel(name: string): void;
+  goTab(t: Tab): void;
+  zoom(k: number): void;
+  fit(): void;
+  find(id: string): string;
+  setLayers(keys: LayerKey[], on: boolean | 'toggle'): string;
+  setColorMode(m: ColorMode): void;
+  setTheme(p: ThemePreference): void;
+  setCanvas(m: ThemeMode): void;
+  preset(p: ViewPreset): void;
+  setAid(a: keyof Aids, on: boolean | 'toggle'): string;
+  openFile(): void;
+  clear(): void;
+  nextIssue(step: 1 | -1): string;
+  schedule(k: SchedKind): void;
+  modeCount: number;
+  setMode(n: number | null): string;
+}
+
+export interface CommandSpec {
+  name: string;
+  alias: string[];
+  usage: string;
+  help: string;
+  /** completions for argument `i` (0-based) */
+  args?: (ctx: CommandContext, i: number) => string[];
+  run: (args: string[], ctx: CommandContext) => string | string[];
+}
+
+const ONOFF = ['ON', 'OFF'];
+const PRESETS: ViewPreset[] = ['iso', 'top', 'front', 'side'];
+const KINDS: SchedKind[] = ['columns', 'beams', 'slabs', 'footings', 'quantities'];
+
+const norm = (s: string) => s.trim().toLowerCase();
+
+/** Exact match first, then a unique prefix. */
+function pick<T extends string>(word: string, options: readonly T[]): T | null {
+  const w = norm(word);
+  const exact = options.find((o) => norm(o) === w);
+  if (exact) return exact;
+  const pre = options.filter((o) => norm(o).startsWith(w));
+  return pre.length === 1 ? pre[0] : null;
+}
+
+function onOff(word: string | undefined): boolean | 'toggle' | null {
+  if (!word) return 'toggle';
+  const w = norm(word);
+  if (w === 'on' || w === '1' || w === 'yes') return true;
+  if (w === 'off' || w === '0' || w === 'no') return false;
+  return null;
+}
+
+function layerKeys(word: string): LayerKey[] | null {
+  const w = norm(word);
+  if (w === 'all' || w === '*') return LAYERS.map((l) => l.key);
+  const hit = LAYERS.find((l) => l.key === w || norm(l.code) === w || norm(l.label) === w);
+  if (hit) return [hit.key];
+  const pre = LAYERS.filter((l) => l.key.startsWith(w) || norm(l.code).startsWith(w));
+  return pre.length === 1 ? [pre[0].key] : null;
+}
+
+function aid(a: keyof Aids, label: string, alias: string[]): CommandSpec {
+  return {
+    name: label,
+    alias,
+    usage: `${label} [ON|OFF]`,
+    help: `Turn the drawing ${a === 'crosshair' ? 'crosshair cursor' : a === 'snap' ? 'object snap' : 'grid'} on or off`,
+    args: () => ONOFF,
+    run: ([w], ctx) => {
+      const v = onOff(w);
+      if (v === null) return `Expected ON or OFF, got "${w}".`;
+      return ctx.setAid(a, v);
+    },
+  };
+}
+
+export const COMMANDS: CommandSpec[] = [
+  {
+    name: 'HELP', alias: ['?'], usage: 'HELP', help: 'List the commands',
+    run: () => [
+      'Commands (aliases in brackets):',
+      ...COMMANDS.filter((c) => c.name !== 'HELP').map((c) => `  ${c.usage.padEnd(30)} ${c.help}${c.alias.length ? `  [${c.alias.join(', ')}]` : ''}`),
+      'Tab completes, ↑/↓ recall earlier commands, Esc cancels.',
+    ],
+  },
+  {
+    name: 'OPEN', alias: ['O'], usage: 'OPEN', help: 'Open a results.json',
+    run: (_, ctx) => { ctx.openFile(); return 'Choose a results.json…'; },
+  },
+  {
+    name: 'LEVEL', alias: ['LV'], usage: 'LEVEL [name|UP|DOWN]', help: 'Set the plan level, or list them',
+    args: (ctx) => [...ctx.levels.map((l) => l.name), 'UP', 'DOWN'],
+    run: (args, ctx) => {
+      const names = ctx.levels.map((l) => l.name);
+      const cur = names.indexOf(ctx.level);
+      if (!args.length) {
+        return ['Levels:', ...ctx.levels.map((l) => `  ${l.name === ctx.level ? '●' : ' '} ${l.name.padEnd(14)} ${l.kind.padEnd(11)} z = ${l.z.toFixed(3)} m`)];
+      }
+      const w = args.join(' ');
+      let target: string | null = null;
+      if (norm(w) === 'up' || w === '+') target = names[Math.min(names.length - 1, cur + 1)] ?? null;
+      else if (norm(w) === 'down' || w === '-') target = names[Math.max(0, cur - 1)] ?? null;
+      else target = pick(w, names);
+      if (!target) return `No level "${w}". Levels: ${names.join(', ')}.`;
+      ctx.setLevel(target);
+      ctx.goTab('plan');
+      return `Level: ${target}`;
+    },
+  },
+  {
+    name: 'PLAN', alias: ['PL'], usage: 'PLAN', help: 'Show the plan (model space)',
+    run: (_, ctx) => { ctx.goTab('plan'); return 'Plan'; },
+  },
+  {
+    name: '3D', alias: ['3DVIEW'], usage: '3D [ISO|TOP|FRONT|SIDE]', help: 'Show the 3D model',
+    args: () => PRESETS.map((p) => p.toUpperCase()),
+    run: ([w], ctx) => {
+      ctx.goTab('3d');
+      if (!w) return '3D model';
+      const p = pick(norm(w), PRESETS);
+      if (!p) return `Expected ISO, TOP, FRONT or SIDE, got "${w}".`;
+      ctx.preset(p);
+      return `3D model, ${p} view`;
+    },
+  },
+  {
+    name: 'VIEW', alias: ['V'], usage: 'VIEW ISO|TOP|FRONT|SIDE', help: 'Set the 3D camera',
+    args: () => PRESETS.map((p) => p.toUpperCase()),
+    run: ([w], ctx) => {
+      const p = w ? pick(norm(w), PRESETS) : null;
+      if (!p) return 'Usage: VIEW ISO|TOP|FRONT|SIDE';
+      ctx.goTab('3d');
+      ctx.preset(p);
+      return `3D model, ${p} view`;
+    },
+  },
+  {
+    name: 'ANALYSIS', alias: ['AN'], usage: 'ANALYSIS', help: 'Show the analysis report',
+    run: (_, ctx) => { ctx.goTab('analysis'); return 'Analysis report'; },
+  },
+  {
+    name: 'SCHEDULE', alias: ['SCH'], usage: 'SCHEDULE [COLUMNS|BEAMS|SLABS|FOOTINGS|QUANTITIES]', help: 'Show a member schedule',
+    args: () => KINDS.map((k) => k.toUpperCase()),
+    run: ([w], ctx) => {
+      if (!w) { ctx.goTab('schedules'); return 'Schedules'; }
+      const k = pick(norm(w), KINDS);
+      if (!k) return `No schedule "${w}". Choose ${KINDS.join(', ')}.`;
+      ctx.schedule(k);
+      return `Schedule: ${k}`;
+    },
+  },
+  {
+    name: 'NOTES', alias: ['NO'], usage: 'NOTES', help: 'Show engine notes and limitations',
+    run: (_, ctx) => { ctx.goTab('notes'); return 'Notes'; },
+  },
+  {
+    name: 'ZOOM', alias: ['Z'], usage: 'ZOOM [E|IN|OUT|factor]', help: 'Zoom the plan or 3D view (default: extents)',
+    args: () => ['E', 'IN', 'OUT'],
+    run: ([w], ctx) => {
+      const v = norm(w ?? 'e');
+      if (v === 'e' || v === 'extents' || v === 'all' || v === 'a') { ctx.fit(); return 'Zoom: extents'; }
+      if (v === 'in' || v === '+') { ctx.zoom(1.5); return 'Zoom: in'; }
+      if (v === 'out' || v === '-') { ctx.zoom(1 / 1.5); return 'Zoom: out'; }
+      const k = Number(v.replace(/x$/, ''));
+      if (Number.isFinite(k) && k > 0) { ctx.zoom(k); return `Zoom: ×${k}`; }
+      return 'Usage: ZOOM [E|IN|OUT|factor]';
+    },
+  },
+  {
+    name: 'FIND', alias: ['F', 'SELECT'], usage: 'FIND <member id>', help: 'Select a member and locate it',
+    run: (args, ctx) => (args.length ? ctx.find(args.join(' ')) : 'Usage: FIND <member id>, e.g. FIND C4'),
+  },
+  {
+    name: 'NEXT', alias: ['N'], usage: 'NEXT', help: 'Go to the next failing or advisory member',
+    run: (_, ctx) => ctx.nextIssue(1),
+  },
+  {
+    name: 'PREVIOUS', alias: ['PREV'], usage: 'PREVIOUS', help: 'Go to the previous failing or advisory member',
+    run: (_, ctx) => ctx.nextIssue(-1),
+  },
+  {
+    name: 'CLEAR', alias: ['DESELECT'], usage: 'CLEAR', help: 'Clear the selection',
+    run: (_, ctx) => { ctx.clear(); return 'Selection cleared'; },
+  },
+  {
+    name: 'LAYER', alias: ['LA'], usage: 'LAYER <name|ALL> [ON|OFF]', help: 'Show, hide or toggle a layer',
+    args: (_, i) => (i === 0 ? [...LAYERS.map((l) => l.code), 'ALL'] : i === 1 ? ONOFF : []),
+    run: (args, ctx) => {
+      if (!args.length) return ['Layers:', ...LAYERS.map((l) => `  ${l.code.padEnd(8)} ${l.label}`), 'Usage: LAYER <name|ALL> [ON|OFF]'];
+      const keys = layerKeys(args[0]);
+      if (!keys) return `No layer "${args[0]}". Layers: ${LAYERS.map((l) => l.code).join(', ')}.`;
+      const v = onOff(args[1]);
+      if (v === null) return `Expected ON or OFF, got "${args[1]}".`;
+      return ctx.setLayers(keys, v);
+    },
+  },
+  {
+    name: 'COLOR', alias: ['COLOUR', 'COL'], usage: 'COLOR UTIL|STATUS', help: 'Colour members by utilisation or status',
+    args: () => ['UTIL', 'STATUS'],
+    run: ([w], ctx) => {
+      const v = norm(w ?? '');
+      if (v.startsWith('u')) { ctx.setColorMode('util'); return 'Colour by utilisation'; }
+      if (v.startsWith('s')) { ctx.setColorMode('status'); return 'Colour by status'; }
+      return 'Usage: COLOR UTIL|STATUS';
+    },
+  },
+  aid('grid', 'GRID', ['G']),
+  aid('snap', 'SNAP', ['OSNAP', 'OS']),
+  aid('crosshair', 'CROSSHAIR', ['XH']),
+  {
+    name: 'MODE', alias: ['MS'], usage: 'MODE <n>|OFF', help: 'Animate a mode shape in 3D',
+    args: (ctx) => [...Array.from({ length: ctx.modeCount }, (_, i) => String(i + 1)), 'OFF'],
+    run: ([w], ctx) => {
+      if (!ctx.modeCount) return 'This results file has no mode shapes.';
+      if (!w || norm(w) === 'off') return ctx.setMode(null);
+      const n = Number(w);
+      if (!Number.isInteger(n) || n < 1 || n > ctx.modeCount) return `Choose a mode from 1 to ${ctx.modeCount}, or OFF.`;
+      return ctx.setMode(n - 1);
+    },
+  },
+  {
+    name: 'THEME', alias: ['TH'], usage: 'THEME LIGHT|DARK|SYSTEM', help: 'Set the interface theme',
+    args: () => ['LIGHT', 'DARK', 'SYSTEM'],
+    run: ([w], ctx) => {
+      const v = w ? pick(norm(w), ['light', 'dark', 'system'] as const) : null;
+      if (!v) return 'Usage: THEME LIGHT|DARK|SYSTEM';
+      ctx.setTheme(v);
+      return `Theme: ${v}`;
+    },
+  },
+  {
+    name: 'BACKGROUND', alias: ['BG'], usage: 'BACKGROUND DARK|LIGHT', help: 'Model-space background',
+    args: () => ['DARK', 'LIGHT'],
+    run: ([w], ctx) => {
+      const v = w ? pick(norm(w), ['dark', 'light'] as const) : null;
+      if (!v) return 'Usage: BACKGROUND DARK|LIGHT';
+      ctx.setCanvas(v);
+      return `Model space: ${v}`;
+    },
+  },
+];
+
+function findCommand(word: string): CommandSpec | null {
+  const w = word.toUpperCase();
+  const exact = COMMANDS.find((c) => c.name === w || c.alias.includes(w));
+  if (exact) return exact;
+  const pre = COMMANDS.filter((c) => c.name.startsWith(w));
+  return pre.length === 1 ? pre[0] : null;
+}
+
+export interface CommandResult {
+  ok: boolean;
+  out: string[];
+}
+
+export function execute(line: string, ctx: CommandContext): CommandResult {
+  const [head, ...args] = line.trim().split(/\s+/);
+  if (!head) return { ok: true, out: [] };
+  const cmd = findCommand(head);
+  if (!cmd) return { ok: false, out: [`Unknown command "${head.toUpperCase()}". Type HELP for the list.`] };
+  const r = cmd.run(args, ctx);
+  return { ok: true, out: Array.isArray(r) ? r : [r] };
+}
+
+export interface Suggestion {
+  /** the whole line after completion */
+  value: string;
+  label: string;
+  help: string;
+}
+
+/** Completions for the line as typed: command names first, then the arguments of the command. */
+export function suggest(line: string, ctx: CommandContext): Suggestion[] {
+  const m = /^(\S*)(\s+(.*))?$/.exec(line.trimStart());
+  if (!m) return [];
+  const head = m[1];
+  if (m[2] === undefined) {
+    if (!head) return [];
+    const w = head.toUpperCase();
+    return COMMANDS.filter((c) => c.name.startsWith(w) || c.alias.some((a) => a.startsWith(w)))
+      .slice(0, 8)
+      .map((c) => ({ value: `${c.name} `, label: c.usage, help: c.help }));
+  }
+  const cmd = findCommand(head);
+  if (!cmd?.args) return [];
+  const rest = m[3] ?? '';
+  const parts = rest.split(/\s+/);
+  const last = parts.pop() ?? '';
+  // LEVEL takes a name with spaces: complete on the whole remainder.
+  const whole = cmd.name === 'LEVEL';
+  const typed = norm(whole ? rest : last);
+  const i = whole ? 0 : parts.length;
+  // Only LAYER takes a second argument.
+  if (i > 0 && cmd.name !== 'LAYER') return [];
+  const prefix = `${cmd.name} ${whole ? '' : parts.map((p) => `${p} `).join('')}`;
+  return cmd.args(ctx, i)
+    .filter((a) => norm(a).startsWith(typed) && norm(a) !== typed)
+    .slice(0, 8)
+    .map((a) => ({ value: `${prefix}${a}`, label: a, help: cmd.usage }));
+}

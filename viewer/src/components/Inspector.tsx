@@ -11,6 +11,7 @@ import {
   type Index,
 } from '../lib';
 import { ChecksList, KV, StateTag, StatusTag } from './common';
+import { Icon } from '../cad/icons';
 
 interface Props {
   data: Results;
@@ -24,7 +25,7 @@ interface Props {
 export function Inspector({ data, idx, selection, onSelect, onLocate, onClose }: Props) {
   let body: ReactNode = (
     <div className="inspector-empty">
-      <p>Select a member on the plan, in 3D or in a schedule to see its full design here.</p>
+      <p>Select a member on the plan, in 3D or in a schedule to see its full design here, or type <code>FIND C4</code> in the command line.</p>
       <p className="muted small">Columns show every storey; beams every level; slabs and footings their checks.</p>
     </div>
   );
@@ -56,18 +57,21 @@ export function Inspector({ data, idx, selection, onSelect, onLocate, onClose }:
   }
 
   return (
-    <aside className="inspector" aria-label="Inspector">
-      <header className="inspector-head">
-        <h2>{title}</h2>
-        <div className="inspector-actions">
-          {selection && (
-            <button type="button" className="btn btn-small" onClick={() => onLocate(selection)} title="Show this member on the plan">
-              Locate on plan
-            </button>
-          )}
-          <button type="button" className="btn btn-small btn-icon" onClick={onClose} aria-label="Close inspector">×</button>
-        </div>
+    <aside className="inspector palette palette-right" aria-label="Properties">
+      <header className="palette-head">
+        <span className="palette-title">Properties</span>
+        <button type="button" className="palette-x" onClick={onClose} aria-label="Close the properties palette" title="Close">
+          <Icon name="close" size={12} />
+        </button>
       </header>
+      <div className="insp-select">
+        <h2 className={selection ? '' : 'none'}>{selection ? title : 'No selection'}</h2>
+        {selection && (
+          <button type="button" className="btn btn-small" onClick={() => onLocate(selection)} title="Show this member on the plan">
+            Locate
+          </button>
+        )}
+      </div>
       <div className="inspector-body" key={selection ? `${selection.kind}|${selection.id}` : 'none'}>{body}</div>
     </aside>
   );

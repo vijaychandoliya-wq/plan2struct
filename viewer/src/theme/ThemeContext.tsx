@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { palettes, type Palette, type ThemeMode, type ThemePreference } from './palette';
-import { applyTheme } from './applyTheme';
+import { applyTheme, themeVariables } from './applyTheme';
 
 /** Shared with the home page: both are served from the same origin, so one choice covers both. */
 export const THEME_STORAGE_KEY = 'plan2struct-theme';
@@ -72,4 +72,25 @@ export function useTheme(): ThemeState {
 /** Palette for colours that JavaScript paints (SVG plan, three.js, charts). */
 export function usePalette(): Palette {
   return useTheme().palette;
+}
+
+/**
+ * A region drawn in another mode than the app, such as the CAD model space, which stays dark
+ * in the light theme. Children read that mode's palette from usePalette(), and its CSS custom
+ * properties are set on the wrapping element, so overlays inside the region match it too.
+ */
+export function PaletteScope({ mode, className, children }: { mode: ThemeMode; className?: string; children: ReactNode }) {
+  const outer = useTheme();
+  const value = useMemo<ThemeState>(() => ({ ...outer, palette: palettes[mode] }), [outer, mode]);
+  const style = useMemo(
+    () => (mode === outer.mode ? undefined : ({ ...themeVariables(mode), colorScheme: mode } as CSSProperties)),
+    [mode, outer.mode],
+  );
+  return (
+    <ThemeContext.Provider value={value}>
+      <div className={className} style={style} data-theme={mode}>
+        {children}
+      </div>
+    </ThemeContext.Provider>
+  );
 }

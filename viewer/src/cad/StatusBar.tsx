@@ -1,0 +1,104 @@
+import { useEffect } from 'react';
+import { useTheme } from '../theme/ThemeContext';
+import type { ThemePreference } from '../theme/palette';
+import { Icon, type IconName } from './icons';
+import type { DesignSummary } from './summary';
+import type { Aids, LayerKey, Layers, StatusOut, Tab } from './types';
+
+interface Props {
+  view: Tab;
+  out: StatusOut;
+  aids: Aids;
+  setAid: (a: keyof Aids, on: boolean | 'toggle') => void;
+  layers: Layers;
+  setLayers: (keys: LayerKey[], on: boolean | 'toggle') => void;
+  summary: DesignSummary | null;
+  driftOk: boolean | null;
+  nextIssue: (step: 1 | -1) => void;
+  palettes: { layers: boolean; props: boolean; cmd: boolean };
+  togglePalette: (p: 'layers' | 'props' | 'cmd') => void;
+}
+
+const NEXT_THEME: Record<ThemePreference, ThemePreference> = { light: 'dark', dark: 'system', system: 'light' };
+const THEME_ICON: Record<ThemePreference, IconName> = { light: 'sun', dark: 'moon', system: 'system' };
+
+function Toggle({ label, icon, on, onClick, title }: { label: string; icon: IconName; on: boolean; onClick: () => void; title: string }) {
+  return (
+    <button type="button" className={`sb-toggle ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick} title={title}>
+      <Icon name={icon} size={14} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+/** Bottom bar: cursor coordinates, drafting aids, scale, design status, palettes and theme. */
+export function StatusBar({ view, out, aids, setAid, layers, setLayers, summary, driftOk, nextIssue, palettes, togglePalette }: Props) {
+  const { preference, setPreference } = useTheme();
+  const canvas = view === 'plan' || view === '3d';
+
+  // Away from the plan there is no cursor position or plot scale to show.
+  useEffect(() => {
+    if (view === 'plan') return;
+    if (out.coords.current) out.coords.current.textContent = view === '3d' ? '3D model · orbit to view' : '—';
+    if (out.scale.current) out.scale.current.textContent = '';
+  }, [view, out]);
+
+  return (
+    <footer className="statusbar" aria-label="Status bar">
+      <span className="sb-space" title={canvas ? 'Model space' : 'Report sheet'}>{canvas ? 'MODEL' : 'SHEET'}</span>
+      <span className="sb-coords" ref={out.coords} title="Cursor position X, Y, Z in metres" />
+      <span className="sb-sep" aria-hidden="true" />
+      <Toggle label="GRID" icon="grid" on={aids.grid} onClick={() => setAid('grid', 'toggle')} title="Drawing grid (F7)" />
+      <Toggle label="SNAP" icon="snap" on={aids.snap} onClick={() => setAid('snap', 'toggle')} title="Object snap: grid intersections, column centres, beam ends (F3)" />
+      <Toggle label="XHAIR" icon="crosshair" on={aids.crosshair} onClick={() => setAid('crosshair', 'toggle')} title="Crosshair cursor" />
+      <Toggle label="LABELS" icon="labels" on={layers.labels} onClick={() => setLayers(['labels'], 'toggle')} title="Annotation layer S-ANNO" />
+      <span className="sb-sep" aria-hidden="true" />
+      <span className="sb-scale" ref={out.scale} title="Approximate plot scale on screen (96 px per inch)" />
+      <span className="sb-units" title="Drawing units">Metres</span>
+
+      <span className="sb-fill" />
+
+      {summary && (
+        <>
+          {summary.fail > 0 ? (
+            <button type="button" className="sb-status sb-fail" onClick={() => nextIssue(1)} title="Go to the next failing member (NEXT)">
+              ✗ {summary.fail} failing
+            </button>
+          ) : (
+            <span className="sb-status sb-ok">✓ all designs pass</span>
+          )}
+          {summary.warn > 0 && (
+            <button type="button" className="sb-status sb-warn" onClick={() => nextIssue(1)} title="Members that pass with advisory checks (NEXT)">
+              ! {summary.warn} advisories
+            </button>
+          )}
+          {driftOk !== null && (
+            <span className={`sb-status ${driftOk ? 'sb-ok' : 'sb-fail'}`} title="Maximum storey drift against the IS 1893 limit of 0.004">
+              drift {driftOk ? '✓' : '✗'}
+            </span>
+          )}
+          <span className="sb-sep" aria-hidden="true" />
+        </>
+      )}
+
+      <button type="button" className={`sb-icon ${palettes.layers ? 'on' : ''}`} aria-pressed={palettes.layers} onClick={() => togglePalette('layers')} title="Levels & layers palette" aria-label="Levels and layers palette">
+        <Icon name="layers" size={15} />
+      </button>
+      <button type="button" className={`sb-icon ${palettes.props ? 'on' : ''}`} aria-pressed={palettes.props} onClick={() => togglePalette('props')} title="Properties palette" aria-label="Properties palette">
+        <Icon name="properties" size={15} />
+      </button>
+      <button type="button" className={`sb-icon ${palettes.cmd ? 'on' : ''}`} aria-pressed={palettes.cmd} onClick={() => togglePalette('cmd')} title="Command line" aria-label="Command line">
+        <Icon name="command" size={15} />
+      </button>
+      <button
+        type="button"
+        className="sb-icon"
+        onClick={() => setPreference(NEXT_THEME[preference])}
+        title={`Interface theme: ${preference}. Click for ${NEXT_THEME[preference]}.`}
+        aria-label={`Interface theme ${preference}; switch to ${NEXT_THEME[preference]}`}
+      >
+        <Icon name={THEME_ICON[preference]} size={15} />
+      </button>
+    </footer>
+  );
+}
