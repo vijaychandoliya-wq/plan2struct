@@ -1,0 +1,224 @@
+"""Member types: every footing, column, beam and slab type the product knows, designed or not.
+
+A type is data. The viewer builds its pickers and forms from `catalog()` (served at /api/catalog);
+the pipeline finds each family's design function here; schedules, drawings and the report will read
+the same entries as the types arrive. Status says how far a type has got:
+
+    designed  the engine sizes it and checks it against the code
+    checked   the engine checks a size the user gives, but does not size it
+    flagged   selectable and drawn, its loads are carried, and it is reported "not designed"
+    planned   listed so the UI can show what is coming; not selectable yet
+
+`phase` names the phase of docs/plan-member-types-and-plan-editor.md in which a type moves to its
+target status. Only "designed" types can be used today.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from importlib import import_module
+
+FAMILIES = ("footing", "column", "beam", "slab")
+STATUSES = ("designed", "checked", "flagged", "planned")
+CATALOG_SCHEMA = "plan2struct/catalog@1"
+
+
+@dataclass(frozen=True)
+class Param:
+    name: str
+    label: str
+    unit: str
+    default: float | str | None = "auto"     # "auto": the engine sizes it
+    min: float | None = None
+    max: float | None = None
+    choices: tuple = ()
+    help: str = ""
+    clause: str = ""
+    status: str = "designed"                 # a param of a designed type may itself still be planned
+    phase: str = ""
+
+
+@dataclass(frozen=True)
+class MemberType:
+    key: str
+    family: str
+    label: str
+    group: str
+    status: str = "planned"
+    target: str = "designed"                 # status this type is planned to reach
+    phase: str = ""
+    params: tuple[Param, ...] = ()
+    shapes: tuple[str, ...] = ()
+    codes: tuple[str, ...] = ()
+    analysis: str = "frame"                  # frame | releases | springs | plate | none
+    designer: str = ""                       # "module:function", designs every member of the family
+    summary: str = ""
+
+    def designer_fn(self):
+        if not self.designer:
+            raise ValueError(f"{self.key} has no designer yet (status {self.status})")
+        mod, fn = self.designer.split(":")
+        return getattr(import_module(mod), fn)
+
+    def to_json(self) -> dict:
+        d = asdict(self)
+        d.pop("designer")
+        return d
+
+
+@dataclass(frozen=True)
+class Shape:
+    key: str
+    label: str
+    families: tuple[str, ...]
+    status: str = "planned"
+    phase: str = ""
+
+
+def _p(name, label, unit, **kw) -> Param:
+    return Param(name, label, unit, **kw)
+
+
+_PAD = (
+    _p("Bx", "Width along X", "m", min=0.6, max=3.0, help="plan size from the safe bearing capacity", clause="IS 456 cl 34.1"),
+    _p("By", "Width along Y", "m", min=0.6, max=3.0),
+    _p("D", "Depth", "mm", min=300, help="from one-way shear, punching and bending", clause="IS 456 cl 34.2"),
+)
+_SLAB_T = (_p("t", "Thickness", "mm", min=100, max=300, help="one thickness per floor level", clause="IS 456 cl 23.2.1"),)
+
+TYPES: tuple[MemberType, ...] = (
+    # ------------------------------------------------------------------ footings
+    MemberType("fdn.isolated.pad", "footing", "Isolated pad", "Isolated", status="designed", params=_PAD,
+               codes=("IS 456:2000 cl 34",), designer="p2s.design.footings:design_footings",
+               summary="One flat pad under one column; fixed base at the top of the footing"),
+    MemberType("fdn.isolated.sloped", "footing", "Isolated, sloped", "Isolated", phase="D",
+               codes=("IS 456:2000 cl 34.1.1, 34.1.2",), summary="Pad with sloped top; edge at least 150 mm"),
+    MemberType("fdn.isolated.stepped", "footing", "Isolated, stepped", "Isolated", phase="D",
+               codes=("IS 456:2000 cl 34.1.1",), summary="Pad in two or three steps"),
+    MemberType("fdn.combined.rect", "footing", "Combined, rectangular", "Combined", phase="D",
+               codes=("IS 456:2000 cl 34",), summary="One footing under two or more columns"),
+    MemberType("fdn.combined.trapezoidal", "footing", "Combined, trapezoidal", "Combined", phase="D",
+               codes=("IS 456:2000 cl 34",), summary="Combined footing shaped so pressure is uniform"),
+    MemberType("fdn.strap", "footing", "Strap (cantilever)", "Combined", phase="D",
+               codes=("IS 456:2000 cl 34, cl 22-23, cl 40",), summary="Two pads joined by a strap beam, for a column on the plot line"),
+    MemberType("fdn.strip.wall", "footing", "Strip under a wall", "Strip", phase="D",
+               codes=("IS 456:2000 cl 34.2.3.2", "IS 1904:1986 cl 7.2"), summary="Continuous strip under a load-bearing wall"),
+    MemberType("fdn.strip.column", "footing", "Strip under a column line", "Strip", phase="G", analysis="springs",
+               codes=("IS 456:2000 cl 34",), summary="Continuous footing under closely spaced columns, on springs"),
+    MemberType("fdn.raft.flat", "footing", "Raft, flat plate", "Raft", phase="G", analysis="springs",
+               codes=("IS 2950 (Part 1):1981", "IS 1904:1986"), summary="Slab under the whole building"),
+    MemberType("fdn.raft.beam_slab", "footing", "Raft, beam and slab", "Raft", phase="G", analysis="springs",
+               codes=("IS 2950 (Part 1):1981",), summary="Raft stiffened with beams on the column lines"),
+    MemberType("fdn.pile.cap", "footing", "Piles and pile cap", "Deep", phase="G", analysis="springs",
+               params=(_p("pile", "Pile type", "-", default="bored", choices=("bored", "driven_precast", "under_reamed"),
+                          status="planned", phase="G"),),
+               codes=("IS 2911 (Part 1/Sec 2):2010", "IS 456:2000 cl 34"), summary="Pile group with a cap"),
+    # ------------------------------------------------------------------ columns
+    MemberType("col.rc.tied", "column", "RC, tied", "Reinforced concrete", status="designed", shapes=("rect",),
+               params=(_p("b", "Size along X", "m", min=0.23, max=0.75), _p("d", "Size along Y", "m", min=0.23, max=0.75)),
+               codes=("IS 456:2000 cl 25, 26.5.3, 39", "IS 13920:2016 cl 7"), designer="p2s.design.columns:design_columns",
+               summary="Rectangular RC column with lateral ties; biaxial check, slenderness, confinement"),
+    MemberType("col.rc.helical", "column", "RC, helical (spiral)", "Reinforced concrete", phase="E", shapes=("circle",),
+               codes=("IS 456:2000 cl 39.4, 26.5.3.2(d)", "IS 13920:2016 cl 7.6"), summary="Circular column with a helix; 1.05 x strength"),
+    MemberType("col.steel", "column", "Steel", "Steel and composite", target="checked", phase="I",
+               codes=("IS 800:2007 cl 7, 9.3",), summary="IS 808 rolled section"),
+    MemberType("col.composite", "column", "Composite", "Steel and composite", phase="I",
+               codes=("IS 11384:2022",), summary="Encased section or concrete-filled tube"),
+    MemberType("col.precast", "column", "Precast RC", "Precast and prestressed", target="flagged", phase="I", analysis="releases",
+               codes=("IS 15916:2010",), summary="Pinned ends by default; handling and erection cases"),
+    MemberType("col.prestressed", "column", "Prestressed", "Precast and prestressed", target="flagged",
+               codes=("IS 1343:2012",), summary="Rare in buildings; specialist design"),
+    MemberType("col.masonry", "column", "Masonry", "Masonry and timber", phase="I", analysis="releases",
+               codes=("IS 1905",), summary="Brick or block pier, gravity only"),
+    MemberType("col.timber", "column", "Timber", "Masonry and timber", phase="I", analysis="releases",
+               codes=("IS 883",), summary="Pin-ended timber post"),
+    # ------------------------------------------------------------------ beams
+    MemberType("beam.rc", "beam", "RC", "Reinforced concrete", status="designed", shapes=("rect",),
+               params=(_p("b", "Width", "m", min=0.2, max=0.40), _p("D", "Depth", "m", min=0.3, max=0.75),
+                       _p("ends", "End conditions", "-", default="auto", choices=("auto", "pinned", "free"),
+                          help="auto = rigid frame joint", status="planned", phase="F"),
+                       _p("flange", "Flange action", "-", default="auto", choices=("auto", "none", "T", "L"),
+                          clause="IS 456 cl 23.1.2", status="planned", phase="F"),
+                       _p("role", "Role", "-", default="floor", choices=("floor", "plinth", "lintel", "tie", "spandrel"),
+                          status="planned", phase="F")),
+               codes=("IS 456:2000 cl 22-26, 40, 41", "IS 13920:2016 cl 6"), designer="p2s.design.beams:design_beams",
+               summary="Rectangular RC frame beam; flexure, shear, torsion, capacity-design shear"),
+    MemberType("beam.steel", "beam", "Steel", "Steel and composite", target="checked", phase="I", analysis="releases",
+               codes=("IS 800:2007 cl 8, 9.2",), summary="I/H, channel or box section"),
+    MemberType("beam.psc", "beam", "Post-tensioned", "Precast and prestressed", phase="I",
+               codes=("IS 1343:2012",), summary="Tendon profile, staged analysis"),
+    MemberType("beam.composite", "beam", "Composite", "Steel and composite", phase="I",
+               codes=("IS 11384:2022",), summary="Steel beam acting with the slab"),
+    MemberType("beam.timber", "beam", "Timber", "Masonry and timber", phase="I", analysis="releases",
+               codes=("IS 883",), summary="Simply supported timber beam"),
+    # ------------------------------------------------------------------ slabs
+    MemberType("slab.auto", "slab", "RC, one- or two-way", "Beam-supported", status="designed", params=_SLAB_T,
+               codes=("IS 456:2000 cl 24, Annex D",), designer="p2s.design.slabs:design_slabs",
+               summary="Two-way by Annex D when ly/lx <= 2, otherwise one-way"),
+    MemberType("slab.cantilever", "slab", "RC cantilever", "Beam-supported", status="designed", params=_SLAB_T,
+               codes=("IS 456:2000 cl 23.2.1",), designer="p2s.design.slabs:design_slabs",
+               summary="Balcony or projection, balanced by the back-span"),
+    MemberType("slab.one_way", "slab", "RC, one-way (forced)", "Beam-supported", phase="F",
+               codes=("IS 456:2000 cl 24.2",), summary="Spans one way whatever the ratio; continuous with pattern loads"),
+    MemberType("slab.two_way", "slab", "RC, two-way (forced)", "Beam-supported", phase="F",
+               codes=("IS 456:2000 Annex D",), summary="Annex D with edge conditions set by the user"),
+    MemberType("slab.flat_plate", "slab", "Flat plate", "Column-supported", phase="G",
+               codes=("IS 456:2000 cl 31",), summary="Uniform slab on columns; punching governs"),
+    MemberType("slab.flat_slab", "slab", "Flat slab (drops, column heads)", "Column-supported", phase="G",
+               codes=("IS 456:2000 cl 31",), summary="Direct design or equivalent frame; drop panels"),
+    MemberType("slab.ribbed", "slab", "Ribbed (one-way joist)", "Ribbed", phase="G",
+               codes=("IS 456:2000 cl 30",), summary="T-ribs with topping"),
+    MemberType("slab.waffle", "slab", "Waffle (grid)", "Ribbed", phase="G",
+               codes=("IS 456:2000 cl 30, 31.6",), summary="Two-way ribs with solid heads"),
+    MemberType("slab.voided", "slab", "Voided (bubble deck)", "Lightweight and precast", target="checked", phase="I",
+               codes=("IS 456:2000 cl 30.1",), summary="Needs the void former's vendor data"),
+    MemberType("slab.hollow_core", "slab", "Hollow-core planks", "Lightweight and precast", target="checked", phase="I",
+               codes=("IS 15916:2010",), summary="From vendor capacity tables"),
+    MemberType("slab.precast", "slab", "Precast", "Lightweight and precast", target="checked", phase="I",
+               codes=("IS 15916:2010",), summary="Precast units with topping"),
+    MemberType("slab.composite_deck", "slab", "Composite deck", "Lightweight and precast", phase="I",
+               codes=("IS 11384:2022",), summary="Steel deck with concrete topping"),
+    MemberType("slab.pt", "slab", "Post-tensioned", "Lightweight and precast", phase="I",
+               codes=("IS 1343:2012",), summary="Load balancing with tendons"),
+)
+
+SHAPES: tuple[Shape, ...] = (
+    Shape("rect", "Rectangle", ("column", "beam"), status="designed"),
+    Shape("circle", "Circle", ("column",), phase="E"),
+    Shape("L", "L-shape", ("column",), phase="E"),
+    Shape("T", "T-shape", ("column",), phase="E"),
+    Shape("flanged", "T or L flanged beam", ("beam",), phase="F"),
+    Shape("steel", "Rolled steel section", ("column", "beam"), phase="I"),
+)
+
+REGISTRY: dict[str, MemberType] = {t.key: t for t in TYPES}
+
+# what a project gets when it says nothing: "auto" lets the engine choose, with a reason
+DEFAULTS = {"footing": "auto", "column": "col.rc.tied", "beam": "beam.rc", "slab": "auto"}
+
+
+def catalog() -> dict:
+    return {"schema": CATALOG_SCHEMA, "families": list(FAMILIES), "statuses": list(STATUSES),
+            "defaults": dict(DEFAULTS),
+            "types": [t.to_json() for t in TYPES],
+            "shapes": [asdict(s) for s in SHAPES]}
+
+
+def check_defaults(defaults: dict) -> dict:
+    """Project defaults: family -> type key or "auto". Unknown families or types, a type from another
+    family, or a type that is not designed yet, are errors."""
+    out = dict(DEFAULTS)
+    for family, key in defaults.items():
+        if family not in FAMILIES:
+            raise ValueError(f"defaults: unknown member family {family!r}; expected one of {', '.join(FAMILIES)}")
+        if key != "auto":
+            t = REGISTRY.get(key)
+            if t is None:
+                raise ValueError(f"defaults.{family}: unknown type {key!r}")
+            if t.family != family:
+                raise ValueError(f"defaults.{family}: {key} is a {t.family} type")
+            if t.status != "designed":
+                when = f" (phase {t.phase})" if t.phase else ""
+                raise ValueError(f"defaults.{family}: {key} is {t.status}, not designed yet{when}; "
+                                 "only designed types can be used")
+        out[family] = key
+    return out

@@ -16,9 +16,12 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from .doc import SCHEMA as PROJECT_SCHEMA
+from .doc import ProjectDoc
 from .outputs import write_all
 from .pipeline import run
 from .setup_project import build_config, inspect_sheets
+from .types import catalog
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "samples"
@@ -111,9 +114,16 @@ def run_sample(name: str):
     return _design(d, job_id)
 
 
+@app.get("/api/catalog")
+def member_catalog():
+    """Every member type, designed or not, with its parameters, status and codes."""
+    return catalog()
+
+
 @app.post("/api/run")
 async def run_upload(files: list[UploadFile] = File(...)):
-    """Run a project that comes with its own project.json."""
+    """Run a project that comes with its own project.json: a v1 file naming uploaded DXF sheets, or a
+    project@2 document that holds its sheets as wall graphs (no DXF needed)."""
     _check_count(files)
     job_id, d = _new_job()
     try:
@@ -127,9 +137,15 @@ async def run_upload(files: list[UploadFile] = File(...)):
             raise HTTPException(400, f"project.json is not valid JSON: {exc}") from exc
         if not isinstance(spec, dict):
             raise HTTPException(400, "project.json must be a JSON object")
-        missing = [str(s) for s in spec.get("sheets", {}).values() if str(s) not in names]
-        if missing:
-            raise HTTPException(400, f"project.json names sheets that were not uploaded: {', '.join(missing)}")
+        if spec.get("schema") == PROJECT_SCHEMA:
+            try:
+                ProjectDoc.model_validate(spec)
+            except ValueError as exc:
+                raise HTTPException(400, f"project.json is not a valid {PROJECT_SCHEMA} document: {exc}") from exc
+        else:
+            missing = [str(s) for s in spec.get("sheets", {}).values() if str(s) not in names]
+            if missing:
+                raise HTTPException(400, f"project.json names sheets that were not uploaded: {', '.join(missing)}")
     except HTTPException:
         shutil.rmtree(JOBS / job_id, ignore_errors=True)
         raise

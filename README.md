@@ -71,12 +71,21 @@ A project folder holds `project.json` and one DXF per distinct floor plan. See `
 - **Zones:** closed rectangles on `A-BALC`, `A-STAIR`, `A-LIFT`, `A-PARK`, `A-PLOT`.
 - **`project.json`:** the levels and which sheet stands on each, the structure sheet, the parapet and tank. Optional `basis` overrides: zone, soil, SBC, concrete grades, covers…
 
+Every input is turned into one **project document** (schema `plan2struct/project@2`): the basis, the
+levels, and each sheet as a wall graph of nodes, walls, openings, room names and zones. Each run writes
+it as `project.p2s.json`, and it runs on its own, with no DXF:
+`python -m p2s run out/project.p2s.json`. Its JSON Schema is `engine/p2s/doc/project-2.schema.json`
+and the viewer's types are generated from the same models (`python -m p2s schema`). The document's
+`defaults` pick a member type per family (footing, column, beam, slab) or `auto`; `GET /api/catalog`
+lists every type, designed or planned. See `docs/plan-member-types-and-plan-editor.md`.
+
 ## Outputs
 
 | File | Content |
 |---|---|
 | `report.html` | Design basis, input summary, scheme plan, loads, modal / seismic / drift / wind, member design tables and checks, quantities, notes, limitations, sign-off block |
-| `results.json` | Everything above as data: schema `plan2struct/results@1`, read by the viewer |
+| `results.json` | Everything above as data: schema `plan2struct/results@2` (results@1 plus each member's type, why it was chosen, its parameters and 3D geometry), read by the viewer |
+| `project.p2s.json` | The input as a project@2 document |
 | `schedule-*.csv` | Column types per storey, beams per level, slab panels, footing types |
 | `bbs.csv` | Bar marks with shape, diameter, number, cutting length and weight |
 | `boq.csv` | Excavation, PCC, RCC by member, steel by member, formwork, backfill |
@@ -99,10 +108,11 @@ The full list is printed in every report; the main ones:
 
 `core/` is the start of the Rust analysis kernel from the suite plan. It ports the 3D frame
 solver, matches the Python engine within 1e-12 on the sample building, passes 22
-closed-form verification problems and runs 27 to 57 times faster. The Python engine still
-runs the product; set `P2S_SOLVER=rust` to have it use the Rust analysis and IS 456
-kernels through the `p2s_core` extension. All tests pass on both, the designs are the
-same, and the G+4 pipeline runs 13 times faster. See `core/README.md`.
+closed-form verification problems and runs 27 to 57 times faster. When the `p2s_core`
+extension is installed the engine uses the Rust analysis and IS 456 kernels by default;
+without it, the pure Python solver runs. Set `P2S_SOLVER=python` or `P2S_SOLVER=rust` to
+force one. All tests pass on both, the designs are the same, and the G+4 pipeline runs 13
+times faster. See `core/README.md`.
 
 ## Roadmap
 

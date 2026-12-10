@@ -12,9 +12,9 @@ beams) and distributed torques along local x. Equivalent nodal loads use 3-point
 integration with Hermite shape functions, exact for linear load pieces.
 
 Two solvers give the same results (within 1e-12, checked in tests/test_solver_backends.py):
-"python" (NumPy and SciPy, the default) and "rust" (the p2s_core extension built from
-core/crates/p2s-py). The environment variable P2S_SOLVER picks the default for new frames;
-Frame(solver=...) overrides it. Only solve() and modal() change here; every other method
+"python" (NumPy and SciPy) and "rust" (the p2s_core extension built from core/crates/p2s-py).
+New frames use rust when the extension is installed and python otherwise; the environment
+variable P2S_SOLVER (python | rust | auto) overrides that, and Frame(solver=...) overrides both. Only solve() and modal() change here; every other method
 stays in Python and works on the returned displacements. When the frame's solver is "rust",
 analysis.run also recovers member forces in Rust (p2s_core.Recovery), and design.beams and
 design.columns use the IS 456 kernels in p2s_core.is456 (the same numbers to rounding).
@@ -87,10 +87,12 @@ SOLVERS = ("python", "rust")
 
 
 def default_solver() -> str:
-    """The solver named by P2S_SOLVER, "python" if unset."""
-    name = os.environ.get("P2S_SOLVER", "python").strip().lower() or "python"
+    """The solver named by P2S_SOLVER; unset or "auto" means rust if p2s_core is installed, else python."""
+    name = os.environ.get("P2S_SOLVER", "auto").strip().lower() or "auto"
+    if name == "auto":
+        return "rust" if rust_available() else "python"
     if name not in SOLVERS:
-        raise ValueError(f"P2S_SOLVER={name!r}: expected one of {', '.join(SOLVERS)}")
+        raise ValueError(f"P2S_SOLVER={name!r}: expected auto or one of {', '.join(SOLVERS)}")
     return name
 
 

@@ -34,6 +34,10 @@ def write_all(job, out_dir: str, drawings: bool = True) -> dict:
 
     with open(out("results.json"), "w") as fh:
         json.dump(doc, fh, separators=(",", ":"))
+    if getattr(job, "doc", None) is not None:
+        # the input as a project@2 document: open it in the editor, or run it again without the DXFs
+        with open(out("project.p2s.json"), "w") as fh:
+            json.dump(job.doc.to_json(), fh, indent=1)
     _sched.write_csv(out("schedule-columns.csv"), sched["columns"]["rows"])
     _sched.write_csv(out("schedule-beams.csv"), sched["beams"])
     _sched.write_csv(out("schedule-slabs.csv"), sched["slabs"])

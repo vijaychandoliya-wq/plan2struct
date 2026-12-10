@@ -7,14 +7,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from . import types
 from .analysis.build import build_model
 from .analysis.run import analyse
-from .design.beams import design_beams
-from .design.columns import design_columns
 from .design.common import combos
-from .design.footings import design_footings
-from .design.slabs import design_slabs
-from .project import load_project
+from .project import load
 from .scheme import MAIN_WALL_T, generate, preliminary_column_sizes
 
 LIMITATIONS = [
@@ -55,6 +52,8 @@ class Job:
     history: list = field(default_factory=list)
     open_storey: dict | None = None
     seconds: float = 0.0
+    doc: object = None                                  # the project document (p2s.doc.ProjectDoc)
+    types: dict = field(default_factory=dict)           # family -> types.Assignment
 
 
 def _open_storey(project) -> dict | None:
@@ -83,7 +82,9 @@ def _amplify_open_storey(model, res, info, factor):
 
 def run(folder, max_iter: int = 8, log=print) -> Job:
     t0 = time.time()
-    project = load_project(folder)
+    doc, project = load(folder)
+    family_types = types.resolve(doc.defaults)
+    design = types.designers(family_types)
     plan = project.plans[project.structure_sheet]
     total = sum(w.length for w in plan.walls)
     if total < MIN_STRUCTURE_WALL:
@@ -113,9 +114,9 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
         if open_storey:
             _amplify_open_storey(model, res, open_storey, project.basis.open_storey_factor)
         cmb = combos(res.vec)
-        beams = design_beams(model, res, cmb)
-        cols, scwb = design_columns(model, res, cmb, beams)
-        slabs, need_t = design_slabs(model, model.slab_t)
+        beams = design["beam"](model, res, cmb)
+        cols, scwb = design["column"](model, res, cmb, beams)
+        slabs, need_t = design["slab"](model, model.slab_t)
         changes = []
         grown = set()
         # beam re-sizing: the top of an open storey gets its own size; other levels share one size
@@ -171,7 +172,7 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
         log(f"iteration {it}: {len(changes)} changes, failures {fails}")
         if not changes:
             break
-    footings, fnotes = design_footings(model, res)
+    footings, fnotes = design["footing"](model, res)
     notes = [dict(n, source="drawing") for name, p in project.plans.items() for n in
              ({"severity": "warning", "code": "DWG", "message": f"{name}: {w}", "where": name} for w in p.warnings)]
     notes += scheme.notes + model.notes + fnotes
@@ -183,6 +184,7 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
     if history[-1]["changes"]:
         notes.append({"severity": "warning", "code": "ITER",
                       "message": f"sizes were still changing after {max_iter} iterations; rerun or resize manually"})
-    job = Job(project, scheme, model, res, beams, cols, scwb, slabs, footings, notes, history, open_storey)
+    job = Job(project, scheme, model, res, beams, cols, scwb, slabs, footings, notes, history, open_storey,
+              doc=doc, types=family_types)
     job.seconds = time.time() - t0
     return job

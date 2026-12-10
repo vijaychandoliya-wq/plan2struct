@@ -37,3 +37,26 @@ def test_run_sample_end_to_end():
         assert client.get(f"/api/jobs/{j['job']}/files/../input/project.json").status_code == 404
     finally:
         shutil.rmtree(api.JOBS / j["job"], ignore_errors=True)
+
+
+def test_run_project_document_without_drawings(job):
+    import json
+    body = json.dumps(job.doc.to_json()).encode()
+    r = client.post("/api/run", files=[("files", ("project.json", body, "application/json"))])
+    assert r.status_code == 200, r.text
+    j = r.json()
+    try:
+        assert j["summary"]["all_pass"]
+        res = client.get(j["results"]).json()
+        assert res["schema"] == "plan2struct/results@2"
+        assert res["summary"]["counts"]["columns"] == len(job.scheme.columns)
+    finally:
+        shutil.rmtree(api.JOBS / j["job"], ignore_errors=True)
+
+
+def test_rejects_bad_project_document(job):
+    import json
+    d = job.doc.to_json()
+    d["defaults"] = {"slab": "slab.waffle"}
+    r = client.post("/api/run", files=[("files", ("project.json", json.dumps(d).encode(), "application/json"))])
+    assert r.status_code == 400 and "not designed yet" in r.json()["detail"]

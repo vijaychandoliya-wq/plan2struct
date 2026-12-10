@@ -22,9 +22,17 @@ def test_files(out):
     assert sum(f.endswith(".dxf") for f in man["files"]) >= 7
 
 
+def test_project_document_is_written(out, job):
+    from p2s.project import load
+    man = json.loads((out / "manifest.json").read_text())
+    assert "project.p2s.json" in man["files"]
+    doc, proj = load(out / "project.p2s.json")
+    assert doc == job.doc and proj == job.project
+
+
 def test_results_json(out):
     doc = json.loads((out / "results.json").read_text())
-    assert doc["schema"] == "plan2struct/results@1"
+    assert doc["schema"] == "plan2struct/results@2"
     for k in ("project", "columns", "beams", "slabs", "footings", "analysis", "model3d", "notes", "limitations",
               "schedules", "quantities"):
         assert k in doc

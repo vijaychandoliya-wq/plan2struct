@@ -9,9 +9,7 @@ import math
 import os
 import re
 
-import ezdxf
-
-from .ingest.dxf_plan import read_plan
+from .ingest.dxf_plan import open_dxf, read_plan
 
 ORDINAL = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth"]
 ZONES = ("II", "III", "IV", "V")
@@ -66,7 +64,7 @@ def inspect_sheets(folder: str) -> dict:
     for name, fn in _dxf_files(folder).items():
         path = os.path.join(folder, fn)
         try:
-            doc = ezdxf.readfile(path)
+            doc, _ = open_dxf(path)
             texts = [(e.dxf.text if e.dxftype() == "TEXT" else e.plain_text()).strip()
                      for e in doc.modelspace() if e.dxftype() in ("TEXT", "MTEXT")]
             guess = _guess_units(doc, texts)

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Beam, Column, Footing, Results, Selection, Slab } from '../types';
+import type { Beam, Column, Footing, Results, Selection, Slab, Typed, TypeSource } from '../types';
 import {
   beamState,
   columnState,
@@ -79,6 +79,22 @@ export function Inspector({ data, idx, selection, onSelect, onLocate, onClose }:
 
 /* ------------------------------------------------------------------ */
 
+const SOURCE_TEXT: Record<TypeSource, string> = {
+  auto: 'chosen by the engine',
+  default: 'project default',
+  user: 'set on this member',
+};
+
+/** The member type rows (results@2). Empty for results@1 files, which carry no types. */
+function typeRows(m: Typed): [ReactNode, ReactNode][] {
+  if (!m.type) return [];
+  const source = m.type_source ? SOURCE_TEXT[m.type_source] ?? m.type_source : null;
+  return [
+    ['Type', <span title={m.type}>{m.type_label ?? m.type}{source && <span className="muted small"> · {source}</span>}</span>],
+    ...(m.type_reason && m.type_source !== 'default' ? ([['Why this type', m.type_reason]] as [ReactNode, ReactNode][]) : []),
+  ];
+}
+
 function ColumnPanel({ c, level, idx, onSelect }: { c: Column; level?: string; idx: Index; onSelect: (s: Selection) => void }) {
   const footing = idx.footingByColumn.get(c.id);
   const st = columnState(c);
@@ -88,9 +104,13 @@ function ColumnPanel({ c, level, idx, onSelect }: { c: Column; level?: string; i
         <StateTag state={st} text={st === 'ok' ? 'All storeys OK' : st === 'warn' ? 'OK · advisories' : 'Has failures'} />
         <KV
           rows={[
+            ...typeRows(c),
             ['Position', `x ${fmt(c.x, 3)}, y ${fmt(c.y, 3)} m`],
             ['Section (plan)', `${fmtInt(c.b * 1000)} × ${fmtInt(c.d * 1000)} mm (b along X, d along Y)`],
             ['Placed because', c.reason || '–'],
+            ...(c.classification
+              ? ([['Slender storeys', c.classification.slender_storeys.length ? c.classification.slender_storeys.join(', ') : 'none (short column)']] as [ReactNode, ReactNode][])
+              : []),
             ['Footing', footing ? <button type="button" className="link" onClick={() => onSelect({ kind: 'footing', id: footing.id })}>{footing.id}</button> : '–'],
           ]}
         />
@@ -168,7 +188,9 @@ function BeamPanel({ b, level, onSelect }: { b: Beam; level?: string; onSelect: 
         <StateTag state={st} text={st === 'ok' ? 'All levels OK' : st === 'warn' ? 'OK · advisories' : 'Has failures'} />
         <KV
           rows={[
+            ...typeRows(b),
             ['Line', `${b.line} (${b.group})`],
+            ...(b.classification ? ([['Continuity', b.classification.continuity]] as [ReactNode, ReactNode][]) : []),
             ['From → to', `(${fmt(b.x1, 2)}, ${fmt(b.y1, 2)}) → (${fmt(b.x2, 2)}, ${fmt(b.y2, 2)}) m`],
             ['Length', `${fmt(L, 3)} m c/c`],
             ['Carries a wall', b.on_wall ? 'yes' : 'no'],
@@ -303,6 +325,7 @@ function SlabPanel({ s, data, onSelect }: { s: Slab; data: Results; onSelect: (s
         <StatusTag status={s.status} checks={s.checks} />
         <KV
           rows={[
+            ...typeRows(s),
             ['Room / kind', `${s.label ?? '–'} · ${s.kind}${s.occupancy ? ` (${s.occupancy})` : ''}`],
             ['Extent', `(${fmt(s.x0, 2)}, ${fmt(s.y0, 2)}) – (${fmt(s.x1, 2)}, ${fmt(s.y1, 2)}) m`],
             ['lx × ly', `${size(s.lx, s.ly)} mm`],
@@ -362,6 +385,7 @@ function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) =>
         <StatusTag status={f.status} checks={f.checks} />
         <KV
           rows={[
+            ...typeRows(f),
             ['Column', <button type="button" className="link" onClick={() => onSelect({ kind: 'column', id: f.column })}>{f.column}</button>],
             ['Centre', `x ${fmt(f.x, 3)}, y ${fmt(f.y, 3)} m`],
             ['Plan size Bx × By', `${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m`],

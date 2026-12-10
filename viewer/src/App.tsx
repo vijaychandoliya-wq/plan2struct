@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SCHEMA_ID, type Results, type Selection } from './types';
+import { SCHEMA_ID, SCHEMA_IDS, type Results, type Selection } from './types';
 import { buildIndex, defaultLevelFor, DRIFT_LIMIT, fmt, reviewState, selectionPoint, type ColorMode, type ReviewState } from './lib';
 import { Inspector } from './components/Inspector';
 import { PlanView } from './views/PlanView';
@@ -65,7 +65,7 @@ function parseResults(text: string): { data: Results; warning: string | null } {
   const r = raw as Partial<Results> & Record<string, unknown>;
   if (!r.project || !Array.isArray(r.project.levels)) throw new Error('Missing project.levels: this does not look like a plan2struct results file.');
   const warning =
-    r.schema !== SCHEMA_ID ? `Schema is "${String(r.schema)}", this viewer was written for "${SCHEMA_ID}". Some panels may be incomplete.` : null;
+    !SCHEMA_IDS.includes(String(r.schema)) ? `Schema is "${String(r.schema)}", this viewer was written for "${SCHEMA_ID}". Some panels may be incomplete.` : null;
   const data: Results = {
     ...(r as Results), // keep optional / newer keys (schedules, quantities, bbs_summary, panel_loads, …)
     schema: String(r.schema ?? ''),

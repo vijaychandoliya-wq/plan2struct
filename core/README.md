@@ -29,8 +29,8 @@ file format, `plan2struct/frame@1`, so the same model can run through both.
 
 ## Using the Rust solver from the Python engine
 
-`frame3d.Frame` has two solvers, `python` (NumPy and SciPy, the default) and `rust` (the
-`p2s_core` extension). On Rust, `solve()` and `modal()` run in the kernel, and so does
+`frame3d.Frame` has two solvers, `python` (NumPy and SciPy) and `rust` (the default when
+the `p2s_core` extension is installed). On Rust, `solve()` and `modal()` run in the kernel, and so does
 member force recovery in `analysis.run`: a `p2s_core.Recovery` is built once per analysis
 (model parsed, element stiffness formed) and turns each displacement vector into the whole
 result vector (beam stations, column end forces, reactions, drifts) in one call. The design

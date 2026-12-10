@@ -1,4 +1,9 @@
-"""One JSON document with everything the viewer and the report need (schema plan2struct/results@1)."""
+"""One JSON document with everything the viewer and the report need (schema plan2struct/results@2).
+
+results@2 only adds fields to results@1, so a results@1 reader still works. Added on every column,
+beam, slab and footing: `type`, `type_label`, `type_source` (user | default | auto) and `type_reason` from
+the type registry; `params` (each {value, mode: auto | fixed}); `classification`; `shape` where the member has
+one; and `geometry3d`, absolute coordinates in metres, so a viewer can draw any type without knowing it."""
 from __future__ import annotations
 
 import datetime as _dt
@@ -9,9 +14,11 @@ from dataclasses import asdict, is_dataclass
 import numpy as np
 
 from .. import __version__
+from .. import types as _types
+from ..codes import is456
 from ..pipeline import LIMITATIONS
 
-SCHEMA = "plan2struct/results@1"
+SCHEMA = "plan2struct/results@2"
 
 
 def clean(o, nd: int = 4):
@@ -56,6 +63,20 @@ def _levels(project):
              "storey_height": lv.storey_height_above} for lv in project.levels]
 
 
+def _typed(job, family: str) -> dict:
+    a = getattr(job, "types", {}).get(family)
+    return a.to_json() if a else {}
+
+
+def _auto(**values) -> dict:
+    """Every parameter is engine-sized until the structure editor lets the user fix one (phase C)."""
+    return {k: {"value": v, "mode": "auto"} for k, v in values.items()}
+
+
+def _box(x, y, bx, by):
+    return [[x - bx / 2, y - by / 2], [x + bx / 2, y - by / 2], [x + bx / 2, y + by / 2], [x - bx / 2, y + by / 2]]
+
+
 def _columns(job):
     z = {lv.name: lv.z for lv in job.project.levels}
     order = [lv.name for lv in job.project.levels]
@@ -76,8 +97,20 @@ def _columns(job):
                 "governing": {"P": g[0], "Mx": g[1], "My": g[2], "combo": g[3], "end": g[4]},
                 "Vu": d["Vu"], "tie_detail": d["ties"], "checks": d["checks"],
             })
+        slender = []
+        for st, d in zip(storeys, rows):
+            st["slender"] = bool(is456.is_slender(d["lex"], d["d"]) or is456.is_slender(d["ley"], d["b"]))
+            if st["slender"]:
+                slender.append(st["level"])
         out.append({"id": c.id, "x": c.x, "y": c.y, "b": c.b, "d": c.d, "reason": c.reason,
-                    "storeys": storeys})
+                    "storeys": storeys,
+                    **_typed(job, "column"),
+                    "shape": {"kind": "rect", "b": c.b, "d": c.d},
+                    "params": _auto(b=c.b, d=c.d),
+                    "classification": {"slender_storeys": slender},
+                    "geometry3d": {"kind": "prism", "storeys": [
+                        {"level": st["level"], "z0": st["z0"], "z1": st["z1"],
+                         "profile": _box(c.x, c.y, st["b"] / 1000, st["d"] / 1000)} for st in storeys]}})
     return out
 
 
@@ -87,6 +120,10 @@ def _beams(job):
     per = {}
     for bd in job.beams.values():
         per.setdefault(bd["id"], []).append(bd)
+    spans = {}
+    for bm in job.scheme.beams:
+        if bm.line:
+            spans[bm.line] = spans.get(bm.line, 0) + 1
     out = []
     for bm in job.scheme.beams:
         rows = sorted(per.get(bm.id, []), key=lambda d: order.index(d["level"]))
@@ -99,7 +136,15 @@ def _beams(job):
                 "req": d["req"], "prov": d["prov"], "util": d["util"], "section_util": d.get("section_util"), "status": d["status"], "checks": d["checks"],
             })
         out.append({"id": bm.id, "x1": bm.x1, "y1": bm.y1, "x2": bm.x2, "y2": bm.y2, "group": bm.group,
-                    "line": bm.line, "on_wall": bm.on_wall, "note": bm.note, "levels": levels})
+                    "line": bm.line, "on_wall": bm.on_wall, "note": bm.note, "levels": levels,
+                    **_typed(job, "beam"),
+                    "shape": {"kind": "rect", "b": bm.b, "D": bm.D},
+                    "params": _auto(b=bm.b, D=bm.D),
+                    "classification": {"continuity": "continuous" if spans.get(bm.line, 0) > 1 else "single span",
+                                       "role": bm.group},
+                    "geometry3d": {"kind": "beam", "path": [[bm.x1, bm.y1], [bm.x2, bm.y2]],
+                                   "levels": [{"level": lv["level"], "z_top": lv["z"], "b": lv["b"] / 1000,
+                                               "D": lv["D"] / 1000} for lv in levels]}})
     return out
 
 
@@ -107,10 +152,20 @@ def _slabs(job):
     keep = ("id", "level", "kind", "label", "x0", "y0", "x1", "y1", "lx", "ly", "D", "case", "edge",
             "steel", "Mu", "wu", "continuity", "status", "checks", "occupancy")
     plabel = {p.id: p.label for p in job.scheme.panels}
+    z = {lv.name: lv.z for lv in job.project.levels}
+    families = getattr(job, "types", {})
     out = []
     for s in job.slabs:
         r = {k: s[k] for k in keep if k in s}
         r["label"] = r.get("label") or plabel.get(s["id"], "")
+        a = _types.for_panel(s["kind"], families) if families else None
+        if a:
+            r.update(a.to_json())
+        case = str(s.get("case", ""))
+        r["params"] = _auto(t=s["D"])
+        r["classification"] = {"spanning": "cantilever" if s["kind"] == "cantilever" else case.split(",")[0]}
+        r["geometry3d"] = {"kind": "slab", "z_top": z[s["level"]], "t": s["D"] / 1000,
+                           "poly": [[s["x0"], s["y0"]], [s["x1"], s["y0"]], [s["x1"], s["y1"]], [s["x0"], s["y1"]]]}
         out.append(r)
     return out
 
@@ -130,13 +185,27 @@ CONVENTIONS = {
     "column_util": "IS 456 cl 39.6 biaxial interaction ratio at the governing end and combination",
     "check_flags": "checks[].ok false with warn true is an advisory, not a failure",
     "seismic_Q_vs_V": "seismic.<dir>.Q is the equivalent static storey force; storey_shear is the RSA result scaled to VB_design",
+    "member_types": "type is a key of /api/catalog; type_source is user, default (project defaults) or auto (chosen by the engine, see type_reason)",
+    "params": "params.<name>.value in the member's own units (columns and beams m, slab t and footing D mm, footing Bx/By m); mode auto = sized by the engine, fixed = set by the user",
+    "geometry3d": "absolute coordinates in m; prism profiles and boxes are plan polygons, z0/z1 and z_top are levels in m, depth and t in m",
 }
 
 
 def _footings(job):
     keep = ("id", "column", "x", "y", "Bx", "By", "D", "bars_x", "bars_y", "P_service", "Pu", "qu",
             "combined_with", "status", "checks")
-    return [{k: f[k] for k in keep if k in f} for f in job.footings]
+    top = next(lv.z for lv in job.project.levels if lv.kind == "foundation")
+    out = []
+    for f in job.footings:
+        r = {k: f[k] for k in keep if k in f}
+        r.update(_typed(job, "footing"))
+        r["shape"] = {"kind": "pad", "Bx": f["Bx"], "By": f["By"], "D": f["D"]}
+        r["params"] = _auto(Bx=f["Bx"], By=f["By"], D=f["D"])
+        r["classification"] = {"flagged_for": "combined footing" if f.get("combined_with") else None}
+        r["geometry3d"] = {"kind": "box", "z_top": top, "depth": f["D"] / 1000,
+                           "profile": _box(f["x"], f["y"], f["Bx"], f["By"])}
+        out.append(r)
+    return out
 
 
 def _model3d(job):
@@ -204,6 +273,9 @@ def build(job, extras: dict | None = None) -> dict:
         "limitations": LIMITATIONS,
         "limits": {"drift_ratio": 0.004, "gravity_check_rel_tol": 1e-3, "scwb_ratio": 1.4},
         "conventions": CONVENTIONS,
+        "types": {"catalog": _types.CATALOG_SCHEMA,
+                  "defaults": dict(job.doc.defaults) if getattr(job, "doc", None) else None,
+                  "families": {k: a.to_json() for k, a in getattr(job, "types", {}).items()}},
     }
     if extras:
         doc.update(extras)

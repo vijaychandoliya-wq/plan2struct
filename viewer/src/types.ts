@@ -1,5 +1,7 @@
 /**
- * Types for the plan2struct engine output, schema `plan2struct/results@1`.
+ * Types for the plan2struct engine output, schemas `plan2struct/results@1` and `@2`.
+ * results@2 only adds fields (member types, parameters, classification, geometry3d),
+ * all optional here so results@1 files still load.
  *
  * Written against a real results.json (engine 0.1.0). Units, unless noted:
  *   plan coordinates, levels, storey heights ........ m
@@ -13,7 +15,49 @@
  * `null`, so a few numeric fields that can be missing are typed `number | null`.
  */
 
-export const SCHEMA_ID = 'plan2struct/results@1';
+export const SCHEMA_ID = 'plan2struct/results@2';
+/** Every results schema this viewer reads. */
+export const SCHEMA_IDS: readonly string[] = ['plan2struct/results@1', SCHEMA_ID];
+
+/* ---- results@2: member types ---------------------------------------- */
+
+/** user: set on the member; default: the project's default for the family; auto: chosen by the engine. */
+export type TypeSource = 'user' | 'default' | 'auto';
+
+/** A sized parameter: `auto` = sized by the engine, `fixed` = set by the user. */
+export interface ParamValue {
+  value: number | string;
+  mode: 'auto' | 'fixed';
+}
+
+export interface TypeAssignment {
+  /** a key of /api/catalog, e.g. "fdn.isolated.pad" */
+  type: string;
+  type_label?: string;
+  type_source: TypeSource;
+  type_reason: string;
+}
+
+/** Fields results@2 adds to every column, beam, slab and footing. */
+export interface Typed extends Partial<TypeAssignment> {
+  /** units as the member's own fields: columns and beams m, slab t and footing D mm, footing Bx/By m */
+  params?: Record<string, ParamValue>;
+}
+
+export type XY = [number, number];
+
+/** Absolute coordinates in m, so a viewer can draw any member type without knowing it. */
+export type Geometry3D =
+  | { kind: 'prism'; storeys: { level: string; z0: number; z1: number; profile: XY[] }[] }
+  | { kind: 'beam'; path: XY[]; levels: { level: string; z_top: number; b: number; D: number }[] }
+  | { kind: 'slab'; z_top: number; t: number; poly: XY[] }
+  | { kind: 'box'; z_top: number; depth: number; profile: XY[] };
+
+export interface TypesSummary {
+  catalog: string;
+  defaults: Record<string, string> | null;
+  families: Record<string, TypeAssignment>;
+}
 
 /** One code check. `warn: true` with `ok: false` is an advisory, not a failure. */
 export interface Check {
@@ -193,9 +237,11 @@ export interface ColumnStorey {
   Vu: number;
   tie_detail: TieDetail | null;
   checks: Check[];
+  /** results@2: IS 456 cl 25.1.2, from either axis */
+  slender?: boolean;
 }
 
-export interface Column {
+export interface Column extends Typed {
   id: string;
   x: number;
   y: number;
@@ -205,6 +251,9 @@ export interface Column {
   d: number;
   reason: string;
   storeys: ColumnStorey[];
+  shape?: { kind: 'rect'; b: number; d: number } | { kind: string; [k: string]: unknown };
+  classification?: { slender_storeys: string[] };
+  geometry3d?: Geometry3D;
 }
 
 export interface HogSag {
@@ -257,7 +306,7 @@ export interface BeamLevel {
   checks: Check[];
 }
 
-export interface Beam {
+export interface Beam extends Typed {
   id: string;
   x1: number;
   y1: number;
@@ -269,9 +318,12 @@ export interface Beam {
   on_wall: boolean;
   note: string;
   levels: BeamLevel[];
+  shape?: { kind: 'rect'; b: number; D: number } | { kind: string; [k: string]: unknown };
+  classification?: { continuity: 'continuous' | 'single span'; role: string };
+  geometry3d?: Geometry3D;
 }
 
-export interface Slab {
+export interface Slab extends Typed {
   id: string;
   level: string;
   kind: 'slab' | 'cantilever' | (string & {});
@@ -301,9 +353,11 @@ export interface Slab {
   occupancy?: string;
   status: MemberStatus;
   checks: Check[];
+  classification?: { spanning: string };
+  geometry3d?: Geometry3D;
 }
 
-export interface Footing {
+export interface Footing extends Typed {
   id: string;
   column: string;
   x: number;
@@ -323,6 +377,9 @@ export interface Footing {
   combined_with: string[];
   status: MemberStatus;
   checks: Check[];
+  shape?: { kind: 'pad'; Bx: number; By: number; D: number } | { kind: string; [k: string]: unknown };
+  classification?: { flagged_for: string | null };
+  geometry3d?: Geometry3D;
 }
 
 export interface ScwbJoint {
@@ -592,6 +649,8 @@ export interface Results {
   schedules?: Schedules;
   quantities?: Quantities;
   bbs_summary?: BbsSummary;
+  /* results@2 */
+  types?: TypesSummary;
 }
 
 /* ------------------------------------------------------------------ */
