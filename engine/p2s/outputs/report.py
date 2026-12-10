@@ -178,7 +178,7 @@ def build(doc: dict, sched: dict, boq: dict, bbs) -> str:
     a = H.append
     a(f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
       f"<title>Structural design report – {E(p['name'])}</title><style>{CSS}</style></head><body><main>")
-    a(f"<p class='mute'>plan2struct {E(doc['engine_version'])} · generated {E(doc['generated'])}</p>")
+    a(f"<p class='mute'>Stambh3D {E(doc['engine_version'])} · generated {E(doc['generated'])}</p>")
     a(f"<h1>Structural design report – {E(p['name'])}</h1>")
     a(f"<div class='banner'>DRAFT – computer-generated preliminary design. It must be checked, completed and signed by a "
       f"registered structural engineer before any use for construction. Code tables used by the engine are marked for "

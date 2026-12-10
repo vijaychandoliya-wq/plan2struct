@@ -1,4 +1,4 @@
-# plan2struct: member types and a draw-from-scratch plan editor
+# Stambh3D: member types and a draw-from-scratch plan editor
 
 **Plan v1, 10 Dec 2026.** Status: proposal, not started. Branch at time of writing: `viewer-cad-workspace` (57aaf13).
 
@@ -519,6 +519,17 @@ We build the editor as the **Draft** mode of the viewer, on our own `PlanGraph` 
 
 Either way, write a **Pascal scene importer** later: walls, doors, windows, levels and zones into `PlanGraph`. People who sketched in Pascal Editor's free web app can then bring the plan across.
 
+**Spike result (10 Dec 2026): write our own kernel.** `@pascal-app/core` 1.1.6 was unpacked and its geometry run headless in Node on our `PlanGraph` data (the three sample sheets, a real DXF and generated grids):
+
+| | Wall joins (`./wall`: `calculateLevelMiters`, `getWallPlanFootprint`) | Room detection (`lib/room-graph`: `detectRoomFaces`) |
+|---|---|---|
+| Headless | Yes: 8 modules, needs only `polygon-clipping` | Yes: 5 modules, needs only `polygon-clipping` |
+| Reachable from the package | Yes, the `./wall` export | **No**: not in the package's `exports`. Only the root entry reaches it, and that loads 266 modules including the zustand scene store |
+| Speed (Node, M-series) | 5 ms for 480 walls, 8 ms for 1,012 | **76 ms for 480 walls** (budget: 10 ms for 500), 255 ms for 1,012 |
+| Correct on our sheets | No bad footprints | Every room name on the typical and terrace sheets lands in a face |
+
+The package is 16 MB unpacked and declares `@react-three/fiber` and `@react-three/drei` as peers, which npm installs and the viewer does not use. Taking 16 MB and two unused peers for the wall-join code alone is not worth it, and room detection misses the budget by about 8×. So the kernel is our own (`viewer/src/draft/kernel/`); Pascal's outputs on the same fixtures served as a cross-check while it was written.
+
 ### 7.4 Editor architecture (viewer side)
 
 ```
@@ -990,7 +1001,7 @@ Until then these types are selectable, drawn, carried in the analysis, and repor
 
 | # | Decision | Recommendation | What changes if you choose otherwise |
 |---|---|---|---|
-| 1 | **Licence model.** Will plan2struct stay closed-source (SaaS and/or desktop)? | Assume closed-source. Ship only MIT, BSD, Apache or ISC code; MPL and LGPL only server-side or unmodified. | If it goes open source under GPL, Sweet Home 3D and LibreCAD code become usable, but the plan does not depend on them |
+| 1 | **Licence model.** Will Stambh3D stay closed-source (SaaS and/or desktop)? | Assume closed-source. Ship only MIT, BSD, Apache or ISC code; MPL and LGPL only server-side or unmodified. | If it goes open source under GPL, Sweet Home 3D and LibreCAD code become usable, but the plan does not depend on them |
 | 2 | **Editor base** | Our own editor in the existing CAD shell, after a 3-day spike on Pascal Editor's MIT core (section 7) | Forking Pascal Editor saves kernel time but brings R3F, WebGPU, zustand singletons and a Next-based editor shell next to ours |
 | 3 | **Engine order** | Footings tier 1 first (D), then the section kernel with columns (E), then beams (F), then raft, piles and flat slab (G) | Columns or beams first would put the 2–3 week kernel at the front |
 | 4 | **Raft and pile soil data** | Ask for the geotechnical report's values (ks, c, φ, N per layer), with clear defaults and an *assumed soil data* flag | Without soil data the raft is designed by the rigid method only, and piles from a user-entered capacity only |
@@ -1005,7 +1016,7 @@ Until then these types are selectable, drawn, carried in the analysis, and repor
 
 All checked on 10 Dec 2026. ★ = GitHub stars.
 
-| Project | Licence | ★ | Latest | Use in plan2struct |
+| Project | Licence | ★ | Latest | Use in Stambh3D |
 |---|---|---|---|---|
 | **Floor-plan editors** | | | | |
 | pascalorg/editor (`@pascal-app/core`, `viewer` 1.1.6) | MIT | 26,125 | Dec 2026 | Ideas; 3-day spike on headless core; scene importer (H) |

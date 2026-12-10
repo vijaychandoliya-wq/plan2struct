@@ -56,7 +56,17 @@ export function CommandLine({ ctx, log, print, onClose, ref }: Props) {
 
   const run = (line: string) => {
     const t = line.trim();
-    if (!t) return;
+    if (!t) {
+      // Enter on an empty line: ends the running tool's step, or repeats the last draft command
+      if (ctx.workspace !== 'draft') return;
+      if (ctx.draft.running) {
+        const r = ctx.draft.enter();
+        if (r?.out.length) print(r.out, r.ok ? 'out' : 'err');
+      } else if (history.current.length) {
+        run(history.current[history.current.length - 1]);
+      }
+      return;
+    }
     print([t], 'cmd');
     const r = execute(t, ctx);
     if (r.out.length) print(r.out, r.ok ? 'out' : 'err');
@@ -84,6 +94,7 @@ export function CommandLine({ ctx, log, print, onClose, ref }: Props) {
       e.preventDefault();
       e.stopPropagation();
       if (text) setText('');
+      else if (ctx.workspace === 'draft' && ctx.draft.cancel()) print(['*Cancel*'], 'out');
       else inputRef.current?.blur();
       hIdx.current = -1;
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -137,7 +148,7 @@ export function CommandLine({ ctx, log, print, onClose, ref }: Props) {
           onKeyDown={onKeyDown}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          placeholder="Type a command (HELP lists them)"
+          placeholder={ctx.workspace === 'draft' && ctx.draft.running ? ctx.draft.prompt : 'Type a command (HELP lists them)'}
           aria-label="Command"
           spellCheck={false}
           autoComplete="off"

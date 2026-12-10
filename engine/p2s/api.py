@@ -5,13 +5,14 @@ server and opens its page."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import threading
 import uuid
 from pathlib import Path
 
-from fastapi import Body, FastAPI, File, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,12 +21,15 @@ from .doc import SCHEMA as PROJECT_SCHEMA
 from .doc import ProjectDoc
 from .outputs import write_all
 from .pipeline import run
+from .projects import MAX_DOC, Conflict, Invalid, NotFound, ProjectStore
 from .setup_project import build_config, inspect_sheets
 from .types import catalog
+from .underlay import dxf_underlay
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "samples"
 JOBS = ROOT / "jobs"
+PROJECTS = Path(os.environ.get("P2S_PROJECTS") or ROOT / "projects")   # saved projects and their revisions
 VIEWER = ROOT / "viewer" / "dist"
 MAX_FILE = 20 * 1024 * 1024
 MAX_FILES = 20
@@ -33,7 +37,7 @@ SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 JOB_ID = re.compile(r"^[0-9a-f]{12}$")
 _lock = threading.Lock()          # one design at a time; the solver is CPU bound
 
-app = FastAPI(title="plan2struct", version=__version__)
+app = FastAPI(title="Stambh3D", version=__version__)
 
 
 def _samples():
@@ -201,11 +205,107 @@ def job_file(job_id: str, path: str):
     return FileResponse(target)
 
 
+@app.post("/api/underlay/dxf")
+async def underlay_dxf(file: UploadFile = File(...), units: str | None = None):
+    """A DXF's line work and text in metres, to trace over; plus its walls as a plan graph when its
+    layers follow the plan convention."""
+    name = Path(file.filename or "").name
+    if not SAFE_NAME.match(name) or not name.lower().endswith(".dxf"):
+        raise HTTPException(400, f"not accepted: {name or '(no name)'}; send one .dxf file")
+    data = await file.read(MAX_FILE + 1)
+    if len(data) > MAX_FILE:
+        raise HTTPException(413, f"{name} is larger than {MAX_FILE // 2 ** 20} MB")
+    try:
+        return dxf_underlay(data, Path(name).stem, units)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+# ---- saved projects -------------------------------------------------------------------------------
+_stores: dict[Path, ProjectStore] = {}
+
+
+def _projects() -> ProjectStore:
+    root = Path(PROJECTS)          # read at call time so tests can point it elsewhere
+    if root not in _stores:
+        _stores[root] = ProjectStore(root)
+    return _stores[root]
+
+
+async def _doc_body(request: Request) -> object:
+    raw = await request.body()
+    if len(raw) > MAX_DOC:
+        raise HTTPException(413, f"the document is larger than {MAX_DOC // 2 ** 20} MB")
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise HTTPException(400, f"not valid JSON: {exc}") from exc
+
+
+def _project_call(fn, *args):
+    try:
+        return fn(*args)
+    except NotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except Invalid as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Conflict as exc:
+        raise HTTPException(409, {"message": str(exc), "latest": exc.latest, "base": exc.base}) from exc
+
+
+@app.get("/api/projects")
+def projects_list():
+    """Saved projects, most recently saved first."""
+    return {"projects": _projects().list()}
+
+
+@app.post("/api/projects", status_code=201)
+async def project_create(request: Request):
+    """Save a project@2 document as a new project; it gets an id and revision 1."""
+    return _project_call(_projects().create, await _doc_body(request))
+
+
+@app.get("/api/projects/{pid}")
+def project_get(pid: str):
+    """The latest revision of a project."""
+    return JSONResponse(_project_call(_projects().get, pid))
+
+
+@app.put("/api/projects/{pid}")
+async def project_save(pid: str, request: Request):
+    """Save a new revision. The document's ``revision`` names the revision the edit started from;
+    if the project was saved since, the answer is 409 with the latest revision number."""
+    return _project_call(_projects().save, pid, await _doc_body(request))
+
+
+@app.get("/api/projects/{pid}/revisions")
+def project_revisions(pid: str):
+    return {"id": pid, "revisions": _project_call(_projects().revisions, pid)}
+
+
+@app.get("/api/projects/{pid}/revisions/{rev}")
+def project_revision(pid: str, rev: int):
+    return JSONResponse(_project_call(_projects().get, pid, rev))
+
+
+@app.post("/api/projects/{pid}/run")
+def project_run(pid: str, revision: int | None = None):
+    """Design a saved revision (the latest by default) and return the job, as /api/run does."""
+    doc = _project_call(_projects().get, pid, revision)
+    job_id, d = _new_job()
+    (d / "project.json").write_text(json.dumps(doc, indent=1))
+    try:
+        return {**_design(d, job_id), "project": pid, "revision": doc.get("revision")}
+    except HTTPException:
+        shutil.rmtree(JOBS / job_id, ignore_errors=True)
+        raise
+
+
 if VIEWER.is_dir():
     app.mount("/viewer", StaticFiles(directory=VIEWER, html=True), name="viewer")
 
 
-PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>plan2struct</title>
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Stambh3D</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
 <script>(function(){var m;try{m=localStorage.getItem('plan2struct-theme')}catch(e){}var d=m==='dark'||((!m||m==='system')&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';})();</script><style>
 /* Colours mirror viewer/src/theme/palette.ts (light: C-Raksha design system; dark: Ant Design + Vercel Geist). Keep the two in step. */
@@ -246,7 +346,7 @@ table{border-collapse:collapse;width:100%;margin:8px 0;background:var(--surface)
 th,td{border-bottom:1px solid var(--border);padding:6px 8px;text-align:left;font-size:12px;vertical-align:top}
 th{background:var(--subtle);color:var(--text-muted);font-weight:600}
 </style></head><body>
-<header class="bar"><div class="bar-inner"><div><h1>plan2struct</h1><p class="sub">Architectural DXF plans → IS 456 / IS 13920 / IS 1893 structural design · v__VERSION__</p></div><div class="theme-switch" role="group" aria-label="Colour theme"><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button><button type="button" data-theme-choice="system" aria-pressed="true">System</button></div></div></header>
+<header class="bar"><div class="bar-inner"><div><h1>Stambh3D</h1><p class="sub">Architectural DXF plans → IS 456 / IS 13920 / IS 1893 structural design · v__VERSION__</p></div><div class="theme-switch" role="group" aria-label="Colour theme"><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button><button type="button" data-theme-choice="system" aria-pressed="true">System</button></div></div></header>
 <main class="page">
 <p class="banner">Draft design for review and signature by a registered structural engineer.</p>
 

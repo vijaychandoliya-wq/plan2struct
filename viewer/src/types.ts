@@ -1,5 +1,5 @@
 /**
- * Types for the plan2struct engine output, schemas `plan2struct/results@1` and `@2`.
+ * Types for the Stambh3D engine output, schemas `plan2struct/results@1` and `@2`.
  * results@2 only adds fields (member types, parameters, classification, geometry3d),
  * all optional here so results@1 files still load.
  *

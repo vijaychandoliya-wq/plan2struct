@@ -1,7 +1,7 @@
-# plan2struct
+# Stambh3D
 
 **Architectural floor plans in, Indian Standard structural design out.**
-plan2struct reads the architect's DXF plans of a building. It then works out a column and beam scheme, loads it, analyses it in 3D and designs every member to IS 456 / IS 13920 / IS 1893 / IS 875. It hands the structural engineer:
+Stambh3D reads the architect's DXF plans of a building. It then works out a column and beam scheme, loads it, analyses it in 3D and designs every member to IS 456 / IS 13920 / IS 1893 / IS 875. It hands the structural engineer:
 - schedules and a bar bending schedule (BBS);
 - quantities;
 - DXF drawings;
@@ -9,6 +9,8 @@ plan2struct reads the architect's DXF plans of a building. It then works out a c
 - an interactive 3D viewer.
 
 > **Status: Phase 0 prototype (v0.1.0).** Every output is a *draft* for review, completion and signature by a registered structural engineer. Code tables were transcribed for this prototype and are marked `VERIFY` in `engine/p2s/codes/`. Check them against licensed BIS copies before any real use.
+
+> **Name.** The product is Stambh3D. The code keeps its first identifiers so existing files and scripts still work: the Python package and CLI are `p2s`, the Rust crates are `p2s-*`, and file schemas are `plan2struct/…@N`.
 
 ## What Phase 0 does
 

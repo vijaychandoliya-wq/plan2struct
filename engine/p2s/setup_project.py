@@ -152,7 +152,7 @@ def build_config(answers: dict, folder: str) -> dict:
         "parapet_height": parapet,
         "basis": {"zone": zone, "soil": soil, "sbc": sbc, "fy": 500.0,
                   "fck_column": 25.0, "fck_beam": 25.0, "fck_slab": 25.0, "fck_footing": 25.0},
-        "_source": ("Written by the plan2struct setup form from the DXF sheets. Storey heights, floor count, "
+        "_source": ("Written by the Stambh3D setup form from the DXF sheets. Storey heights, floor count, "
                     "bearing capacity and tank were entered by the user."),
     }
     if tank:

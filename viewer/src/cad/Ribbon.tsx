@@ -63,7 +63,7 @@ export interface RibbonProps {
 
 /* ---------------- building blocks ---------------- */
 
-function Group({ label, children }: { label: string; children: ReactNode }) {
+export function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="rb-group" role="group" aria-label={label}>
       <div className="rb-group-body">{children}</div>
@@ -72,7 +72,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-interface BtnProps {
+export interface BtnProps {
   icon: IconName;
   label: string;
   onClick: () => void;
@@ -82,7 +82,7 @@ interface BtnProps {
   badge?: ReactNode;
 }
 
-function Big({ icon, label, onClick, pressed, disabled, title, badge }: BtnProps) {
+export function Big({ icon, label, onClick, pressed, disabled, title, badge }: BtnProps) {
   return (
     <button
       type="button"
@@ -101,7 +101,7 @@ function Big({ icon, label, onClick, pressed, disabled, title, badge }: BtnProps
   );
 }
 
-function Small({ icon, label, onClick, pressed, disabled, title }: BtnProps) {
+export function Small({ icon, label, onClick, pressed, disabled, title }: BtnProps) {
   return (
     <button
       type="button"
@@ -117,7 +117,7 @@ function Small({ icon, label, onClick, pressed, disabled, title }: BtnProps) {
   );
 }
 
-const Stack = ({ children }: { children: ReactNode }) => <div className="rb-stack">{children}</div>;
+export const Stack = ({ children }: { children: ReactNode }) => <div className="rb-stack">{children}</div>;
 
 function TallyRow({ label, t, onClick }: { label: string; t: Tally; onClick: () => void }) {
   return (

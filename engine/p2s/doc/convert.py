@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..ingest.dxf_plan import read_plan
+from ..ingest.dxf_plan import ANGLE_TOL, DRIFT, TOL, read_plan
 from ..model import Label, Level, Opening, Plan, Project, Rect, Wall
 from .models import LevelSpec, OpeningSpec, PlanGraph, PlanNode, ProjectDoc, RoomSpec, TankSpec, WallSpec, ZoneSpec, make_basis
 
@@ -55,19 +55,34 @@ def graph_from_plan(plan: Plan) -> PlanGraph:
 
 
 def plan_from_graph(g: PlanGraph, name: str) -> Plan:
+    """The engine reads walls on the X and Y axes only. Walls within the DXF reader's tolerance of an
+    axis are set exactly on it; walls further off are left out with a warning, as the reader does."""
     by_wall: dict[str, list[Opening]] = {}
     for o in g.openings.values():
         by_wall.setdefault(o.wall, []).append(Opening(o.kind, o.start, o.end, o.sill, o.head))
-    walls = []
+    walls, skew = [], []
     for wid, w in g.walls.items():
         a, b = g.nodes[w.a], g.nodes[w.b]
-        walls.append(Wall(a.x, a.y, b.x, b.y, w.t, by_wall.get(wid, [])))
+        x1, y1, x2, y2 = a.x, a.y, b.x, b.y
+        dx, dy = abs(x2 - x1), abs(y2 - y1)
+        if dx > TOL and dy <= max(DRIFT, ANGLE_TOL * dx):
+            y1 = y2 = (y1 + y2) / 2
+        elif dy > TOL and dx <= max(DRIFT, ANGLE_TOL * dy):
+            x1 = x2 = (x1 + x2) / 2
+        else:
+            skew.append(wid)
+            continue
+        walls.append(Wall(x1, y1, x2, y2, w.t, by_wall.get(wid, [])))
+    notes = list(g.notes)
+    if skew:
+        notes.append(f"{len(skew)} walls more than about 1 degree off the X or Y axis are not framed "
+                     f"({', '.join(skew[:6])}{', ...' if len(skew) > 6 else ''}); the engine reads orthogonal plans only")
     labels = [Label(r.name, r.seed[0], r.seed[1]) for r in g.rooms.values()]
     rects: dict[str, list[Rect]] = {}
     for z in g.zones.values():
         xs, ys = [p[0] for p in z.poly], [p[1] for p in z.poly]
         rects.setdefault(ZONE_LAYER[z.kind], []).append(Rect(min(xs), min(ys), max(xs), max(ys)))
-    return Plan(name, walls, labels, rects, list(g.notes))
+    return Plan(name, walls, labels, rects, notes)
 
 
 def doc_from_v1(folder: str | Path, cfg: dict | None = None) -> ProjectDoc:

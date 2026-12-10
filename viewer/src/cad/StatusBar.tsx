@@ -17,6 +17,16 @@ interface Props {
   nextIssue: (step: 1 | -1) => void;
   palettes: { layers: boolean; props: boolean; cmd: boolean };
   togglePalette: (p: 'layers' | 'props' | 'cmd') => void;
+  /** Draft workspace: ortho and polar toggles and the plan's check, in place of the design status */
+  draft?: {
+    ortho: boolean;
+    polar: number;
+    toggleOrtho: () => void;
+    togglePolar: () => void;
+    blocks: number;
+    warns: number;
+    next: () => void;
+  };
 }
 
 const NEXT_THEME: Record<ThemePreference, ThemePreference> = { light: 'dark', dark: 'system', system: 'light' };
@@ -32,7 +42,7 @@ function Toggle({ label, icon, on, onClick, title }: { label: string; icon: Icon
 }
 
 /** Bottom bar: cursor coordinates, drafting aids, scale, design status, palettes and theme. */
-export function StatusBar({ view, out, aids, setAid, layers, setLayers, summary, driftOk, nextIssue, palettes, togglePalette }: Props) {
+export function StatusBar({ view, out, aids, setAid, layers, setLayers, summary, driftOk, nextIssue, palettes, togglePalette, draft }: Props) {
   const { preference, setPreference } = useTheme();
   const canvas = view === 'plan' || view === '3d';
 
@@ -51,14 +61,34 @@ export function StatusBar({ view, out, aids, setAid, layers, setLayers, summary,
       <Toggle label="GRID" icon="grid" on={aids.grid} onClick={() => setAid('grid', 'toggle')} title="Drawing grid (F7)" />
       <Toggle label="SNAP" icon="snap" on={aids.snap} onClick={() => setAid('snap', 'toggle')} title="Object snap: grid intersections, column centres, beam ends (F3)" />
       <Toggle label="XHAIR" icon="crosshair" on={aids.crosshair} onClick={() => setAid('crosshair', 'toggle')} title="Crosshair cursor" />
-      <Toggle label="LABELS" icon="labels" on={layers.labels} onClick={() => setLayers(['labels'], 'toggle')} title="Annotation layer S-ANNO" />
+      {draft ? (
+        <>
+          <Toggle label="ORTHO" icon="ortho" on={draft.ortho} onClick={draft.toggleOrtho} title="Keep walls on the X and Y axes (F8)" />
+          <Toggle label={draft.polar ? `POLAR ${draft.polar}°` : 'POLAR'} icon="polar" on={draft.polar > 0} onClick={draft.togglePolar} title="Polar tracking (F10)" />
+        </>
+      ) : (
+        <Toggle label="LABELS" icon="labels" on={layers.labels} onClick={() => setLayers(['labels'], 'toggle')} title="Annotation layer S-ANNO" />
+      )}
       <span className="sb-sep" aria-hidden="true" />
       <span className="sb-scale" ref={out.scale} title="Approximate plot scale on screen (96 px per inch)" />
       <span className="sb-units" title="Drawing units">Metres</span>
 
       <span className="sb-fill" />
 
-      {summary && (
+      {draft && (
+        <>
+          {draft.blocks > 0 ? (
+            <button type="button" className="sb-status sb-fail" onClick={draft.next} title="Go to the next problem (NEXT)">✗ {draft.blocks} blocking</button>
+          ) : (
+            <span className="sb-status sb-ok" title="Nothing stops the plan from being framed">✓ ready to frame</span>
+          )}
+          {draft.warns > 0 && (
+            <button type="button" className="sb-status sb-warn" onClick={draft.next} title="Go to the next warning (NEXT)">! {draft.warns} warnings</button>
+          )}
+          <span className="sb-sep" aria-hidden="true" />
+        </>
+      )}
+      {!draft && summary && (
         <>
           {summary.fail > 0 ? (
             <button type="button" className="sb-status sb-fail" onClick={() => nextIssue(1)} title="Go to the next failing member (NEXT)">

@@ -17,7 +17,14 @@ import { StatusBar } from './cad/StatusBar';
 import { Icon, type IconName } from './cad/icons';
 import { levelStats } from './cad/levelStats';
 import { designSummary } from './cad/summary';
-import { execute, type CommandContext } from './cad/commands';
+import { execute, type CommandContext, type Workspace } from './cad/commands';
+import { DraftView, type DraftHandle } from './draft/DraftView';
+import { DraftRibbon, type DraftTab } from './draft/DraftRibbon';
+import { DraftProps } from './draft/DraftProps';
+import { asProjectDoc, useDraftWorkspace } from './draft/workspace';
+import { DraftLevels } from './draft/DraftLevels';
+import { DraftView3D } from './draft/DraftView3D';
+import { TemplatePicker } from './draft/TemplatePicker';
 import {
   ALL_LAYERS_ON, LAYERS, TABS,
   type Aids, type CanvasHandle, type LayerKey, type Layers, type StatusOut, type Tab, type View3DHandle, type ViewPreset,
@@ -32,6 +39,8 @@ const TAB_ICON: Record<Tab, IconName> = { plan: 'plan', '3d': 'cube', analysis: 
 const AIDS_KEY = 'plan2struct-aids';
 const CANVAS_KEY = 'plan2struct-canvas';
 const RIBBON_KEY = 'plan2struct-ribbon';
+const DRAFT_RIBBON_KEY = 'plan2struct-draft-ribbon';
+const WORKSPACE_KEY = 'plan2struct-workspace';
 
 function readJSON<T extends object>(key: string, fallback: T): T {
   try {
@@ -63,7 +72,7 @@ function parseResults(text: string): { data: Results; warning: string | null } {
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Expected a JSON object at the top level.');
   const r = raw as Partial<Results> & Record<string, unknown>;
-  if (!r.project || !Array.isArray(r.project.levels)) throw new Error('Missing project.levels: this does not look like a plan2struct results file.');
+  if (!r.project || !Array.isArray(r.project.levels)) throw new Error('Missing project.levels: this does not look like a Stambh3D results file.');
   const warning =
     !SCHEMA_IDS.includes(String(r.schema)) ? `Schema is "${String(r.schema)}", this viewer was written for "${SCHEMA_ID}". Some panels may be incomplete.` : null;
   const data: Results = {
@@ -131,6 +140,14 @@ export function App() {
 
   // workspace
   const [ribbon, setRibbon] = useState(() => readJSON(RIBBON_KEY, { tab: 'home' as RibbonTab, minimized: false }));
+  const [dribbon, setDribbon] = useState(() => readJSON(DRAFT_RIBBON_KEY, { tab: 'draw' as DraftTab, minimized: false }));
+  const [workspace, setWorkspaceState] = useState<Workspace>(() => {
+    try { return window.localStorage.getItem(WORKSPACE_KEY) === 'draft' ? 'draft' : 'results'; } catch { return 'results'; }
+  });
+  const draft = workspace === 'draft';
+  const [draftView, setDraftView] = useState<'plan' | '3d'>('plan');
+  const [draft3dSeen, setDraft3dSeen] = useState(false);
+  useEffect(() => { if (draft && draftView === '3d') setDraft3dSeen(true); }, [draft, draftView]);
   const [layers, setLayers] = useState<Layers>(ALL_LAYERS_ON);
   const [aids, setAids] = useState<Aids>(() => readJSON(AIDS_KEY, { grid: true, snap: true, crosshair: true }));
   const [canvasMode, setCanvasMode] = useState<ThemeMode>(() => {
@@ -154,6 +171,8 @@ export function App() {
   const [amp, setAmp] = useState(1.0);
 
   const planRef = useRef<CanvasHandle>(null);
+  const draftRef = useRef<DraftHandle>(null);
+  const draft3dRef = useRef<CanvasHandle>(null);
   const view3dRef = useRef<View3DHandle>(null);
   const cmdRef = useRef<CommandLineHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -165,6 +184,10 @@ export function App() {
 
   useEffect(() => writeJSON(AIDS_KEY, aids), [aids]);
   useEffect(() => writeJSON(RIBBON_KEY, ribbon), [ribbon]);
+  useEffect(() => writeJSON(DRAFT_RIBBON_KEY, dribbon), [dribbon]);
+  useEffect(() => {
+    try { window.localStorage.setItem(WORKSPACE_KEY, workspace); } catch { /* storage blocked */ }
+  }, [workspace]);
   useEffect(() => {
     try { window.localStorage.setItem(CANVAS_KEY, canvasMode); } catch { /* storage blocked */ }
   }, [canvasMode]);
@@ -178,8 +201,30 @@ export function App() {
     setCmdLog((log) => [...log, ...lines.map((text) => ({ id: ++logId.current, text, kind }))].slice(-200));
   }, []);
 
+  const dw = useDraftWorkspace({ print, view: draftRef });
+  const { loadDoc: loadDraft, tools: draftTools } = dw;
+
+  const setWorkspace = useCallback((w: Workspace): string => {
+    setWorkspaceState(w);
+    if (w === 'results') draftTools.cancel();
+    return w === 'draft'
+      ? 'Draw workspace: walls (W), rooms (RR), doors (DR), windows (WN). HELP lists every command.'
+      : 'Results workspace';
+  }, [draftTools]);
+
   const load = useCallback((text: string, src: string) => {
     try {
+      // a project.json opens in the Draft workspace
+      let raw: unknown = null;
+      try { raw = JSON.parse(text); } catch { /* parseResults reports it */ }
+      const doc = asProjectDoc(raw);
+      if (doc) {
+        loadDraft(doc, `Open ${src}`);
+        setWorkspaceState('draft');
+        setError(null);
+        print([`Opened ${src}: ${Object.keys(doc.sheets).length} sheets, ${doc.levels.length} levels.`], 'out');
+        return;
+      }
       const { data: d, warning: w } = parseResults(text);
       setData(d);
       setVersion((v) => v + 1);
@@ -197,10 +242,13 @@ export function App() {
     } catch (e) {
       setError(`${src}: ${(e as Error).message}`);
     }
-  }, [print]);
+  }, [print, loadDraft]);
 
-  // initial load from ?results=<url>
+  // initial load from ?results=<url> (once: `load` is read through a ref)
+  const loadRef = useRef(load);
+  loadRef.current = load;
   useEffect(() => {
+    const load = (t: string, src: string) => loadRef.current(t, src);
     const url = new URLSearchParams(window.location.search).get('results') || DEFAULT_RESULTS;
     const ac = new AbortController();
     setLoading(true);
@@ -222,7 +270,7 @@ export function App() {
       })
       .finally(() => { if (!ac.signal.aborted) setLoading(false); });
     return () => ac.abort();
-  }, [load]);
+  }, []);
 
   const openFile = useCallback(
     (f: File) => {
@@ -270,6 +318,7 @@ export function App() {
   /* ---------------- actions shared by ribbon, palettes, command line ---------------- */
 
   const goTab = useCallback((t: Tab) => {
+    setWorkspaceState('results');
     setTab(t);
     setVisited((v) => (v.has(t) ? v : new Set(v).add(t)));
   }, []);
@@ -353,13 +402,15 @@ export function App() {
   }, []);
 
   const zoom = useCallback((k: number) => {
-    if (tab === '3d') view3dRef.current?.zoom(k);
+    if (draft) (draftView === '3d' ? draft3dRef : draftRef).current?.zoom(k);
+    else if (tab === '3d') view3dRef.current?.zoom(k);
     else { goTab('plan'); planRef.current?.zoom(k); }
-  }, [tab, goTab]);
+  }, [tab, goTab, draft, draftView]);
   const fit = useCallback(() => {
-    if (tab === '3d') view3dRef.current?.fit();
+    if (draft) (draftView === '3d' ? draft3dRef : draftRef).current?.fit();
+    else if (tab === '3d') view3dRef.current?.fit();
     else { goTab('plan'); planRef.current?.fit(); }
-  }, [tab, goTab]);
+  }, [tab, goTab, draft, draftView]);
   const preset = useCallback((p: ViewPreset) => { goTab('3d'); with3d((v) => v.preset(p)); }, [goTab, with3d]);
 
   const schedule = useCallback((k: SchedKind) => { setSchedKind(k); goTab('schedules'); }, [goTab]);
@@ -384,7 +435,8 @@ export function App() {
     levels: idx?.levels ?? [],
     level: planLevel,
     setLevel: setPlanLevel,
-    goTab,
+    // in the Draw workspace PLAN and 3D switch its own views; report tabs go to Results
+    goTab: (t: Tab) => (draft && (t === 'plan' || t === '3d') ? setDraftView(t) : goTab(t)),
     zoom,
     fit,
     find,
@@ -392,15 +444,18 @@ export function App() {
     setColorMode,
     setTheme: setPreference,
     setCanvas: setCanvasMode,
-    preset,
+    preset: (p: ViewPreset) => (draft ? setDraftView('3d') : preset(p)),
     setAid,
     openFile: openDialog,
-    clear: () => setSelection(null),
-    nextIssue,
+    clear: () => (draft ? dw.store.setSel({}) : setSelection(null)),
+    nextIssue: (step: 1 | -1) => (draft ? dw.nextIssue(step) : nextIssue(step)),
     schedule,
     modeCount: modes.length,
     setMode,
-  }), [idx, planLevel, goTab, zoom, fit, find, setLayerState, setPreference, preset, setAid, openDialog, nextIssue, schedule, modes.length, setMode]);
+    workspace,
+    setWorkspace,
+    draft: dw.commands,
+  }), [idx, planLevel, goTab, zoom, fit, find, setLayerState, setPreference, preset, setAid, openDialog, nextIssue, schedule, modes.length, setMode, workspace, setWorkspace, draft, dw]);
 
   const runLine = useCallback((line: string) => {
     setShowCmd(true);
@@ -415,6 +470,34 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const editing = !!t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+      if (draft && !editing) {
+        const k = e.key.toLowerCase();
+        if (e.key === 'Escape') {
+          if (dw.commands.cancel()) print(['*Cancel*'], 'out');
+          else dw.store.setSel({});
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+          if (k === 'z' && !e.shiftKey) { e.preventDefault(); print([dw.commands.undo()], 'out'); return; }
+          if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); print([dw.commands.redo()], 'out'); return; }
+          if (k === 'a') { e.preventDefault(); print([dw.commands.selectAll()], 'out'); return; }
+          if (k === 's') { e.preventDefault(); print([dw.commands.saveDoc(e.shiftKey)], 'out'); return; }
+          return;
+        }
+        if (e.key === 'Enter' && dw.commands.running) {
+          e.preventDefault();
+          const r = dw.commands.enter();
+          if (r?.out.length) print(r.out, r.ok ? 'out' : 'err');
+          return;
+        }
+        if ((e.key === 'Delete' || e.key === 'Backspace') && !dw.commands.running) {
+          e.preventDefault();
+          print(dw.commands.start('erase', []), 'out');
+          return;
+        }
+        if (e.key === 'F8') { e.preventDefault(); print([dw.commands.ortho('toggle')], 'out'); return; }
+        if (e.key === 'F10') { e.preventDefault(); print([dw.commands.polar('toggle')], 'out'); return; }
+      }
       if (e.key === 'Escape') {
         if (!editing) setSelection(null);
         return;
@@ -422,7 +505,7 @@ export function App() {
       if (editing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'F7') { e.preventDefault(); print([setAid('grid', 'toggle')], 'out'); return; }
       if (e.key === 'F3') { e.preventDefault(); print([setAid('snap', 'toggle')], 'out'); return; }
-      if (e.key.length === 1 && e.key !== ' ' && data) {
+      if (e.key.length === 1 && e.key !== ' ' && (data || draft)) {
         e.preventDefault();
         const ch = e.key;
         if (showCmd) cmdRef.current?.type(ch);
@@ -431,7 +514,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setAid, print, showCmd, data]);
+  }, [setAid, print, showCmd, data, draft, dw]);
 
   const palettesOpen = { layers: showLayers, props: inspectorOpen, cmd: showCmd };
   const driftOk = data?.summary ? data.summary.max_drift_ratio <= DRIFT_LIMIT : null;
@@ -451,9 +534,53 @@ export function App() {
           e.target.value = '';
         }}
       />
-      <TitleBar data={data} source={source} openFile={openDialog} runHelp={() => runLine('HELP')} />
+      <TitleBar
+        data={data}
+        source={source}
+        openFile={openDialog}
+        runHelp={() => runLine('HELP')}
+        workspace={workspace}
+        setWorkspace={(w) => print([setWorkspace(w)], 'out')}
+        draftName={dw.store.doc.name}
+        dirty={dw.store.dirty}
+        undo={dw.store.canUndo ? () => runLine('UNDO') : undefined}
+        redo={dw.store.canRedo ? () => runLine('REDO') : undefined}
+      />
 
-      {data && idx && summary && (
+      {draft && (
+        <DraftRibbon
+          tab={dribbon.tab}
+          setTab={(t) => setDribbon((r) => ({ ...r, tab: t }))}
+          minimized={dribbon.minimized}
+          setMinimized={(m) => setDribbon((r) => ({ ...r, minimized: m }))}
+          tool={dw.tools.tool?.id ?? null}
+          run={runLine}
+          canUndo={dw.store.canUndo}
+          canRedo={dw.store.canRedo}
+          lastEdit={dw.store.lastEdit}
+          thickness={dw.tools.thickness}
+          setThickness={dw.tools.setThickness}
+          sheets={dw.commands.sheets}
+          sheet={dw.store.sheetName}
+          setSheet={(n) => runLine(`SHEET ${n}`)}
+          hasSel={!!dw.store.sel.walls?.length || !!dw.store.sel.openings?.length || !!dw.store.sel.rooms?.length || !!dw.store.sel.zones?.length}
+          aids={aids}
+          setAid={(a, on) => print([setAid(a, on)], 'out')}
+          daids={dw.daids}
+          setDaids={dw.setDaids}
+          canvasMode={canvasMode}
+          setCanvasMode={setCanvasMode}
+          blocks={dw.blocks}
+          warns={dw.warns}
+          nextIssue={() => print([dw.nextIssue(1)], 'out')}
+          view={draftView}
+          setView={setDraftView}
+          levelsOpen={showLayers}
+          toggleLevels={() => setShowLayers((x) => !x)}
+        />
+      )}
+
+      {!draft && data && idx && summary && (
         <Ribbon
           data={data}
           idx={idx}
@@ -508,7 +635,10 @@ export function App() {
       {warning && <div className="warn-bar" role="status">! {warning}</div>}
 
       <main className="workspace">
-        {showLayers && data && idx && stats && (
+        {draft && showLayers && (
+          <DraftLevels store={dw.store} setSheet={(n) => { runLine(`SHEET ${n}`); setDraftView('plan'); }} onClose={() => setShowLayers(false)} />
+        )}
+        {!draft && showLayers && data && idx && stats && (
           <LayerPalette
             idx={idx}
             stats={stats}
@@ -526,18 +656,50 @@ export function App() {
 
         <div className="docarea">
           <section className="content">
-            {!data || !idx ? (
+            {draft && (
+              <div className="panes">
+                {draft3dSeen && (
+                  <div className="pane pane-fill" hidden={draftView !== '3d'}>
+                    <PaletteScope mode={canvasMode} className="scope-fill">
+                      <DraftView3D ref={draft3dRef} doc={dw.store.doc} active={draftView === '3d'} />
+                    </PaletteScope>
+                  </div>
+                )}
+                <div className="pane pane-fill" hidden={draftView !== 'plan'}>
+                  <PaletteScope mode={canvasMode} className="scope-fill">
+                    <DraftView
+                      ref={draftRef}
+                      store={dw.store}
+                      tools={dw.tools}
+                      check={dw.sheetCheck}
+                      issues={dw.sheetIssues}
+                      aids={aids}
+                      daids={dw.daids}
+                      underlay={dw.underlay}
+                      active={draft && draftView === 'plan'}
+                      out={out}
+                      fitKey={dw.fitKey}
+                      onStart={runLine}
+                    />
+                  </PaletteScope>
+                </div>
+              </div>
+            )}
+            {!data || !idx ? (draft ? null : (
               <div className="placeholder">
                 {loading ? <p>Loading results…</p> : (
                   <>
                     <p><b>No results loaded.</b></p>
                     <p className="muted">Use <b>Open</b> in the title bar, drop a file anywhere, or pass <code>?results=&lt;url&gt;</code>.</p>
-                    <button type="button" className="btn" onClick={openDialog}>Open results.json…</button>
+                    <div className="placeholder-btns">
+                      <button type="button" className="btn" onClick={openDialog}>Open results.json…</button>
+                      <button type="button" className="btn btn-ghost" onClick={() => print([setWorkspace('draft')], 'out')}>Draw a plan</button>
+                    </div>
                   </>
                 )}
               </div>
-            ) : (
-              <div className="panes" key={version}>
+            )) : (
+              <div className="panes" key={version} hidden={draft}>
                 {visited.has('plan') && (
                   <div className="pane pane-fill" hidden={tab !== 'plan'}>
                     <PaletteScope mode={canvasMode} className="scope-fill">
@@ -555,7 +717,7 @@ export function App() {
                         aids={aids}
                         legendOpen={legendOpen}
                         setLegendOpen={setLegendOpen}
-                        active={tab === 'plan'}
+                        active={tab === 'plan' && !draft}
                         out={out}
                       />
                     </PaletteScope>
@@ -603,13 +765,35 @@ export function App() {
           </section>
 
           <nav className="view-tabs" role="tablist" aria-label="Views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={draft && draftView === 'plan'}
+              className={`vt vt-model ${draft && draftView === 'plan' ? 'on' : ''}`}
+              onClick={() => { print([setWorkspace('draft')], 'out'); setDraftView('plan'); }}
+              title="Draw the plan (DRAW)"
+            >
+              <Icon name="pencil" size={14} />
+              Draw plan
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={draft && draftView === '3d'}
+              className={`vt vt-model ${draft && draftView === '3d' ? 'on' : ''}`}
+              onClick={() => { if (!draft) print([setWorkspace('draft')], 'out'); setDraftView('3d'); }}
+              title="Live 3D of the drawing"
+            >
+              <Icon name="cube" size={14} />
+              Draw 3D
+            </button>
             {TABS.map((t, i) => (
               <button
                 key={t.id}
                 type="button"
                 role="tab"
-                aria-selected={tab === t.id}
-                className={`vt vt-${t.kind} ${tab === t.id ? 'on' : ''} ${i > 0 && TABS[i - 1].kind !== t.kind ? 'vt-gap' : ''}`}
+                aria-selected={!draft && tab === t.id}
+                className={`vt vt-${t.kind} ${!draft && tab === t.id ? 'on' : ''} ${i === 0 || TABS[i - 1].kind !== t.kind ? 'vt-gap' : ''}`}
                 onClick={() => goTab(t.id)}
                 title={t.kind === 'model' ? `${t.label} (model space)` : `${t.label} (report sheet)`}
               >
@@ -621,7 +805,16 @@ export function App() {
           </nav>
         </div>
 
-        {inspectorOpen && data && idx && (
+        {inspectorOpen && draft && (
+          <DraftProps
+            store={dw.store}
+            check={dw.sheetCheck}
+            issues={dw.check.issues}
+            onIssue={dw.showIssue}
+            onClose={() => setInspectorOpen(false)}
+          />
+        )}
+        {inspectorOpen && !draft && data && idx && (
           <Inspector
             data={data}
             idx={idx}
@@ -633,25 +826,36 @@ export function App() {
         )}
       </main>
 
-      {showCmd && data && <CommandLine ref={cmdRef} ctx={ctx} log={cmdLog} print={print} onClose={() => setShowCmd(false)} />}
+      {showCmd && (data || draft) && <CommandLine ref={cmdRef} ctx={ctx} log={cmdLog} print={print} onClose={() => setShowCmd(false)} />}
 
       <StatusBar
-        view={tab}
+        view={draft ? 'plan' : tab}
         out={out}
         aids={aids}
         setAid={(a, on) => { setAid(a, on); }}
         layers={layers}
         setLayers={(k, on) => { setLayerState(k, on); }}
-        summary={summary}
-        driftOk={driftOk}
+        summary={draft ? null : summary}
+        driftOk={draft ? null : driftOk}
+        draft={draft ? {
+          ortho: dw.daids.ortho,
+          polar: dw.daids.polar,
+          toggleOrtho: () => print([dw.commands.ortho('toggle')], 'out'),
+          togglePolar: () => print([dw.commands.polar('toggle')], 'out'),
+          blocks: dw.blocks,
+          warns: dw.warns,
+          next: () => print([dw.nextIssue(1)], 'out'),
+        } : undefined}
         nextIssue={nextIssueUI}
         palettes={palettesOpen}
         togglePalette={togglePalette}
       />
 
+      {dw.picker && <TemplatePicker onPick={dw.loadTemplate} onClose={() => dw.setPicker(false)} />}
+
       {dragOver && (
         <div className="drop-overlay" onDragLeave={() => setDragOver(false)}>
-          <div className="drop-box">Drop <code>results.json</code> to load it</div>
+          <div className="drop-box">Drop a <code>results.json</code> or <code>project.json</code> to open it</div>
         </div>
       )}
     </div>

@@ -3,6 +3,40 @@ import type { ThemeMode, ThemePreference } from '../theme/palette';
 import type { Level } from '../types';
 import type { SchedKind } from '../views/SchedulesView';
 import { LAYERS, type Aids, type LayerKey, type Tab, type ViewPreset } from './types';
+import { STYLES } from '../draft/kernel/openings';
+import { ZONE_KINDS, type ToolId } from '../draft/tools';
+
+export type Workspace = 'draft' | 'results';
+
+/** What the draft workspace offers the command line. */
+export interface DraftCommands {
+  /** a tool is running: typed text goes to it first */
+  running: boolean;
+  /** what the running tool asks for */
+  prompt: string;
+  start(tool: ToolId, args: string[]): string[];
+  input(line: string): CommandResult | null;
+  enter(): CommandResult | null;
+  cancel(): boolean;
+  undo(): string;
+  redo(): string;
+  ortho(on: boolean | 'toggle'): string;
+  polar(step: number | 'toggle' | false): string;
+  newDoc(template: string | null): string;
+  addStorey(): string;
+  templates: string[];
+  exportDoc(): string;
+  underlay(args: string[]): string;
+  importDxf(force: boolean): string;
+  /** save to the Stambh3D server: a new revision, or a new project with `asNew` */
+  saveDoc(asNew: boolean): string;
+  /** list saved projects, or open one (`id` may be a prefix; `rev` an older revision) */
+  projects(id: string | null, rev: number | null, discard: boolean): string;
+  check(): string[];
+  sheet(name: string | null): string | string[];
+  sheets: string[];
+  selectAll(): string;
+}
 
 /** What the command line can drive. App supplies it; every handler returns its message. */
 export interface CommandContext {
@@ -25,6 +59,11 @@ export interface CommandContext {
   schedule(k: SchedKind): void;
   modeCount: number;
   setMode(n: number | null): string;
+  workspace: Workspace;
+  setWorkspace(w: Workspace): string;
+  draft: DraftCommands;
+  /** the line to repeat when Enter is pressed on an empty command line */
+  lastCommand?: string;
 }
 
 export interface CommandSpec {
@@ -94,8 +133,8 @@ export const COMMANDS: CommandSpec[] = [
     ],
   },
   {
-    name: 'OPEN', alias: ['O'], usage: 'OPEN', help: 'Open a results.json',
-    run: (_, ctx) => { ctx.openFile(); return 'Choose a results.json…'; },
+    name: 'OPEN', alias: ['O'], usage: 'OPEN', help: 'Open a results.json or a project.json',
+    run: (_, ctx) => { ctx.openFile(); return 'Choose a results.json or project.json…'; },
   },
   {
     name: 'LEVEL', alias: ['LV'], usage: 'LEVEL [name|UP|DOWN]', help: 'Set the plan level, or list them',
@@ -177,7 +216,7 @@ export const COMMANDS: CommandSpec[] = [
     },
   },
   {
-    name: 'FIND', alias: ['F', 'SELECT'], usage: 'FIND <member id>', help: 'Select a member and locate it',
+    name: 'FIND', alias: ['F'], usage: 'FIND <member id>', help: 'Select a member and locate it',
     run: (args, ctx) => (args.length ? ctx.find(args.join(' ')) : 'Usage: FIND <member id>, e.g. FIND C4'),
   },
   {
@@ -250,6 +289,106 @@ export const COMMANDS: CommandSpec[] = [
   },
 ];
 
+/* ---------------- draft workspace ---------------- */
+
+function tool(name: string, alias: string[], id: ToolId, usage: string, help: string, args?: CommandSpec['args']): CommandSpec {
+  return { name, alias, usage, help, args, run: (a, ctx) => ctx.draft.start(id, a) };
+}
+
+const STYLE_TAGS = (kind: string) => Object.keys(STYLES).filter((k) => STYLES[k].kind === kind);
+
+COMMANDS.push(
+  {
+    name: 'DRAW', alias: ['DRAFT', 'DF', 'EDIT'], usage: 'DRAW', help: 'Draw or edit the plan (Draw workspace)',
+    run: (_, ctx) => ctx.setWorkspace('draft'),
+  },
+  {
+    name: 'RESULTS', alias: ['RES'], usage: 'RESULTS', help: 'Review design results (Results workspace)',
+    run: (_, ctx) => ctx.setWorkspace('results'),
+  },
+  tool('WALL', ['W'], 'wall', 'WALL [thickness mm]', 'Draw walls on their centre-lines'),
+  tool('ROOMRECT', ['RR', 'RECT'], 'roomrect', 'ROOMRECT', 'Draw a rectangular room from two corners'),
+  tool('DOOR', ['DR'], 'door', 'DOOR [D1|D2|MD|width]', 'Place doors on walls', () => STYLE_TAGS('door')),
+  tool('WINDOW', ['WN', 'WIN'], 'window', 'WINDOW [W1|W2|V1|width]', 'Place windows on walls', () => STYLE_TAGS('window')),
+  tool('OPENING', ['OP'], 'opening', 'OPENING [width]', 'Place plain openings on walls'),
+  tool('ROOM', ['RM'], 'room', 'ROOM', 'Name a closed room'),
+  tool('ZONE', ['ZN'], 'zone', `ZONE [${ZONE_KINDS.join('|').toUpperCase()}]`, 'Mark a balcony, stair, lift, parking or plot area', () => ZONE_KINDS.map((k) => k.toUpperCase())),
+  tool('MOVE', ['M'], 'move', 'MOVE', 'Move the selection'),
+  tool('COPY', ['CO', 'CP'], 'copy', 'COPY', 'Copy the selection'),
+  tool('ROTATE', ['RO'], 'rotate', 'ROTATE', 'Rotate the selection'),
+  tool('MIRROR', ['MI'], 'mirror', 'MIRROR', 'Mirror the selection'),
+  tool('OFFSET', ['OF'], 'offset', 'OFFSET [distance]', 'Copy a wall at a distance'),
+  tool('TRIM', ['TR'], 'trim', 'TRIM', 'Cut a wall back to another'),
+  tool('EXTEND', ['EX'], 'extend', 'EXTEND', 'Extend a wall to another'),
+  tool('SPLIT', ['BR', 'BREAK'], 'split', 'SPLIT', 'Split a wall at a point'),
+  tool('JOIN', ['J'], 'join', 'JOIN', 'Join two walls in line'),
+  tool('ERASE', ['E', 'DEL'], 'erase', 'ERASE', 'Erase the selection, or pick things to erase'),
+  {
+    name: 'SELECT', alias: ['SEL'], usage: 'SELECT [ALL]', help: 'End the running tool; SELECT ALL picks the whole sheet',
+    args: () => ['ALL'],
+    run: (args, ctx) => {
+      if (ctx.workspace !== 'draft') return args.length ? ctx.find(args.join(' ')) : 'Usage: SELECT <member id>';
+      if (args[0] && norm(args[0]) === 'all') return ctx.draft.selectAll();
+      ctx.draft.cancel();
+      return 'Select';
+    },
+  },
+  { name: 'UNDO', alias: ['U'], usage: 'UNDO', help: 'Undo the last edit (Ctrl+Z)', run: (_, ctx) => ctx.draft.undo() },
+  { name: 'REDO', alias: [], usage: 'REDO', help: 'Redo (Ctrl+Y)', run: (_, ctx) => ctx.draft.redo() },
+  {
+    name: 'ORTHO', alias: ['OR'], usage: 'ORTHO [ON|OFF]', help: 'Keep new walls on the X and Y axes (F8)', args: () => ONOFF,
+    run: ([w], ctx) => {
+      const v = onOff(w);
+      return v === null ? `Expected ON or OFF, got "${w}".` : ctx.draft.ortho(v);
+    },
+  },
+  {
+    name: 'POLAR', alias: ['PO'], usage: 'POLAR [15|30|45|90|OFF]', help: 'Track angles in steps (F10)', args: () => ['15', '30', '45', '90', 'OFF'],
+    run: ([w], ctx) => {
+      if (!w) return ctx.draft.polar('toggle');
+      if (norm(w) === 'off') return ctx.draft.polar(false);
+      const v = Number(w);
+      return v > 0 && v <= 90 ? ctx.draft.polar(v) : 'Usage: POLAR [15|30|45|90|OFF]';
+    },
+  },
+  { name: 'CHECK', alias: ['CK'], usage: 'CHECK', help: 'List what stops the plan from being framed', run: (_, ctx) => ctx.draft.check() },
+  {
+    name: 'SHEET', alias: ['SH'], usage: 'SHEET [name]', help: 'Draw on another sheet, or list them', args: (ctx) => ctx.draft.sheets,
+    run: (args, ctx) => ctx.draft.sheet(args.length ? args.join(' ') : null),
+  },
+  {
+    name: 'NEW', alias: [], usage: 'NEW [BLANK|1BHK|2BHK|3BHK|SHOPS|G4]', help: 'Start a project from a template (UNDO brings the old one back)',
+    args: (ctx) => ctx.draft.templates,
+    run: (args, ctx) => ctx.draft.newDoc(args.length ? args.join(' ') : null),
+  },
+  { name: 'STOREY', alias: ['LEVEL+', 'ADDLEVEL'], usage: 'STOREY', help: 'Add a 3 m storey under the roof', run: (_, ctx) => ctx.draft.addStorey() },
+  { name: 'EXPORT', alias: ['SAVEAS'], usage: 'EXPORT', help: 'Download the project as project.json', run: (_, ctx) => ctx.draft.exportDoc() },
+  {
+    name: 'UNDERLAY', alias: ['UL', 'TRACE'], usage: 'UNDERLAY [ON | OFF | FADE n | ROTATE deg | RESET | REMOVE]',
+    help: 'Put a DXF or an image under this sheet to trace over',
+    args: () => ['ON', 'OFF', 'FADE', 'ROTATE', 'RESET', 'REMOVE'],
+    run: (args, ctx) => ctx.draft.underlay(args),
+  },
+  { name: 'CALIBRATE', alias: ['CAL'], usage: 'CALIBRATE', help: 'Scale the underlay: pick two points and type their real distance', run: (a, ctx) => ctx.draft.start('calibrate', a) },
+  { name: 'ALIGN', alias: ['UA'], usage: 'ALIGN', help: 'Move the underlay: pick a point on it, then where it belongs', run: (a, ctx) => ctx.draft.start('ualign', a) },
+  { name: 'IMPORT', alias: ['IM'], usage: 'IMPORT [!]', help: "Put the DXF underlay's walls, openings and room names on this sheet", run: (a, ctx) => ctx.draft.importDxf(a[0] === '!') },
+  {
+    name: 'SAVE', alias: [], usage: 'SAVE [NEW]', help: 'Save to the Stambh3D server as a new revision (NEW: as a new project)',
+    args: () => ['NEW'],
+    run: (args, ctx) => ctx.draft.saveDoc(args[0]?.toUpperCase() === 'NEW'),
+  },
+  {
+    name: 'PROJECTS', alias: ['PJ'], usage: 'PROJECTS [id [revision]] [!]', help: 'List projects saved on the server, or open one (! drops unsaved changes)',
+    run: (args, ctx) => {
+      const discard = args.includes('!');
+      const rest = args.filter((a) => a !== '!');
+      const rev = rest[1] !== undefined ? Number(rest[1]) : null;
+      if (rev !== null && !(Number.isInteger(rev) && rev > 0)) return 'Revision is a whole number, e.g. PROJECTS 3f2a 2';
+      return ctx.draft.projects(rest[0] ?? null, rev, discard);
+    },
+  },
+);
+
 function findCommand(word: string): CommandSpec | null {
   const w = word.toUpperCase();
   const exact = COMMANDS.find((c) => c.name === w || c.alias.includes(w));
@@ -264,6 +403,10 @@ export interface CommandResult {
 }
 
 export function execute(line: string, ctx: CommandContext): CommandResult {
+  if (ctx.workspace === 'draft' && ctx.draft.running) {
+    const r = ctx.draft.input(line);
+    if (r) return r;
+  }
   const [head, ...args] = line.trim().split(/\s+/);
   if (!head) return { ok: true, out: [] };
   const cmd = findCommand(head);

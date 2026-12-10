@@ -21,7 +21,7 @@ TS_FILE = ROOT / "viewer" / "src" / "draft" / "model.ts"
 def json_schema() -> dict:
     s = ProjectDoc.model_json_schema(by_alias=True)
     s = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": SCHEMA, **s}
-    s["title"] = "plan2struct project document"
+    s["title"] = "Stambh3D project document"
     return s
 
 

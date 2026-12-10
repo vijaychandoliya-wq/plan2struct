@@ -8,6 +8,13 @@ interface Props {
   source: string;
   openFile: () => void;
   runHelp: () => void;
+  workspace: 'draft' | 'results';
+  setWorkspace: (w: 'draft' | 'results') => void;
+  /** the project being drawn, in the Draft workspace */
+  draftName: string;
+  dirty: boolean;
+  undo?: () => void;
+  redo?: () => void;
 }
 
 function fileName(src: string): string {
@@ -16,7 +23,8 @@ function fileName(src: string): string {
 }
 
 /** Top strip: application menu, quick-access buttons, the drawing's title and the DRAFT notice. */
-export function TitleBar({ data, source, openFile, runHelp }: Props) {
+export function TitleBar({ data, source, openFile, runHelp, workspace, setWorkspace, draftName, dirty, undo, redo }: Props) {
+  const draft = workspace === 'draft';
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -52,13 +60,13 @@ export function TitleBar({ data, source, openFile, runHelp }: Props) {
             <rect x="1" y="1" width="14" height="14" rx="2.5" fill="currentColor" />
             <path d="M4 12V4h8M4 8h8M8 4v8" className="app-btn-mark" strokeWidth="1.4" fill="none" />
           </svg>
-          <span className="app-name">plan2struct</span>
+          <span className="app-name">Stambh3D</span>
           <Icon name="chevronDown" size={12} />
         </button>
         {open && (
           <div className="app-dropdown" role="menu">
             <button type="button" role="menuitem" onClick={() => { setOpen(false); openFile(); }}>
-              <Icon name="open" size={16} /> Open results.json…
+              <Icon name="open" size={16} /> Open results.json or project.json…
             </button>
             <button type="button" role="menuitem" onClick={() => { setOpen(false); runHelp(); }}>
               <Icon name="command" size={16} /> Command reference
@@ -76,17 +84,42 @@ export function TitleBar({ data, source, openFile, runHelp }: Props) {
         )}
       </div>
       <div className="qat" role="toolbar" aria-label="Quick access">
-        <button type="button" className="qat-btn" onClick={openFile} aria-label="Open results.json" title="Open results.json (OPEN)">
+        <button type="button" className="qat-btn" onClick={openFile} aria-label="Open a file" title="Open results.json or project.json (OPEN)">
           <Icon name="open" size={15} />
         </button>
+        {draft && (
+          <>
+            <button type="button" className="qat-btn" onClick={undo} disabled={!undo} aria-label="Undo" title="Undo (Ctrl+Z)">
+              <Icon name="undo" size={15} />
+            </button>
+            <button type="button" className="qat-btn" onClick={redo} disabled={!redo} aria-label="Redo" title="Redo (Ctrl+Y)">
+              <Icon name="redo" size={15} />
+            </button>
+          </>
+        )}
         <button type="button" className="qat-btn" onClick={runHelp} aria-label="Command reference" title="Command reference (HELP)">
           <Icon name="info" size={15} />
         </button>
       </div>
-      <div className="title-text" title={data ? `${data.project.name} — ${source}` : source}>
-        <span className="title-project">{data?.project.name ?? 'plan2struct results viewer'}</span>
-        {source && <span className="title-file"> — {fileName(source)}</span>}
+      <div className="ws-switch" role="radiogroup" aria-label="Workspace">
+        <button type="button" role="radio" aria-checked={draft} className={draft ? 'on' : ''} onClick={() => setWorkspace('draft')} title="Draw or edit the plan (DRAW)">
+          <Icon name="pencil" size={14} /> Draw
+        </button>
+        <button type="button" role="radio" aria-checked={!draft} className={!draft ? 'on' : ''} onClick={() => setWorkspace('results')} title="Review the design results (RESULTS)">
+          <Icon name="structure" size={14} /> Results
+        </button>
       </div>
+      {draft ? (
+        <div className="title-text" title={draftName}>
+          <span className="title-project">{draftName}</span>
+          <span className="title-file"> — project.json{dirty ? ' ●' : ''}</span>
+        </div>
+      ) : (
+        <div className="title-text" title={data ? `${data.project.name} — ${source}` : source}>
+          <span className="title-project">{data?.project.name ?? 'Stambh3D'}</span>
+          {source && <span className="title-file"> — {fileName(source)}</span>}
+        </div>
+      )}
       <div className="draft-chip" role="note" title={`${DRAFT_TEXT}${extra}`}>
         <span aria-hidden="true">⚠</span>
         <strong className="draft-long">{DRAFT_TEXT}</strong>

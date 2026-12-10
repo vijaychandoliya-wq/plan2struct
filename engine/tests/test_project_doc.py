@@ -150,3 +150,15 @@ def test_unreadable_dxf_is_a_value_error(tmp_path):
 
 def test_generated_schema_files_are_current():
     assert schema.stale() == [], "run: python -m p2s schema"
+
+
+def test_drawn_walls_are_set_on_the_axes_and_skewed_ones_left_out():
+    g = PlanGraph.model_validate({
+        "nodes": {"n1": {"x": 0, "y": 0}, "n2": {"x": 6, "y": 0.012}, "n3": {"x": 6.01, "y": 4}, "n4": {"x": 9, "y": 7}},
+        "walls": {"w1": {"a": "n1", "b": "n2", "t": 0.23}, "w2": {"a": "n2", "b": "n3", "t": 0.23},
+                  "w3": {"a": "n3", "b": "n4", "t": 0.23}}})
+    plan = plan_from_graph(g, "drawn")
+    assert [w.horizontal for w in plan.walls] == [True, False]
+    assert plan.walls[0].y1 == plan.walls[0].y2 == 0.006
+    assert plan.walls[1].x1 == plan.walls[1].x2 == 6.005
+    assert any("not framed" in n and "w3" in n for n in plan.warnings)
