@@ -108,7 +108,8 @@ def _edge_pieces(panel: Panel, w: float, mode: str):
 
 
 class _Builder:
-    def __init__(self, project: Project, scheme: Scheme, slab_t: dict | None):
+    def __init__(self, project: Project, scheme: Scheme, slab_t: dict | None, base_springs: dict | None = None):
+        self.base_springs = base_springs or {}
         self.p = project
         self.s = scheme
         self.b = project.basis
@@ -130,7 +131,14 @@ class _Builder:
                 n = f.node(c.x, c.y, lv.z)
                 m.node_at[(li, round(c.x, 3), round(c.y, 3))] = n
                 if lv.kind == "foundation":
-                    f.fixed.add(n)
+                    k = self.base_springs.get(c.id)
+                    if k is not None and k[2] > 0.0:
+                        # on the soil: the footing is held against sliding and twist, the vertical and the two rocking
+                        # DOFs are springs (design.soil.base_springs); everything else stays fixed
+                        f.restrain(n, (1, 1, 0, 0, 0, 1))
+                        f.spring(n, k)
+                    else:
+                        f.fixed.add(n)
         for li, lv in enumerate(self.levels[:-1]):
             for c in self.s.columns:
                 n1 = m.node_at[(li, round(c.x, 3), round(c.y, 3))]
@@ -172,7 +180,7 @@ class _Builder:
             el = f.elements[e]
             decl, kind = [], []
             for d, n in zip(bm.ends, (el.n1, el.n2)):
-                alone = touch[n] == 1 and n not in f.fixed
+                alone = touch[n] == 1 and not f.is_support(n)
                 if d == "pinned" and alone:
                     raise ValueError(f"{bm.id}: a pinned end needs a column or beam to rest on; "
                                      f"({f.xyz[n][0]:g}, {f.xyz[n][1]:g}) has none")
@@ -493,8 +501,9 @@ class _Builder:
                   "basis": f"Vb {b.basic_wind_speed} m/s, terrain {b.terrain}, Cf {b.force_coefficient}, k1=k3=k4=1"}
 
 
-def build_model(project: Project, scheme: Scheme, slab_t: dict | None = None) -> Model:
-    bld = _Builder(project, scheme, slab_t)
+def build_model(project: Project, scheme: Scheme, slab_t: dict | None = None, base_springs: dict | None = None) -> Model:
+    """`base_springs` {column id: 6 stiffnesses} puts the column bases on springs; without it they are fixed."""
+    bld = _Builder(project, scheme, slab_t, base_springs)
     bld.build_geometry()
     bld.gravity()
     bld.diaphragms()

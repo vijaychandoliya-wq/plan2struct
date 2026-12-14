@@ -75,14 +75,14 @@ def _layout(m: Model) -> Layout:
         def half(n):
             c = col_at.get((round(f.xyz[n][0], 3), round(f.xyz[n][1], 3)))
             if c is None:
-                return 0.0 if touch[n] == 1 and n not in f.fixed else 0.115     # a cantilever tip is designed to its end
+                return 0.0 if touch[n] == 1 and not f.is_support(n) else 0.115     # a cantilever tip is designed to its end
             return (c.b if horiz else c.d) / 2
         a, b = half(el.n1), L - half(el.n2)
         lay.xs[e] = np.linspace(a, b, N_ST)
         lay.beam[e] = lay.take(3 * N_ST)
     for e in m.col_el.values():
         lay.col[e] = lay.take(12)
-    for n in sorted(f.fixed):
+    for n in f.support_nodes():
         lay.react[n] = lay.take(6)
     for e in m.col_el.values():
         lay.drift[e] = lay.take(2)

@@ -136,6 +136,14 @@ pub struct Restraint {
     pub dofs: [bool; 6],
 }
 
+/// An elastic support at one node (a Winkler soil spring, a pile head): force = -k u on each DOF,
+/// with k in kN/m for translations and kN.m/rad for rotations. A zero entry is no spring.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spring {
+    pub node: usize,
+    pub k: [f64; 6],
+}
+
 /// A rigid floor diaphragm. The in-plane DOFs (ux, uy, rz) of its nodes follow a master
 /// point: u = um - (y - ym) rz, v = vm + (x - xm) rz.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -243,6 +251,10 @@ pub struct Model {
     /// Partial supports.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub restraints: Vec<Restraint>,
+    /// Elastic supports, added to the stiffness diagonal. A DOF may be both restrained and sprung:
+    /// the restraint wins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub springs: Vec<Spring>,
     pub elements: Vec<Element>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diaphragms: Vec<Diaphragm>,
@@ -257,6 +269,7 @@ impl Default for Model {
             nodes: Vec::new(),
             fixed: Vec::new(),
             restraints: Vec::new(),
+            springs: Vec::new(),
             elements: Vec::new(),
             diaphragms: Vec::new(),
             cases: Vec::new(),
@@ -277,6 +290,10 @@ pub enum ModelError {
     NonPositive { elem: usize, what: &'static str, value: f64 },
     #[error("support on node {node}: the node does not exist")]
     SupportNode { node: usize },
+    #[error("spring on node {node}: the node does not exist")]
+    SpringNode { node: usize },
+    #[error("spring on node {node}: stiffness {value} in {dof} is not a finite number of at least 0")]
+    SpringValue { node: usize, dof: &'static str, value: f64 },
     #[error("diaphragm {name}: node {node} does not exist")]
     DiaphragmNode { name: String, node: usize },
     #[error("node {node} belongs to two diaphragms, {first} and {second}")]
@@ -324,6 +341,11 @@ impl Model {
         self.restraints.push(Restraint { node, dofs });
     }
 
+    /// Puts an elastic support under a node (stiffnesses per DOF; zero means none).
+    pub fn spring(&mut self, node: usize, k: [f64; 6]) {
+        self.springs.push(Spring { node, k });
+    }
+
     /// Adds a member and returns its index.
     pub fn add(&mut self, el: Element) -> usize {
         self.elements.push(el);
@@ -352,6 +374,33 @@ impl Model {
                 for k in 0..6 {
                     m[k] |= r.dofs[k];
                 }
+            }
+        }
+        mask
+    }
+
+    /// Spring stiffness per node and DOF, summed over the springs of a node. A DOF that is held has none.
+    pub fn spring_stiffness(&self) -> Vec<[f64; 6]> {
+        let held = self.restraint_mask();
+        let mut k = vec![[0.0; 6]; self.nodes.len()];
+        for sp in &self.springs {
+            if let Some(row) = k.get_mut(sp.node) {
+                for d in 0..6 {
+                    if !held[sp.node][d] {
+                        row[d] += sp.k[d];
+                    }
+                }
+            }
+        }
+        k
+    }
+
+    /// DOFs that carry a support force: the held ones and the sprung ones.
+    pub fn reacting_mask(&self) -> Vec<[bool; 6]> {
+        let mut mask = self.restraint_mask();
+        for (n, row) in self.spring_stiffness().iter().enumerate() {
+            for d in 0..6 {
+                mask[n][d] |= row[d] > 0.0;
             }
         }
         mask
@@ -394,6 +443,16 @@ impl Model {
         for &n in self.fixed.iter().chain(self.restraints.iter().map(|r| &r.node)) {
             if n >= nn {
                 return Err(ModelError::SupportNode { node: n });
+            }
+        }
+        for sp in &self.springs {
+            if sp.node >= nn {
+                return Err(ModelError::SpringNode { node: sp.node });
+            }
+            for d in 0..6 {
+                if !sp.k[d].is_finite() || sp.k[d] < 0.0 {
+                    return Err(ModelError::SpringValue { node: sp.node, dof: ["ux", "uy", "uz", "rx", "ry", "rz"][d], value: sp.k[d] });
+                }
             }
         }
         let mask = self.restraint_mask();

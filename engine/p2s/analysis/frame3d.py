@@ -163,10 +163,13 @@ class Frame:
         if self.solver not in SOLVERS:
             raise ValueError(f"solver {self.solver!r}: expected one of {', '.join(SOLVERS)}")
         self.xyz: list[tuple[float, float, float]] = []
-        self.fixed: set[int] = set()
+        self.fixed: set[int] = set()                      # nodes held in all six DOFs
+        self.restraints: dict[int, tuple] = {}            # node -> 6 flags, True where that DOF is held
+        self.springs: dict[int, np.ndarray] = {}          # node -> 6 stiffnesses (kN/m, kN.m/rad): soil or pile springs
         self.elements: list[Element] = []
         self.diaphragms: list[Diaphragm] = []
         self._T = None
+        self._T_key = None
         self._member_cache: dict = {}
 
     # ------------------------------------------------------------------ build
@@ -178,6 +181,33 @@ class Frame:
         self.elements.append(el)
         self._member_cache.clear()
         return len(self.elements) - 1
+
+    def restrain(self, n: int, dofs) -> None:
+        """Hold some DOFs of a node (ux, uy, uz, rx, ry, rz); a node held in all six is the same as `fixed`."""
+        flags = tuple(bool(x) for x in dofs)
+        self.restraints[n] = tuple(a or b for a, b in zip(flags, self.restraints.get(n, (False,) * 6)))
+
+    def spring(self, n: int, k) -> None:
+        """An elastic support under a node: force = -k u on each DOF. Springs on a node add."""
+        self.springs[n] = self.springs.get(n, np.zeros(6)) + np.asarray(k, float)
+
+    def held(self, n: int) -> tuple:
+        if n in self.fixed:
+            return (True,) * 6
+        return self.restraints.get(n, (False,) * 6)
+
+    def reacting(self, n: int) -> tuple:
+        """The DOFs of a node that carry a support force: held, or sprung (and not held)."""
+        h = self.held(n)
+        k = self.springs.get(n)
+        return tuple(bool(h[i] or (k is not None and k[i] > 0.0)) for i in range(6))
+
+    def is_support(self, n: int) -> bool:
+        return n in self.fixed or n in self.restraints or n in self.springs
+
+    def support_nodes(self) -> list[int]:
+        """Every node that has a support of any kind, in order."""
+        return sorted(set(self.fixed) | set(self.restraints) | set(self.springs))
 
     def length(self, e: int) -> float:
         el = self.elements[e]
@@ -273,12 +303,21 @@ class Frame:
             rows.append(np.repeat(idx, 12))
             cols.append(np.tile(idx, 12))
             vals.append(kg.ravel())
+        for node, k in self.springs.items():
+            held = self.held(node)
+            for d in range(6):
+                if k[d] > 0.0 and not held[d]:
+                    rows.append(np.array([6 * node + d]))
+                    cols.append(np.array([6 * node + d]))
+                    vals.append(np.array([k[d]]))
         return sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
 
     def constraint(self) -> sp.csr_matrix:
         """T maps reduced DOFs (masters first, then free node DOFs) to full node DOFs."""
-        if self._T is not None:
+        key = (frozenset(self.fixed), tuple(sorted(self.restraints.items())), len(self.diaphragms), len(self.xyz))
+        if self._T is not None and self._T_key == key:
             return self._T
+        self._T_key = key
         slave = {}
         for k, d in enumerate(self.diaphragms):
             for n in d.nodes:
@@ -290,8 +329,11 @@ class Frame:
         for n, (x, y, _) in enumerate(self.xyz):
             if n in self.fixed:
                 continue
+            held = self.restraints.get(n)
             for dof in range(6):
                 r = 6 * n + dof
+                if held is not None and held[dof]:
+                    continue
                 if n in slave and dof in (0, 1, 5):
                     k = slave[n]
                     xm, ym = self.diaphragms[k].master
@@ -413,8 +455,9 @@ class Frame:
         return {"N": N, "Vy": Vy, "Vz": Vz, "T": Tq, "My": My, "Mz": Mz}
 
     def reactions(self, u: np.ndarray, cases_by_elem: LoadCase | None, lateral: bool) -> dict[int, np.ndarray]:
-        """Support reactions (global) at fixed nodes."""
-        R = {n: np.zeros(6) for n in self.fixed}
+        """Support reactions (global) at every supported node: the force the support (or spring) takes from the
+        structure, at the DOFs that are held or sprung."""
+        R = {n: np.zeros(6) for n in self.support_nodes()}
         for e, el in enumerate(self.elements):
             if el.n1 in R or el.n2 in R:
                 fg = self._rot(e).T @ self.end_forces(u, e, lateral, cases_by_elem)
@@ -426,6 +469,9 @@ class Frame:
             for n, v in cases_by_elem.nodal.items():
                 if n in R:
                     R[n] -= v
+        for n, r in R.items():
+            if n not in self.fixed:
+                r[~np.array(self.reacting(n))] = 0.0
         return R
 
     # ------------------------------------------------------------------ dynamics

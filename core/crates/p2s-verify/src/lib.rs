@@ -268,6 +268,24 @@ pub fn problems() -> Vec<Problem> {
             reference: "statics",
             run: v22,
         },
+        Problem {
+            id: "V23",
+            title: "Column on a vertical spring, axial load",
+            reference: "u = P / k",
+            run: v23,
+        },
+        Problem {
+            id: "V24",
+            title: "Cantilever on a rotational spring, tip load",
+            reference: "Roark 8.1 case 1a + theta = M / k",
+            run: v24,
+        },
+        Problem {
+            id: "V25",
+            title: "Free beam on uniform springs, uniform load",
+            reference: "w / k, no bending",
+            run: v25,
+        },
     ]
 }
 
@@ -673,6 +691,83 @@ fn v22() -> Vec<Check> {
         Check::zero("sum Mx", rm.x + mo.x, ms),
         Check::zero("sum My", rm.y + mo.y, ms),
         Check::zero("sum Mz", rm.z + mo.z, ms),
+    ]
+}
+
+/// A vertical column of length `l`, free at the foot and head, with a spring at its foot.
+fn column_on_spring(l: f64, k: [f64; 6]) -> (Model, usize, usize, Section) {
+    let s = sec();
+    let mut m = Model::new();
+    let (a, b) = (m.node(0.0, 0.0, 0.0), m.node(0.0, 0.0, l));
+    m.add(Element::new(a, b, E, G, s, MemberKind::Column));
+    m.spring(a, k);
+    // the foot may only settle and rotate where it has a spring: hold the rest
+    let mut held = [true; 6];
+    for d in 0..6 {
+        held[d] = k[d] == 0.0;
+    }
+    m.restrain(a, held);
+    (m, a, b, s)
+}
+
+fn v23() -> Vec<Check> {
+    let (l, p, k) = (3.0, 200.0, 8.0e4);
+    let (mut m, a, b, s) = column_on_spring(l, [0.0, 0.0, k, 0.0, 0.0, 0.0]);
+    let mut c = LoadCase::new("P", false);
+    c.add_nodal(b, [0.0, 0.0, -p, 0.0, 0.0, 0.0]);
+    m.cases.push(c);
+    let r = solve(&m);
+    vec![
+        Check::new("foot settlement", -p / k, r.displacements[a][2]),
+        Check::new("head settlement", -p / k - p * l / (E * s.a), r.displacements[b][2]),
+        Check::new("spring force (reaction Fz)", p, r.reactions[&a][2]),
+    ]
+}
+
+fn v24() -> Vec<Check> {
+    let (l, h, kr) = (3.0, 15.0, 6.0e4);
+    // lateral load along X bends the column about its local axis that maps to global Y
+    let (mut m, a, b, s) = column_on_spring(l, [0.0, 0.0, 0.0, 0.0, kr, 0.0]);
+    let mut c = LoadCase::new("H", false);
+    c.add_nodal(b, [h, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    m.cases.push(c);
+    let r = solve(&m);
+    let theta = h * l / kr;
+    // a load along global X bends a column about the section axis Iz (the width is along X)
+    let drift = h * l.powi(3) / (3.0 * E * s.iz) + theta * l;
+    vec![
+        Check::new("foot rotation magnitude", theta, r.displacements[a][4].abs()),
+        Check::new("tip drift = flexure + rigid rotation", drift, r.displacements[b][0].abs()),
+        Check::new("spring moment (reaction My)", h * l, r.reactions[&a][4].abs()),
+    ]
+}
+
+fn v25() -> Vec<Check> {
+    let (l, n, w, kl) = (6.0, 12usize, 20.0, 5.0e3); // kl: spring per metre of beam, kN/m per m
+    let (mut m, nodes, elems) = beam_x(l, n, sec());
+    let h = l / n as f64;
+    for (i, &nd) in nodes.iter().enumerate() {
+        let trib = if i == 0 || i == n { h / 2.0 } else { h };
+        m.spring(nd, [0.0, 0.0, kl * trib, 0.0, 0.0, 0.0]);
+    }
+    // keep the beam from sliding, twisting or tilting out of plane
+    m.restrain(nodes[0], [true, true, false, true, false, true]);
+    // the load is lumped to the nodes, like the springs, so the settlement is exactly uniform
+    let mut c = LoadCase::new("W", false);
+    for (i, &nd) in nodes.iter().enumerate() {
+        let trib = if i == 0 || i == n { h / 2.0 } else { h };
+        c.add_nodal(nd, [0.0, 0.0, -w * trib, 0.0, 0.0, 0.0]);
+    }
+    let _ = &elems;
+    m.cases.push(c);
+    let r = solve(&m);
+    let mid = r.displacements[nodes[n / 2]][2];
+    let end = r.displacements[nodes[0]][2];
+    let moment_mid = r.end_forces[elems[n / 2]][4].abs();
+    vec![
+        Check::new("mid settlement", -w / kl, mid),
+        Check::new("end settlement", -w / kl, end),
+        Check::zero("beam moment", moment_mid, w * l * l / 8.0),
     ]
 }
 

@@ -68,7 +68,7 @@ def lines_of(m) -> list[Line]:
         for n in (el.n1, el.n2):
             touch[n] = touch.get(n, 0) + 1
     def _tip(n: int) -> bool:
-        return touch[n] == 1 and n not in f.fixed          # nothing else on the node, and it is not a support
+        return touch[n] == 1 and not f.is_support(n)          # nothing else on the node, and it is not a support
 
     groups: dict[tuple, list] = {}
     for key, e in m.beam_el.items():

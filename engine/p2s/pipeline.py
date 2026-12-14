@@ -15,6 +15,7 @@ from .design.lintels import design_lintels
 from .frame import MIN_STRUCTURE_WALL, check, errors, floors, generate_checked, scheme_from_structure  # noqa: F401
 from .project import load
 from .scheme import preliminary_column_sizes
+from .design import soil
 
 LIMITATIONS = [
     "Floors are rigid diaphragms; the plinth level is not.",
@@ -25,13 +26,14 @@ LIMITATIONS = [
     "Lintels over wall openings are simply supported RC beams in the wall, loaded by their own weight and the masonry in a 60 degree triangle over the opening (dead load only); sunshades (chajja) and loads from above the frame beam are not designed.",
     "Accidental torsion is applied as a static case at +/-0.05 b; the 1.5 amplification of the design eccentricity for static analysis is not applied separately.",
     "Wind is along-wind static pressure only (IS 875-3); no dynamic or interference effects.",
-    "Footing bases are fixed at the top of footing; soil-structure interaction is not modelled.",
-    "Isolated, combined (rectangular and trapezoidal) and strap footings are designed; sloped, stepped, strip, raft and pile footings are flagged, not designed. Combined footings are rigid-footing designs (IS 2950 Annex C check only); a footing on springs comes with phase G.",
+    "Footing bases are fixed at the top of footing unless the design basis sets soil_springs: then the columns stand on independent Winkler springs from the footing sizes (a flexible idealisation without coupling between columns) and the frame is analysed again with them.",
+    "Isolated, combined (rectangular and trapezoidal), strap and flat raft footings are designed; sloped, stepped, strip and pile footings are flagged, not designed. Combined footings and rafts are rigid-body designs (IS 2950 conventional method: linear soil pressure, strips as free beams); the raft is not a plate on springs, has no openings, and groundwater uplift is not checked.",
     "Stairs, lift pit and machine room, the water tank structure, the stair cabin (mumty) and parapets are not designed; their loads are applied.",
     "Deflection is checked by span/depth ratios (IS 456 cl 23.2.1), not by calculation.",
     "Code tables were transcribed for this prototype and are marked VERIFY; they must be checked against licensed BIS copies.",
 ]
 
+MAX_PASS = 4                # passes of the foundation loop when the basis puts the building on soil springs
 MAX_BEAM_D = 0.75
 DEEPEN_UP_TO = 0.60        # then widen
 MAX_BEAM_B = 0.40
@@ -163,98 +165,121 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
     history = []
     cols_by_id = {c.id: c for c in scheme.columns}
     beams_by_id = {b.id: b for b in scheme.beams}
-    for it in range(1, max_iter + 1):
-        model = build_model(project, scheme, slab_t)
-        try:
-            res = analyse(model)
-        except ZeroDivisionError as exc:
-            raise ValueError("the frame has a member of zero length, so the walls in this drawing do not give a "
-                             "usable structure. Check the wall lines, or send a drawing with walls as paired lines "
-                             "on layer A-WALL.") from exc
-        if open_storey:
-            _amplify_open_storey(model, res, open_storey, project.basis.open_storey_factor)
-        cmb = combos(res.vec)
-        beams = design["beam"](model, res, combos(res.vec, res.patterns.names))   # beams see the live-load patterns
-        cols, scwb = design["column"](model, res, cmb, beams)
-        slabs, need_t = design["slab"](model, model.slab_t)
-        changes = []
-        grown = set()
-        # beam re-sizing: the top of an open storey gets its own size; other levels share one size
-        special = open_storey["top"] if open_storey else None
-        target = {}
-        for bd in beams.values():
-            if bd["resize"]:
-                lvl = bd["level"] if bd["level"] == special else None
-                t = target.setdefault((bd["id"], lvl), {"b": 0.0, "D": 0.0})
-                t["b"] = max(t["b"], bd["resize"]["b"])
-                t["D"] = max(t["D"], bd["resize"]["D"])
-        for (bid, lvl), t in target.items():
-            bm = beams_by_id[bid]
-            ob, oD = bm.size(lvl)
-            nb, nD = max(ob, round(t["b"], 3)), max(oD, round(t["D"], 3))
-            if "b" in bm.fixed:                 # a size the user fixed is never changed; the member may stay failed
-                nb = ob
-            if "D" in bm.fixed:
-                nD = oD
-            if nb == ob and nD == oD:
-                if oD < MAX_BEAM_D - 1e-9 and "D" not in bm.fixed:
-                    nD = round(oD + 0.05, 3)
-                elif ob < MAX_BEAM_B - 1e-9 and "b" not in bm.fixed:
-                    nb = round(ob + 0.05, 3)
-                else:
-                    continue
-            if lvl is None:
-                bm.b, bm.D = nb, nD
-                for k, (xb, xD) in list(bm.overrides.items()):
-                    bm.overrides[k] = (max(xb, nb), max(xD, nD))
-            else:
-                bm.overrides[lvl] = (nb, nD)
-            grown.add(bid)
-            changes.append(f"{bm.id}{'@' + lvl if lvl else ''} -> {nb * 1000:.0f}x{nD * 1000:.0f}")
-        hints = {}                              # sizes (m) that clear a failing beam-column joint, per column
-        for cd in cols.values():
-            if cd.get("grow_to"):
-                h0 = hints.get(cd["id"], (0.0, 0.0))
-                hints[cd["id"]] = (max(h0[0], cd["grow_to"][0]), max(h0[1], cd["grow_to"][1]))
-        for cd in cols.values():
-            if cd["resize"] and cd["id"] not in grown:
-                c = cols_by_id[cd["id"]]
-                can_b = "b" not in c.fixed and c.b < MAX_COL - 1e-9
-                can_d = "d" not in c.fixed and c.d < MAX_COL - 1e-9
-                if c.shape == "circle":
-                    if "b" in c.fixed or c.b >= MAX_COL_CIRCLE - 1e-9:
+    soil_springs = bool(project.basis.soil_springs)
+    base_springs = None                         # pass 1: fixed bases; later passes: springs from the footing sizes of the pass before
+    spring_note = None
+    n_iter = 0
+    for pass_no in range(1, MAX_PASS + 1 if soil_springs else 2):
+        for it in range(1, max_iter + 1):
+            model = build_model(project, scheme, slab_t, base_springs)
+            try:
+                res = analyse(model)
+            except ZeroDivisionError as exc:
+                raise ValueError("the frame has a member of zero length, so the walls in this drawing do not give a "
+                                 "usable structure. Check the wall lines, or send a drawing with walls as paired lines "
+                                 "on layer A-WALL.") from exc
+            if open_storey:
+                _amplify_open_storey(model, res, open_storey, project.basis.open_storey_factor)
+            cmb = combos(res.vec)
+            beams = design["beam"](model, res, combos(res.vec, res.patterns.names))   # beams see the live-load patterns
+            cols, scwb = design["column"](model, res, cmb, beams)
+            slabs, need_t = design["slab"](model, model.slab_t)
+            changes = []
+            grown = set()
+            # beam re-sizing: the top of an open storey gets its own size; other levels share one size
+            special = open_storey["top"] if open_storey else None
+            target = {}
+            for bd in beams.values():
+                if bd["resize"]:
+                    lvl = bd["level"] if bd["level"] == special else None
+                    t = target.setdefault((bd["id"], lvl), {"b": 0.0, "D": 0.0})
+                    t["b"] = max(t["b"], bd["resize"]["b"])
+                    t["D"] = max(t["D"], bd["resize"]["D"])
+            for (bid, lvl), t in target.items():
+                bm = beams_by_id[bid]
+                ob, oD = bm.size(lvl)
+                nb, nD = max(ob, round(t["b"], 3)), max(oD, round(t["D"], 3))
+                if "b" in bm.fixed:                 # a size the user fixed is never changed; the member may stay failed
+                    nb = ob
+                if "D" in bm.fixed:
+                    nD = oD
+                if nb == ob and nD == oD:
+                    if oD < MAX_BEAM_D - 1e-9 and "D" not in bm.fixed:
+                        nD = round(oD + 0.05, 3)
+                    elif ob < MAX_BEAM_B - 1e-9 and "b" not in bm.fixed:
+                        nb = round(ob + 0.05, 3)
+                    else:
                         continue
-                    c.b = c.d = round(c.b + CIRCLE_STEP, 3)
-                elif c.b <= c.d and can_b:
-                    c.b = round(c.b + 0.05, 3)
-                elif can_d:
-                    c.d = round(c.d + 0.05, 3)
-                elif can_b:                      # d is fixed: b grows past it
-                    c.b = round(c.b + 0.05, 3)
+                if lvl is None:
+                    bm.b, bm.D = nb, nD
+                    for k, (xb, xD) in list(bm.overrides.items()):
+                        bm.overrides[k] = (max(xb, nb), max(xD, nD))
                 else:
-                    continue
-                if c.shape != "circle" and cd["id"] in hints:      # joint shear: go straight to a size that passes
-                    hb, hd = hints[cd["id"]]
-                    if "b" not in c.fixed:
-                        c.b = max(c.b, round(hb, 3))
-                    if "d" not in c.fixed:
-                        c.d = max(c.d, round(hd, 3))
-                grown.add(cd["id"])
-                changes.append(f"{c.id} -> {c.b * 1000:.0f}x{c.d * 1000:.0f}")
-        new_t = dict(model.slab_t)
-        for lvl, t in need_t.items():
-            if t / 1000 > new_t[lvl] + 1e-9:
-                new_t[lvl] = t / 1000
-                changes.append(f"slab {lvl} -> {t:.0f}")
-        slab_t = new_t
-        fails = {"beams": sum(b["status"] != "ok" for b in beams.values()),
-                 "columns": sum(c["status"] != "ok" for c in cols.values()),
-                 "slabs": sum(s["status"] != "ok" for s in slabs)}
-        history.append({"iteration": it, "changes": changes, "fails": fails,
-                        "T1": res.modal["modes"][0]["T"], "W": res.seismic["W"]})
-        log(f"iteration {it}: {len(changes)} changes, failures {fails}")
-        if not changes:
+                    bm.overrides[lvl] = (nb, nD)
+                grown.add(bid)
+                changes.append(f"{bm.id}{'@' + lvl if lvl else ''} -> {nb * 1000:.0f}x{nD * 1000:.0f}")
+            hints = {}                              # sizes (m) that clear a failing beam-column joint, per column
+            for cd in cols.values():
+                if cd.get("grow_to"):
+                    h0 = hints.get(cd["id"], (0.0, 0.0))
+                    hints[cd["id"]] = (max(h0[0], cd["grow_to"][0]), max(h0[1], cd["grow_to"][1]))
+            for cd in cols.values():
+                if cd["resize"] and cd["id"] not in grown:
+                    c = cols_by_id[cd["id"]]
+                    can_b = "b" not in c.fixed and c.b < MAX_COL - 1e-9
+                    can_d = "d" not in c.fixed and c.d < MAX_COL - 1e-9
+                    if c.shape == "circle":
+                        if "b" in c.fixed or c.b >= MAX_COL_CIRCLE - 1e-9:
+                            continue
+                        c.b = c.d = round(c.b + CIRCLE_STEP, 3)
+                    elif c.b <= c.d and can_b:
+                        c.b = round(c.b + 0.05, 3)
+                    elif can_d:
+                        c.d = round(c.d + 0.05, 3)
+                    elif can_b:                      # d is fixed: b grows past it
+                        c.b = round(c.b + 0.05, 3)
+                    else:
+                        continue
+                    if c.shape != "circle" and cd["id"] in hints:      # joint shear: go straight to a size that passes
+                        hb, hd = hints[cd["id"]]
+                        if "b" not in c.fixed:
+                            c.b = max(c.b, round(hb, 3))
+                        if "d" not in c.fixed:
+                            c.d = max(c.d, round(hd, 3))
+                    grown.add(cd["id"])
+                    changes.append(f"{c.id} -> {c.b * 1000:.0f}x{c.d * 1000:.0f}")
+            new_t = dict(model.slab_t)
+            for lvl, t in need_t.items():
+                if t / 1000 > new_t[lvl] + 1e-9:
+                    new_t[lvl] = t / 1000
+                    changes.append(f"slab {lvl} -> {t:.0f}")
+            slab_t = new_t
+            fails = {"beams": sum(b["status"] != "ok" for b in beams.values()),
+                     "columns": sum(c["status"] != "ok" for c in cols.values()),
+                     "slabs": sum(s["status"] != "ok" for s in slabs)}
+            n_iter += 1
+            entry = {"iteration": n_iter, "changes": changes, "fails": fails,
+                     "T1": res.modal["modes"][0]["T"], "W": res.seismic["W"]}
+            if soil_springs:
+                entry["pass"] = pass_no
+            history.append(entry)
+            log(f"iteration {n_iter}: {len(changes)} changes, failures {fails}")
+            if not changes:
+                break
+        if not soil_springs:
             break
+        # the footings the converged frame asks for set the springs of the next pass; stop when they no longer move
+        sized, _ = design["footing"](model, res)
+        new = soil.base_springs(project.basis, sized, {c.id: (c.x, c.y) for c in scheme.columns})
+        if soil.springs_agree(base_springs, new):
+            spring_note = (f"the building was analysed on soil springs under the columns, from the footing sizes of the pass before "
+                           f"({pass_no} pass{'es' if pass_no > 1 else ''}, the springs agree within {soil.SPRING_TOL * 100:.0f} %)")
+            break
+        base_springs = new
+        log(f"pass {pass_no}: footing springs set, analysing again")
+    else:
+        spring_note = (f"the footing springs were still changing after {MAX_PASS} passes: the sizes and the soil springs "
+                       f"do not agree yet, rerun or fix a footing size")
     footings, fnotes = design["footing"](model, res)
     lintels = design_lintels(model)
     notes = [dict(n, source="drawing") for name, p in project.plans.items() for n in
@@ -269,6 +294,10 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
         notes.append({"severity": "warning", "code": "JOINT-OFF",
                       "message": "the beam-column joint shear check (IS 13920 cl 9) is switched off in the design basis (joint_shear = false): "
                                  "the joints are not checked and no column was enlarged for them"})
+    if spring_note:
+        notes.append({"severity": "info" if "agree" in spring_note else "warning", "code": "SOIL-SPRING", "message":
+                      spring_note + ". Each column sits on its own patch of soil (flexible idealisation): the coupling of one column's "
+                      "settlement with its neighbours' is not in it, and a raft or strip footing is designed as a rigid body on the loads this analysis gives."})
     if history[-1]["changes"]:
         notes.append({"severity": "warning", "code": "ITER",
                       "message": f"sizes were still changing after {max_iter} iterations; rerun or resize manually"})

@@ -95,7 +95,7 @@ def test_document_errors():
     _bad(lambda d: d.update(structure_sheet="mezzanine"), "unknown sheet 'mezzanine'")
     _bad(lambda d: d["basis"].update(zone_factor=0.36), "unknown design basis field: zone_factor")
     _bad(lambda d: d.update(colour="red"), "Extra inputs are not permitted")
-    _bad(lambda d: d.update(defaults={"footing": "fdn.raft.flat"}), "planned, not designed yet")
+    _bad(lambda d: d.update(defaults={"footing": "fdn.isolated.sloped"}), "planned, not designed yet")
     _bad(lambda d: d.update(defaults={"slab": "col.rc.tied"}), "is a column type")
     _bad(lambda d: d.update(defaults={"stair": "auto"}), "unknown member family 'stair'")
     _bad(lambda d: d.update(sheets={}), "at least 1 item")

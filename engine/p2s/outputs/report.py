@@ -77,7 +77,7 @@ def _svg_plan(doc, level, mode="framing", px=34):
                 out.append('<polygon points="' + " ".join(f"{X(a):.1f},{Y(b):.1f}" for a, b in poly) + f'" class="{cls}"/>')
             ys_f = [p[1] for poly in (f.get("outlines") or []) for p in poly] or [f["y"] - f["By"] / 2]
             label = f'{f["Bx"] * 1000:.0f}x{f["By"] * 1000:.0f}x{f["D"]:.0f}' if f.get("type", "fdn.isolated.pad") in (
-                "fdn.isolated.pad", "fdn.combined.rect") else {"fdn.strap": "strap", "fdn.combined.trapezoidal": "trapezoid"}[f["type"]]
+                "fdn.isolated.pad", "fdn.combined.rect") else {"fdn.strap": "strap", "fdn.combined.trapezoidal": "trapezoid", "fdn.raft.flat": "raft"}[f["type"]]
             out.append(f'<text x="{X(f["x"]):.1f}" y="{Y(min(ys_f)) - 4:.1f}" class="lbl">{E(f["id"])} {label}</text>')
     else:
         for s in doc["slabs"]:
@@ -387,7 +387,7 @@ def build(doc: dict, sched: dict, boq: dict, bbs) -> str:
     a("<details><summary>Footing checks</summary>")
     for f in doc["footings"]:
         kind = {"fdn.combined.rect": "combined footing", "fdn.combined.trapezoidal": "trapezoidal combined footing",
-                "fdn.strap": "strap footing"}.get(f.get("type"), "")
+                "fdn.strap": "strap footing", "fdn.raft.flat": "raft"}.get(f.get("type"), "")
         cols = ", ".join(f.get("columns") or [f["column"]])
         a(f"<p><b>{E(f['id'])}</b>{' (' + kind + ')' if kind else ''} under {E(cols)}: P service {f['P_service']:.0f} kN, Pu {f['Pu']:.0f} kN"
           + (f"; {E(f['type_reason'])}" if f.get("type_source") == "auto" and kind else "") + "</p>")

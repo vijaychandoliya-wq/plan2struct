@@ -15,7 +15,7 @@ never chosen), each decision carrying its reason:
     (trapezoidal when a rectangle would cross the plot line);
   - pads that overlap or stand less than 0.3 m apart become one combined footing when their columns are
     in a line (three or more: one footing over the run; a strip on springs, phase G, would be lighter);
-    columns not in a line stay flagged for a raft;
+    columns not in a line become one raft under the group (design/raft.py);
   - a pad that cannot be sized within MAX_PAD, or that is lifted by a seismic combination, is combined
     with the nearest column on a line.
 
@@ -30,6 +30,7 @@ import numpy as np
 
 from ..codes import is456
 from . import combined as cb
+from . import raft as rf
 from .common import BAR_AREA, ceil_to, floor_to, slab_bars
 
 MAX_PAD = 3.0  # m; a larger isolated pad is not practical, so the footing is combined with a neighbour or flagged
@@ -295,6 +296,8 @@ class _Arrange:
     def design(self, kind: str, cids: list[str], ident: str, reason: str, fixed: dict | None = None) -> dict:
         cols = [self.loads[c] for c in cids]
         fixed = fixed or {}
+        if kind == "raft":
+            return rf.design_raft(self.basis, cols, fixed, self.plot, ident, reason)
         if kind == "strap":
             axis = cb._collinear(cols)
             if axis is None or len(cols) != 2:
@@ -312,9 +315,9 @@ class _Arrange:
             bad = next((c["text"] for c in rec["checks"] if not c["ok"] and not c.get("warn")), "its checks fail")
             return None, f"a {kind if kind != 'trap' else 'trapezoidal'} footing under {', '.join(cids)} was tried and fails: {bad}"
         short, long_ = sorted((rec["Bx"], rec["By"]))
-        if kind != "strap" and long_ > ASPECT_MAX * short:
+        if kind not in ("strap", "raft") and long_ > ASPECT_MAX * short:
             return None, (f"a combined footing under {', '.join(cids)} would be {long_:.1f} x {short:.1f} m, a strip rather than "
-                          "a footing: a raft or strip footing on springs (phase G) is needed")
+                          "a footing: a raft (fdn.raft.flat) is needed, or a strip footing on springs (phase G)")
         return rec, ""
 
     def _exterior(self, cols, axis):
@@ -336,11 +339,11 @@ class _Arrange:
                 groups.setdefault(ref["spec"], []).append(cid)
         for spec, cids in groups.items():
             ref = self.refs[cids[0]]
-            kind = {"fdn.combined.rect": "rect", "fdn.combined.trapezoidal": "trap", "fdn.strap": "strap"}[ref["type"]]
+            kind = {"fdn.combined.rect": "rect", "fdn.combined.trapezoidal": "trap", "fdn.strap": "strap", "fdn.raft.flat": "raft"}[ref["type"]]
             rec = self.design(kind, cids, ref["id"], "", ref.get("fixed", {}))
             members = [u for u in self.units if u["cols"][0] in cids]
             if _failed(rec):          # not designable (columns not in a line, no room, ...): flagged like a planned type, pads for reference
-                label = {"rect": "combined footing", "trap": "trapezoidal combined footing", "strap": "strap footing"}[kind]
+                label = {"rect": "combined footing", "trap": "trapezoidal combined footing", "strap": "strap footing", "raft": "raft"}[kind]
                 for u in members:
                     u["final"] = True
                     r = u["rec"]
@@ -354,12 +357,12 @@ class _Arrange:
                 continue
             self.replace(members, rec, eligible=False)
 
-    def replace(self, members, rec, eligible, auto_group=False):
+    def replace(self, members, rec, eligible, auto_group=False, auto=False):
         first = min(self.units.index(m) for m in members)
         for m in members:
             self.units.remove(m)
         self.units.insert(first, {"cols": list(rec["columns"]), "rec": rec, "eligible": eligible, "final": True,
-                                  "stuck": False, "auto_group": auto_group})
+                                  "stuck": False, "auto_group": auto_group, "auto": auto})
 
     # ---- the rules
     def mark(self, cids) -> str:
@@ -393,7 +396,7 @@ class _Arrange:
         rec["auto_reason"] = reason
         self.notes.append({"severity": "info", "code": "FDN-AUTO", "message": f"{rec['id']}: {reason}",
                            "where": ", ".join(rec["columns"])})
-        self.replace(members, rec, eligible=False, auto_group=rec["type"] != "fdn.strap")
+        self.replace(members, rec, eligible=False, auto_group=rec["type"] != "fdn.strap", auto=True)
 
     def combine_with_nearest(self, u, why: str, others) -> bool:
         """Combine pad u with the nearest column on a line (within COMBINED_MAX_SPAN): rectangular, or trapezoidal when
@@ -484,7 +487,9 @@ class _Arrange:
             if self.combine_with_nearest(u, why, [v for v in self.pad_units() if v is not u]):
                 changed = True
         # overlapping footings, as clusters; footings the engine has already combined join them
-        pu = self.pad_units() + [u for u in self.units if u["auto_group"] and u["final"]]
+        # (a strap the engine made joins a cluster only through a raft: a raft that has grown over it takes its columns in)
+        pu = self.pad_units() + [u for u in self.units if u["final"] and (u["auto_group"] or
+                                                                           (u.get("auto") and u["rec"]["type"] == "fdn.strap"))]
         parent = {id(u): id(u) for u in pu}
         by = {id(u): u for u in pu}
 
@@ -497,6 +502,8 @@ class _Arrange:
         for i, a in enumerate(pu):
             for b in pu[i + 1:]:
                 g = _gap(a["rec"], b["rec"])
+                if "fdn.strap" in (a["rec"]["type"], b["rec"]["type"]) and "fdn.raft.flat" not in (a["rec"]["type"], b["rec"]["type"]):
+                    continue
                 if g < COMBINE_GAP and not (a["auto_group"] and b["auto_group"] and g >= 0):
                     gaps[(id(a), id(b))] = g
                     parent[find(id(a))] = find(id(b))
@@ -513,7 +520,14 @@ class _Arrange:
             cols = [self.loads[c] for c in cids]
             why = None
             if cb._collinear(cols) is None:
-                why = f"footings {names} {_gap_text(g)} and their columns are not in a line: a raft is needed"
+                reason = (f"{len(cids)} columns not in a line, footings {names} {_gap_text(g)}: one raft under them "
+                          "(rigid method, IS 2950)")
+                new, bad = self.try_design("raft", cids, self.mark(cids), reason)
+                if new is not None:
+                    self.merge(members, new, reason)
+                    changed = True
+                    continue
+                why = f"footings {names} {_gap_text(g)} and their columns are not in a line: a raft is needed ({bad})"
             else:
                 kind = self._combine_kind(cids)
                 if len(cids) == 2:
@@ -560,7 +574,7 @@ class _Arrange:
             why = u.get("stuck_why")
             if f["combined_with"]:
                 f["status"] = "flagged" if f["status"] == "flagged" else "combine"
-                cause = f"; {why}" if why else ("" if u["eligible"] else "; give these columns a combined footing type, or a raft (phase G)")
+                cause = f"; {why}" if why else ("" if u["eligible"] else "; give these columns a combined footing type, or a raft (fdn.raft.flat)")
                 f["checks"].append({"ok": False, "text": "overlaps or comes within 150 mm of " + ", ".join(f["combined_with"])
                                     + ": combined or raft footing required" + cause})
             if cross and f["type"] == "fdn.isolated.pad":
@@ -581,7 +595,8 @@ class _Arrange:
             notes.append({"severity": "warning", "code": "FDN-COMB",
                           "message": f"footings {', '.join(g)} overlap: design a combined footing or raft for this group",
                           "where": ", ".join(g)})
-        total = sum((f["quantities"]["plan_area"] if f.get("quantities") else f["Bx"] * f["By"]) for f in recs)
+        total = sum((f["quantities"]["plan_area"] if f.get("quantities") else f["Bx"] * f["By"]) for f in recs
+                    if f.get("type") != "fdn.raft.flat")
         xs = [c.x for c in self.model.scheme.columns]
         ys = [c.y for c in self.model.scheme.columns]
         plan_area = (max(xs) - min(xs)) * (max(ys) - min(ys))

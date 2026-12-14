@@ -18,7 +18,7 @@ file format, `plan2struct/frame@1`, so the same model can run through both.
 | `p2s-fem` | Frame element: stiffness, transformation, member loads (Gauss-Hermite), end releases by static condensation, internal forces at stations |
 | `p2s-solve` | faer wrappers: sparse Cholesky with AMD ordering, and the generalised eigenproblem with a diagonal mass |
 | `p2s-analysis` | Rigid diaphragm DOF map, assembly in reduced DOFs, linear static analysis, reactions, modal analysis with static condensation |
-| `p2s-verify` | 22 closed-form verification problems |
+| `p2s-verify` | 25 closed-form verification problems |
 | `p2s-cli` | The `p2s-core` binary: `run`, `verify`, `bench`, `gen-building` |
 | `p2s-codes` | IS 456 section design: steel and concrete stress, beam moment capacity by strain compatibility, column P-M interaction curves and the biaxial check |
 | `p2s-py` | The Python extension `p2s_core` (PyO3, built with maturin): `solve`, `modal`, `Recovery`, `is456`, `verify` |
@@ -130,9 +130,12 @@ equivalent static seismic, accidental torsion) with its stiffness set.
 
 ## Results so far
 
-**Verification.** 22 of 22 closed-form problems pass (`reports/verification.md`). Twenty are
-exact to machine precision (about 1e-15). The two that idealise a floor as a very stiff beam
+**Verification.** 25 of 25 closed-form problems pass (`reports/verification.md`). Twenty-three are
+exact to machine precision (1e-13 or better). The two that idealise a floor as a very stiff beam
 (V16 portal sway and V19 two-storey shear building) are within 6e-6. The pass mark is 1e-3.
+V23 to V25 are the elastic supports: a column on a vertical spring, a cantilever on a rotational
+spring, and a free beam on uniform springs (`Model.springs`, a stiffness per DOF at a node; a
+held DOF overrides its spring; phase G1).
 
 **Parity with Python.** On the G+4 sample (180 nodes, 385 members, 5 diaphragms, 8 load
 cases), displacements, end forces, reactions, periods and mass participation agree within
@@ -161,7 +164,7 @@ with results identical to the scan (`tests/test_joint_beams.py`).
 
 | Criterion | Status |
 |---|---|
-| 20 closed-form problems within 0.1 % | Met: 22 problems, largest error 5.7e-6 |
+| 20 closed-form problems within 0.1 % | Met: 25 problems, largest error 5.7e-6 |
 | At least 5 times faster than SciPy | Met: 27 to 57 times |
 | The Python engine's 86 tests pass on the Rust solver | Met: all 86, plus 13 new tests (99 in all), pass with `P2S_SOLVER=rust` |
 

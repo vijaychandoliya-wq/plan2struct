@@ -26,6 +26,9 @@ Engine p2s-core 0.1.0. Pass mark: every check within 0.1 %.
 | V20 | Inclined cantilever, local axes | Roark 8.1 case 1a | 2 | 1.7e-14 | pass |
 | V21 | Cantilever, uniform distributed torque | tL2 / 2GJ | 2 | 1.3e-16 | pass |
 | V22 | 3D frame equilibrium, all six components | statics | 6 | 2.8e-15 | pass |
+| V23 | Column on a vertical spring, axial load | u = P / k | 3 | 4.5e-15 | pass |
+| V24 | Cantilever on a rotational spring, tip load | Roark 8.1 case 1a + theta = M / k | 3 | 4.3e-16 | pass |
+| V25 | Free beam on uniform springs, uniform load | w / k, no bending | 3 | 1.9e-13 | pass |
 
 ## Checks
 
@@ -94,3 +97,12 @@ Engine p2s-core 0.1.0. Pass mark: every check within 0.1 %.
 | V22 | sum Mx | 0.000000e0 | -3.126388e-13 | 2.8e-15 |
 | V22 | sum My | 0.000000e0 | 2.842171e-13 | 2.5e-15 |
 | V22 | sum Mz | 0.000000e0 | -2.131628e-13 | 1.9e-15 |
+| V23 | foot settlement | -2.500000e-3 | -2.500000e-3 | 3.8e-15 |
+| V23 | head settlement | -2.660000e-3 | -2.660000e-3 | 3.7e-15 |
+| V23 | spring force (reaction Fz) | 2.000000e2 | 2.000000e2 | 4.5e-15 |
+| V24 | foot rotation magnitude | 7.500000e-4 | 7.500000e-4 | 4.3e-16 |
+| V24 | tip drift = flexure + rigid rotation | 7.050000e-3 | 7.050000e-3 | 0.0e0 |
+| V24 | spring moment (reaction My) | 4.500000e1 | 4.500000e1 | 1.6e-16 |
+| V25 | mid settlement | -4.000000e-3 | -4.000000e-3 | 1.3e-13 |
+| V25 | end settlement | -4.000000e-3 | -4.000000e-3 | 1.9e-13 |
+| V25 | beam moment | 0.000000e0 | 1.647361e-12 | 1.8e-14 |

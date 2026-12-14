@@ -93,6 +93,12 @@ export interface DesignBasis {
   force_coefficient: number;
   sbc: number;
   sbc_seismic_increase: number;
+  /** phase G1: subgrade modulus of a 300 mm plate, kN/m³ (IS 2950 App. B); 0 or absent = derived from the SBC and marked assumed */
+  ks?: number;
+  /** phase G1: how ks scales with the foundation width, and which IS 1904 settlement limits apply */
+  soil_kind?: 'granular' | 'cohesive' | (string & {});
+  /** phase G1: analyse the building on soil springs under the columns, from the footing sizes, instead of fixed bases */
+  soil_springs?: boolean;
   fck_beam: number;
   fck_column: number;
   fck_slab: number;
@@ -508,6 +514,33 @@ export interface SlabStrip {
   governing: { sag: string[]; hog: string[] };
 }
 
+/** A raft designed by the rigid method (phase G1): detail.raft of a fdn.raft.flat footing. */
+export interface RaftStrip {
+  /** The coordinate of the column line the strip runs along (m), its width (m) and the columns on it. */
+  line: number;
+  width: number;
+  columns: string[];
+  /** Largest sagging (bottom tension) and hogging (top tension) moment of the strip, kN·m. */
+  Mpos: number;
+  Mneg: number;
+  [extra: string]: unknown;
+}
+
+export interface RaftDetail {
+  method: 'rigid' | (string & {});
+  /** m: how far the raft edge stands out from the outer column faces */
+  projection: number;
+  /** mm: effective depth in each direction */
+  d: { x: number; y: number };
+  strips: { x: RaftStrip[]; y: RaftStrip[] };
+  /** mm² per metre width and the governing moments per metre, kN·m/m, for each direction */
+  steel: Record<'x' | 'y', { bottom: number; top: number; Mbot: number; Mtop: number }>;
+  /** [diameter mm, spacing mm] of the bars on each face */
+  bars: Record<'x' | 'y', { bottom: [number, number]; top: [number, number] }>;
+  settlement: { average: number; max: number; limit: number; tilt: number; limit_tilt: number; ks: number; ks_plate: number; assumed: boolean };
+  rigidity: { spacing: number; limit: number; lambda: number; rigid: boolean };
+}
+
 export interface Footing extends Typed {
   id: string;
   column: string;
@@ -541,6 +574,8 @@ export interface Footing extends Typed {
   pressure?: { q_max: number; q_min: number; uniform?: boolean; combo?: string };
   /** Strap footing: R1, R2 (kN), e and l (m). Combined footing: the load each column delivers. */
   reactions?: Record<string, unknown>;
+  /** Design detail by type: combined and strap footings carry their bars here, a raft carries `raft`. */
+  detail?: { raft?: RaftDetail; [extra: string]: unknown };
 }
 
 export interface ScwbJoint {

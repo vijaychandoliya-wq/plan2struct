@@ -22,6 +22,10 @@ def to_dict(frame: Frame, cases: list[tuple[LoadCase, bool]]) -> dict:
         "schema": SCHEMA,
         "nodes": [[float(v) for v in p] for p in frame.xyz],
         "fixed": sorted(int(n) for n in frame.fixed),
+        **({"restraints": [{"node": int(n), "dofs": [bool(x) for x in d]} for n, d in sorted(frame.restraints.items())]}
+           if frame.restraints else {}),
+        **({"springs": [{"node": int(n), "k": [float(x) for x in k]} for n, k in sorted(frame.springs.items())]}
+           if frame.springs else {}),
         "elements": [_element(el) for el in frame.elements],
         "diaphragms": [
             {"name": d.name, "z": float(d.z), "nodes": [int(n) for n in d.nodes],
@@ -70,12 +74,14 @@ def loads(text: str, solver: str | None = None) -> tuple[Frame, list[tuple[LoadC
     d = json.loads(text)
     if d.get("schema") != SCHEMA:
         raise ValueError(f"unsupported schema {d.get('schema')!r}; expected {SCHEMA!r}")
-    if d.get("restraints"):
-        raise ValueError("the Python Frame supports fully fixed supports only")
     f = Frame(solver=solver)
     for x, y, z in d["nodes"]:
         f.node(x, y, z)
     f.fixed.update(d.get("fixed", []))
+    for r in d.get("restraints", []):
+        f.restrain(r["node"], r["dofs"])
+    for sp_ in d.get("springs", []):
+        f.spring(sp_["node"], sp_["k"])
     for el in d["elements"]:
         r = el.get("releases")
         rel = Releases(tuple(bool(x) for x in r.get("start", [False] * 6)),

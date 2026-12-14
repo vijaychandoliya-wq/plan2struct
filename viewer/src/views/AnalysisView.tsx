@@ -18,6 +18,7 @@ function basisRows(b: DesignBasis): [ReactNode, ReactNode][] {
     ['Frame type (for Ta)', u(b.frame_type)],
     ['Basic wind speed, terrain, Cf', `${u(b.basic_wind_speed, 'm/s')}, category ${u(b.terrain)}, ${u(b.force_coefficient)}`],
     ['Net SBC (seismic increase)', `${u(b.sbc, 'kN/m²')} (+${fmt((b.sbc_seismic_increase ?? 0) * 100, 0)} %)`],
+    ['Soil: subgrade modulus ks, kind, base model', `${b.ks ? `${u(b.ks, 'kN/m³')} (plate)` : 'derived from the SBC (assumed)'}, ${u(b.soil_kind ?? 'granular')}, ${b.soil_springs ? 'springs under the columns' : 'fixed bases'}`],
     ['Foundation depth, min footing thickness', `${u(b.foundation_depth, 'm')}, ${u(b.footing_thickness_min, 'm')}`],
     ['Floor finish / terrace finish / sunk fill / stair', `${b.floor_finish} / ${b.terrace_finish} / ${b.sunk_fill} / ${b.stair_dead} kN/m²`],
     ['Wall material', u(b.wall_material)],

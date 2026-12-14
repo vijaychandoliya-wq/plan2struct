@@ -17,6 +17,9 @@ class DesignBasis:
     force_coefficient: float = 1.2         # IS 875-3 Fig 4, engineer to confirm
     sbc: float = 150.0                     # net safe bearing capacity, kN/m2
     sbc_seismic_increase: float = 0.25     # IS 1893 Table 1, engineer to confirm
+    ks: float = 0.0                        # subgrade modulus of a 300 mm plate, kN/m3 (IS 2950 App. B); 0 = derived from the SBC and marked assumed
+    soil_kind: str = "granular"            # granular | cohesive: how ks scales with the width of the foundation, and the IS 1904 settlement limits
+    soil_springs: bool = False             # analyse the building on springs under the columns (from the footing sizes) instead of fixed bases
     fck_beam: float = 25.0
     fck_column: float = 25.0
     fck_slab: float = 25.0

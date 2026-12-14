@@ -341,17 +341,45 @@
    "family": "footing",
    "label": "Raft, flat plate",
    "group": "Raft",
-   "status": "planned",
+   "status": "designed",
    "target": "designed",
    "phase": "G",
-   "params": [],
+   "params": [
+    {
+     "name": "D",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 2000,
+     "choices": [],
+     "help": "from punching, one-way shear and bending; the engine grows it in 50 mm steps up to 1.5 m",
+     "clause": "IS 456 cl 31.6, 40, 34.2",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "proj",
+     "label": "Projection beyond the columns",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.15,
+     "max": 3.0,
+     "choices": [],
+     "help": "how far the raft edge stands out from the outer column faces on the side nearer the load resultant (the other side is extended so the raft is centred on the resultant); grown from 0.3 m until the soil bears, within the plot",
+     "clause": "IS 2950 cl 5.1",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
    "shapes": [],
    "codes": [
-    "IS 2950 (Part 1):1981",
-    "IS 1904:1986"
+    "IS 2950 (Part 1):1981 cl 5.1.1, App. B, C",
+    "IS 1904:1986 Table 1",
+    "IS 456:2000 cl 31.6, 34, 40"
    ],
    "analysis": "springs",
-   "summary": "Slab under the whole building",
+   "summary": "Slab under the columns by the rigid (conventional) method: linear soil pressure, strips between the column lines, settlement against IS 1904. A flexible raft (plate on springs) is not designed yet",
    "rules": [
     "all_columns"
    ]

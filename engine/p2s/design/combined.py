@@ -452,7 +452,7 @@ def design_combined(basis, cols, kind: str, fixed: dict, plot, ident: str, reaso
     axis = _collinear(cols)
     if axis is None:
         return _not_designed(cols, ident, "the columns are not in one line: a combined footing under them "
-                             "needs a raft (phase G); the figures shown are the pads")
+                             "needs a raft (fdn.raft.flat); the figures shown are the pads")
     s = _axes(cols, axis)[0]
     order = np.argsort(s)
     cols = [cols[i] for i in order]

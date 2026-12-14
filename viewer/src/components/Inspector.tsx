@@ -462,6 +462,23 @@ function footingReactionRows(f: Footing): [ReactNode, ReactNode][] {
   ];
 }
 
+/** A raft states the method, the soil data it used, the settlement against the IS 1904 limit and its steel per direction. */
+function raftRows(f: Footing): [ReactNode, ReactNode][] {
+  const r = f.detail?.raft;
+  if (!r) return [];
+  const bars = (b: [number, number] | undefined) => (b ? `${b[0]} @ ${fmtInt(b[1])}` : '–');
+  const s = r.settlement;
+  return [
+    ['Method', `Rigid (conventional, IS 2950): linear soil pressure, strips between the column lines as free beams; projection ${fmt(r.projection, 2)} m`],
+    ['Effective depth d (X, Y)', `${fmtInt(r.d.x)}, ${fmtInt(r.d.y)} mm`],
+    ['Steel along X', `bottom ${bars(r.bars.x?.bottom)}, top ${bars(r.bars.x?.top)} (M ${fmt(r.steel.x.Mbot, 0)} / ${fmt(r.steel.x.Mtop, 0)} kN·m per m)`],
+    ['Steel along Y', `bottom ${bars(r.bars.y?.bottom)}, top ${bars(r.bars.y?.top)} (M ${fmt(r.steel.y.Mbot, 0)} / ${fmt(r.steel.y.Mtop, 0)} kN·m per m)`],
+    ['Settlement', `${fmt(s.average, 1)} mm average, ${fmt(s.max, 1)} mm largest (limit ${fmt(s.limit, 0)} mm, IS 1904)${s.assumed ? ' · soil data assumed' : ''}`],
+    ['Subgrade modulus ks', `${fmtInt(s.ks)} kN/m³ at this width (plate value ${fmtInt(s.ks_plate)}${s.assumed ? ', derived from the SBC' : ''})`],
+    ['Rigidity', `${r.rigidity.rigid ? 'rigid' : 'flexible'}: largest column spacing ${fmt(r.rigidity.spacing, 2)} m against 1.75/λ = ${fmt(r.rigidity.limit, 2)} m`],
+  ];
+}
+
 function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) => void }) {
   return (
     <>
@@ -484,6 +501,7 @@ function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) =>
               ? ([['Strap beam', `${fmtInt(f.strap.b * 1000)} × ${fmtInt(f.strap.D)} mm, ${fmt(Math.hypot(f.strap.x2 - f.strap.x1, f.strap.y2 - f.strap.y1), 2)} m between the columns`]] as [ReactNode, ReactNode][])
               : []),
             ...footingReactionRows(f),
+            ...raftRows(f),
             ...(f.pressure
               ? ([['Soil pressure (DL+LL)', f.pressure.uniform
                   ? `${fmt(f.pressure.q_max, 1)} kN/m², uniform`

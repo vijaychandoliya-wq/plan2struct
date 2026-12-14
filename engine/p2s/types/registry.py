@@ -116,6 +116,14 @@ _STRAP = (
     _p("strap_b", "Strap width", "m", min=0.3, max=1.5, help="width of the strap beam; at least the column width"),
     _p("strap_D", "Strap depth", "mm", min=300, max=2000, help="about span / 10; the strap is a beam and does not bear on the soil", clause="IS 456 cl 22-26"),
 )
+_RAFT = (
+    _p("D", "Thickness", "mm", min=300, max=2000, help="from punching, one-way shear and bending; the engine grows it in 50 mm steps up to 1.5 m",
+       clause="IS 456 cl 31.6, 40, 34.2"),
+    _p("proj", "Projection beyond the columns", "m", min=0.15, max=3.0,
+       help="how far the raft edge stands out from the outer column faces on the side nearer the load resultant (the other side is "
+            "extended so the raft is centred on the resultant); grown from 0.3 m until the soil bears, within the plot",
+       clause="IS 2950 cl 5.1"),
+)
 _SLAB_T = (_p("t", "Thickness", "mm", min=100, max=300, help="one thickness per floor level", clause="IS 456 cl 23.2.1"),)
 _SLAB_PANEL = _SLAB_T + (
     _p("sunk", "Sunk depth", "mm", min=0, max=600,
@@ -150,8 +158,11 @@ TYPES: tuple[MemberType, ...] = (
                codes=("IS 456:2000 cl 34.2.3.2", "IS 1904:1986 cl 7.2"), summary="Continuous strip under a load-bearing wall"),
     MemberType("fdn.strip.column", "footing", "Strip under a column line", "Strip", phase="G", analysis="springs",
                codes=("IS 456:2000 cl 34",), summary="Continuous footing under closely spaced columns, on springs", rules=("two_or_more_columns",)),
-    MemberType("fdn.raft.flat", "footing", "Raft, flat plate", "Raft", phase="G", analysis="springs",
-               codes=("IS 2950 (Part 1):1981", "IS 1904:1986"), summary="Slab under the whole building", rules=("all_columns",)),
+    MemberType("fdn.raft.flat", "footing", "Raft, flat plate", "Raft", status="designed", phase="G", analysis="springs",
+               params=_RAFT, codes=("IS 2950 (Part 1):1981 cl 5.1.1, App. B, C", "IS 1904:1986 Table 1", "IS 456:2000 cl 31.6, 34, 40"),
+               designer="p2s.design.footings:design_footings",
+               summary="Slab under the columns by the rigid (conventional) method: linear soil pressure, strips between the column lines, "
+                       "settlement against IS 1904. A flexible raft (plate on springs) is not designed yet", rules=("all_columns",)),
     MemberType("fdn.raft.beam_slab", "footing", "Raft, beam and slab", "Raft", phase="G", analysis="springs",
                codes=("IS 2950 (Part 1):1981",), summary="Raft stiffened with beams on the column lines", rules=("all_columns",)),
     MemberType("fdn.pile.cap", "footing", "Piles and pile cap", "Deep", phase="G", analysis="springs",

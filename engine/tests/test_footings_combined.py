@@ -387,11 +387,14 @@ def test_a_group_of_columns_not_in_a_line_is_flagged_not_hidden(scenario):
     assert len({f["id"] for f in r["footings"]}) == len(r["footings"])
 
 
-def test_overlapping_columns_not_in_a_line_stay_flagged_for_a_raft(scenario):
-    """At SBC 70 the pads of a grid cluster overlap along both axes: no single combined footing fits them."""
+def test_overlapping_columns_not_in_a_line_become_a_raft_and_what_no_raft_fits_stays_flagged(scenario):
+    """At SBC 70 the pads of a grid cluster overlap along both axes: the engine makes a raft of the cluster it can, and the
+    rest of the building, which no raft fits within the plot at this bearing, stays flagged."""
     _, r = scenario("sbc70", _sbc(70))
-    hits = [f for f in r["footings"] if any("not in a line: a raft is needed" in c["text"] for c in f["checks"])]
-    assert hits and all(f["status"] == "combine" and f["type"] == "fdn.isolated.pad" for f in hits)
+    rafts = [f for f in r["footings"] if f["type"] == "fdn.raft.flat"]
+    assert rafts and all(len(f["columns"]) > 2 and f["type_source"] == "auto" and "one raft under them" in f["type_reason"] for f in rafts)
+    flagged = [f for f in r["footings"] if f["status"] == "combine"]
+    assert flagged and all(any("combined or raft footing required" in c["text"] for c in f["checks"]) for f in flagged)
     assert any(n["code"] == "FDN-COMB" for n in r["notes"]) and any(n["code"] == "FDN-RAFT" for n in r["notes"])
 
 
@@ -412,7 +415,7 @@ def test_catalogue_marks_the_three_types_designed_with_their_params():
         t = REGISTRY[key]
         assert t.status == "designed" and t.designer == "p2s.design.footings:design_footings"
         assert {p.name for p in t.params} == params
-    for key in ("fdn.isolated.sloped", "fdn.isolated.stepped", "fdn.strip.wall", "fdn.strip.column", "fdn.raft.flat"):
+    for key in ("fdn.isolated.sloped", "fdn.isolated.stepped", "fdn.strip.wall", "fdn.strip.column"):
         assert REGISTRY[key].status == "planned"
 
 

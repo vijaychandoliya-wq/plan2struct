@@ -364,6 +364,9 @@ def footings(bbs: BBS, job):
         if kind == "fdn.strap" and f.get("strap"):
             _strap_footing(bbs, f, c, fck)
             continue
+        if kind == "fdn.raft.flat" and ((f.get("detail") or {}).get("raft") or {}).get("bars"):
+            _raft_footing(bbs, f, c, fck)
+            continue
         if kind != "fdn.isolated.pad" and (f.get("bars") or {}).get("detail"):
             _combined_footing(bbs, f, c, fck)
             continue
@@ -376,6 +379,23 @@ def footings(bbs: BBS, job):
             n = math.floor((across * 1000 - 2 * c) / sp) + 1
             bbs.add("Footing", member, "Foundation", f"bottom mesh bars along {axis.upper()}", "U, two 90° bends",
                     dia, n, span - 2 * c + 2 * leg - 2 * 2 * dia, fck, laps_ok=False)
+
+
+def _raft_footing(bbs, f, c, fck):
+    """A raft: a mesh on each face in each direction, bars cover to cover with 90 deg legs (so the 'U' bars of the pads);
+    the same mesh over the whole raft, from the governing strip. Laps and curtailment are for the detailer."""
+    member = f["id"]
+    bars = f["detail"]["raft"]["bars"]
+    for axis, across, span in (("x", f["By"], f["Bx"]), ("y", f["Bx"], f["By"])):
+        for face in ("bottom", "top"):
+            b = (bars.get(axis) or {}).get(face)
+            if not b:
+                continue
+            dia, sp = b[0], b[1]
+            leg = max(12 * dia, 150.0)
+            n = math.floor((across * 1000 - 2 * c) / sp) + 1
+            bbs.add("Footing", member, "Foundation", f"{face} bars along {axis.upper()} ({dia} @ {sp:.0f})", "U, two 90° bends",
+                    dia, n, span * 1000 - 2 * c + 2 * leg - 2 * 2 * dia, fck, laps_ok=True)
 
 
 def _link_length(b, h, dia, c):

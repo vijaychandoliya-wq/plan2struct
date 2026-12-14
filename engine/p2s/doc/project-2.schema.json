@@ -750,7 +750,7 @@
     },
     "basis": {
       "additionalProperties": true,
-      "description": "overrides of the design basis: zone, soil, importance, response_reduction, frame_type, basic_wind_speed, terrain, force_coefficient, sbc, sbc_seismic_increase, fck_beam, fck_column, fck_slab, fck_footing, fy, exposure, cover_slab, cover_beam, cover_column, cover_footing, floor_finish, terrace_finish, sunk_fill, sunk_density, stair_dead, wall_material, open_storey_factor, max_span, foundation_depth, footing_thickness_min, min_column, joint_shear",
+      "description": "overrides of the design basis: zone, soil, importance, response_reduction, frame_type, basic_wind_speed, terrain, force_coefficient, sbc, sbc_seismic_increase, ks, soil_kind, soil_springs, fck_beam, fck_column, fck_slab, fck_footing, fy, exposure, cover_slab, cover_beam, cover_column, cover_footing, floor_finish, terrace_finish, sunk_fill, sunk_density, stair_dead, wall_material, open_storey_factor, max_span, foundation_depth, footing_thickness_min, min_column, joint_shear",
       "title": "Basis",
       "type": "object"
     },
