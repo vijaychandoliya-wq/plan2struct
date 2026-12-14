@@ -11,16 +11,18 @@ from . import types
 from .analysis.build import build_model
 from .analysis.run import analyse
 from .design.common import combos
+from .design.lintels import design_lintels
 from .frame import MIN_STRUCTURE_WALL, check, errors, floors, generate_checked, scheme_from_structure  # noqa: F401
 from .project import load
 from .scheme import preliminary_column_sizes
 
 LIMITATIONS = [
     "Floors are rigid diaphragms; the plinth level is not.",
-    "Members are modelled on centre-lines without rigid end zones; beam-column joint shear (IS 13920 cl 9) is not checked.",
+    "Members are modelled on centre-lines without rigid end zones. Beam-column joint shear is checked (IS 13920 cl 9, beam bars at 1.25 fy); the column's confining hoops are taken through the joint, not designed separately.",
     "Masonry infill is a load only; its stiffness and the strut action on columns are not modelled.",
-    "Beams are designed as rectangular sections at the faces of supports; T-beam action is ignored.",
-    "Imposed load is applied on all spans together; pattern loading (IS 456 cl 22.4.1) is not run.",
+    "Beams are rectangular at the faces of supports and in hogging; T and L action is used for midspan sagging only, and the frame is analysed with the web section (the flange's extra stiffness is reported, not applied).",
+    "Live-load patterns (IS 456 cl 22.4.1) are run for beams where imposed load is over 3/4 of dead load; columns, footings and slabs use the full imposed load on every span.",
+    "Lintels over wall openings are simply supported RC beams in the wall, loaded by their own weight and the masonry in a 60 degree triangle over the opening (dead load only); sunshades (chajja) and loads from above the frame beam are not designed.",
     "Accidental torsion is applied as a static case at +/-0.05 b; the 1.5 amplification of the design eccentricity for static analysis is not applied separately.",
     "Wind is along-wind static pressure only (IS 875-3); no dynamic or interference effects.",
     "Footing bases are fixed at the top of footing; soil-structure interaction is not modelled.",
@@ -56,6 +58,7 @@ class Job:
     doc: object = None                                  # the project document (p2s.doc.ProjectDoc)
     types: dict = field(default_factory=dict)           # family -> types.Assignment
     member_types: dict = field(default_factory=dict)    # "family:mark" -> types.Assignment, for members the user typed and footings the engine grouped
+    lintels: list = field(default_factory=list)         # simply supported RC lintels over wall openings (not frame members)
 
 
 def _open_storey(project) -> dict | None:
@@ -202,6 +205,11 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
                 bm.overrides[lvl] = (nb, nD)
             grown.add(bid)
             changes.append(f"{bm.id}{'@' + lvl if lvl else ''} -> {nb * 1000:.0f}x{nD * 1000:.0f}")
+        hints = {}                              # sizes (m) that clear a failing beam-column joint, per column
+        for cd in cols.values():
+            if cd.get("grow_to"):
+                h0 = hints.get(cd["id"], (0.0, 0.0))
+                hints[cd["id"]] = (max(h0[0], cd["grow_to"][0]), max(h0[1], cd["grow_to"][1]))
         for cd in cols.values():
             if cd["resize"] and cd["id"] not in grown:
                 c = cols_by_id[cd["id"]]
@@ -219,6 +227,12 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
                     c.b = round(c.b + 0.05, 3)
                 else:
                     continue
+                if c.shape != "circle" and cd["id"] in hints:      # joint shear: go straight to a size that passes
+                    hb, hd = hints[cd["id"]]
+                    if "b" not in c.fixed:
+                        c.b = max(c.b, round(hb, 3))
+                    if "d" not in c.fixed:
+                        c.d = max(c.d, round(hd, 3))
                 grown.add(cd["id"])
                 changes.append(f"{c.id} -> {c.b * 1000:.0f}x{c.d * 1000:.0f}")
         new_t = dict(model.slab_t)
@@ -236,6 +250,7 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
         if not changes:
             break
     footings, fnotes = design["footing"](model, res)
+    lintels = design_lintels(model)
     notes = [dict(n, source="drawing") for name, p in project.plans.items() for n in
              ({"severity": "warning", "code": "DWG", "message": f"{name}: {w}", "where": name} for w in p.warnings)]
     notes += scheme.notes + model.notes + fnotes
@@ -244,11 +259,15 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
                       "message": f"{open_storey['storey']} storey has {open_storey['wall_ratio'] * 100:.0f} % of the walls of the storey above "
                                  f"(open/stilt storey): its columns and the beams at {open_storey['top']} use "
                                  f"{project.basis.open_storey_factor} x seismic forces (IS 1893 cl 7.10, engineer to confirm)"})
+    if not project.basis.joint_shear:
+        notes.append({"severity": "warning", "code": "JOINT-OFF",
+                      "message": "the beam-column joint shear check (IS 13920 cl 9) is switched off in the design basis (joint_shear = false): "
+                                 "the joints are not checked and no column was enlarged for them"})
     if history[-1]["changes"]:
         notes.append({"severity": "warning", "code": "ITER",
                       "message": f"sizes were still changing after {max_iter} iterations; rerun or resize manually"})
     member_types = _flag_types(doc, scheme, family_types, beams, cols, slabs, footings)
     job = Job(project, scheme, model, res, beams, cols, scwb, slabs, footings, notes, history, open_storey,
-              doc=doc, types=family_types, member_types=member_types)
+              doc=doc, types=family_types, member_types=member_types, lintels=lintels)
     job.seconds = time.time() - t0
     return job

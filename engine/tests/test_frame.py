@@ -133,7 +133,8 @@ CASES = {
     "PARAM-RANGE": lambda st: st["columns"]["C1"].update(params={"b": 0.1}),
     "PARAM-VALUE": lambda st: st["columns"]["C1"].update(params={"b": "wide"}),
     "PARAM-CHOICE": lambda st: st["beams"]["B1"].update(params={"end_a": "fixed"}),
-    "PARAM-PLANNED": lambda st: st["beams"]["B1"].update(params={"role": "lintel"}),
+    "PARAM-PLANNED": lambda st: st["footings"]["F1"].update(type="fdn.pile.cap", params={"pile": "bored"}),
+    "ROLE-GROUP": lambda st: st["beams"]["B1"].update(params={"role": "plinth"}),
     "GEO-SKEW": lambda st: st["beams"]["B1"].update(y2=11.5),
     "GEO-CLOSE": lambda st: st["columns"].update(C99={"x": 0.2, "y": 12.0, "b": 0.3, "d": 0.3}),
     "GEO-SPLIT": lambda st: st["columns"].update(C99={"x": 1.75, "y": 12.0, "b": 0.3, "d": 0.3}),
@@ -150,6 +151,15 @@ CASES = {
         B99={"x1": 0.0, "y1": 13.5, "x2": 1.5, "y2": 13.5, "b": 0.23, "D": 0.4, "params": {"end_a": "pinned"}}),
 }
 WARNINGS = {"TYPE-PLANNED", "PARAM-PLANNED", "GEO-ALONE", "GEO-FREE", "GEO-CROSS"}
+
+
+def test_roles_that_match_their_level_pass(framed):
+    def edit(st):
+        st["beams"]["B1"].update(params={"role": "spandrel"})
+        st["beams"]["B2"].update(params={"role": "tie"})
+        pl = next(k for k, b in st["beams"].items() if b["group"] == "plinth")
+        st["beams"][pl].update(params={"role": "plinth"})
+    assert not [c for c in _codes(framed, edit) if c.startswith("ROLE") or c.startswith("PARAM")]
 
 
 def test_a_pin_on_a_column_and_a_declared_tip_pass(framed):

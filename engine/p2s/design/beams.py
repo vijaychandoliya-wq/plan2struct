@@ -7,6 +7,7 @@ import math
 import numpy as np
 
 from ..codes import flange as flg, is456, is13920
+from . import roles
 from .common import BAR_AREA, ceil_to, choose_bars, envelope, floor_to
 
 LINK = 8
@@ -105,13 +106,13 @@ def _gross_inertia(bf, bw, Df, D):
     return bw * D ** 3 / 12 + a1 * (y1 - yc) ** 2 + (bf - bw) * Df ** 3 / 12 + a2 * (y2 - yc) ** 2
 
 
-def _flange_section(key, bm, model, ends, support, Lc, b, D, d):
+def _flange_section(key, bm, model, ends, support, Lc, b, D, d, role="floor"):
     """The T or L section a beam acts as in sagging (IS 456 cl 23.1.2), or None for a rectangle: {kind, bf, Df,
     l0, why}. The slab around the beam decides the kind; the beam's `flange` setting can switch it off or ask for
     an L where a T would fit, never claim a flange the slab geometry does not give."""
     want = getattr(bm, "flange", "auto")
     level = key.split(":")[0]
-    if want == "none" or bm.group != "floor" or support == "cantilever":
+    if want == "none" or bm.group != "floor" or support == "cantilever" or role == "tie":
         return None
     sides = _slab_sides(bm, model, level)
     if not sides:
@@ -201,8 +202,21 @@ def design_beam(key: str, bm, e: int, model, res, cmb: list[dict], chain: dict |
     Tu = float(T.max())
     Mt = Tu * (1 + D / b) / 1.7 if Tu > 1e6 else 0.0
     tors = Mt > 0
+    # equilibrium torsion (a slab hangs off the beam with no back-span to take its moment) cannot be redistributed;
+    # compatibility torsion comes from the frame's own stiffness and is cracked away (cl 41.1)
+    eq_t = model.eq_torque.get(e, 0.0)
+    role, role_why = roles.resolve(bm, model.scheme.panels, hung=eq_t > 0)
+    tors_kind = "equilibrium" if eq_t > 0 else "compatibility"
+    if tors:
+        why = ("a cantilever slab hangs on it with no back-span to carry its moment (equilibrium torsion, cl 41.1)"
+               if eq_t > 0 else
+               "it comes from the frame's own compatibility, with the torsional stiffness cracked to 0.10 GJ (cl 41.1)")
+        checks.append({"ok": True, "text": (
+            f"torsion Tu {Tu / 1e6:.1f} kNm, {why}; designed for equivalent shear Ve = Vu + 1.6 Tu/b and moment "
+            f"Me = Mu + Tu (1 + D/b)/1.7, closed stirrups (IS 456 cl 41.3, 41.4, 26.5.1.7)"
+            + (f"; {role} beam" if role == "spandrel" else ""))})
 
-    fl = _flange_section(key, bm, model, ends, support, Lc, b, D, d)
+    fl = _flange_section(key, bm, model, ends, support, Lc, b, D, d, role)
     kf = is456.kf_flanged(b, fl["bf"]) if fl else 1.0
     mlim_rect = is456.mu_lim(fck, fy, b, d)
     mlim_sag = flg.mu_lim_flanged(fck, fy, fl["bf"], b, fl["Df"], d) if fl else mlim_rect
@@ -366,6 +380,7 @@ def design_beam(key: str, bm, e: int, model, res, cmb: list[dict], chain: dict |
 
     return {
         "key": key, "id": bm.id, "level": key.split(":")[0], "line": bm.line, "group": bm.group,
+        "role": role, "role_why": role_why, "torsion_kind": tors_kind if tors else None,
         "ends": list(ends), "support": support, "pattern": pattern, "flange": flange,
         "b": b, "D": D, "d": d, "L": model.frame.length(e) * 1000, "Lc": Lc,
         "x1": bm.x1, "y1": bm.y1, "x2": bm.x2, "y2": bm.y2,

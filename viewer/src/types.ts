@@ -113,6 +113,8 @@ export interface DesignBasis {
   foundation_depth: number;
   footing_thickness_min: number;
   min_column: [number, number];
+  /** phase F2: IS 13920 cl 9 joint shear check, and column growth to pass it */
+  joint_shear?: boolean;
   [extra: string]: unknown;
 }
 
@@ -256,6 +258,67 @@ export interface ColumnStorey {
   loading?: LoadingClass | null;
   /** results@2: IS 456 cl 25.1.2, from either axis */
   slender?: boolean;
+  /** phase F2: the joint at the top of this storey, one row per axis of beams that frame into it (IS 13920 cl 9) */
+  joint_shear?: JointShear[];
+}
+
+export interface JointShear {
+  /** "Level:ColumnId" of the joint, and the level */
+  joint: string;
+  level: string;
+  /** direction of the beams, as for the strong column / weak beam rows */
+  dir: 'X' | 'Y' | (string & {});
+  /** kN: shear across the joint, and the strength of its concrete */
+  Vj: number;
+  Vc: number;
+  ratio: number;
+  ok: boolean;
+  /** faces of the joint confined by beams, and the coefficient of sqrt(fck) Aej that gives */
+  faces: number;
+  coef: number;
+  /** mm: effective breadth of the joint, column depth along the beams, effective area */
+  bj: number;
+  wj: number;
+  Aej: number;
+  /** kN: pull of the beam bars at 1.25 fy, and the column shear taken off it */
+  T: number;
+  Vcol: number;
+  sway: string;
+}
+
+/** A lintel over a wall opening (phase F2). Not a frame member: simply supported in the wall. */
+export interface Lintel {
+  id: string;
+  /** plan sheet the wall is on, and the levels whose walls it serves */
+  plan: string;
+  levels: string[];
+  kind: string;
+  /** wall end points, and the opening along it: [x1, y1, x2, y2] in m */
+  wall: [number, number, number, number];
+  line: [number, number, number, number];
+  /** mm */
+  wall_t: number;
+  span: number;
+  bearing?: number;
+  b: number;
+  D: number;
+  d?: number;
+  /** m: opening sill and head height; mm: wall above the head */
+  sill: number;
+  head: number;
+  h_above_head: number;
+  /** kN·m, kN */
+  Mu: number;
+  Vu: number;
+  R?: number;
+  bearing_stress?: number;
+  ast_req?: number;
+  ast_prov?: number;
+  util?: number;
+  text: { bottom: string; top: string; stirrups: string };
+  status: MemberStatus;
+  checks: Check[];
+  fail?: string;
 }
 
 export interface Column extends Typed {
@@ -377,7 +440,9 @@ export interface Beam extends Typed {
   shape?: { kind: 'rect'; b: number; D: number } | { kind: string; [k: string]: unknown };
   classification?: {
     continuity: 'continuous' | 'single span' | 'simply supported' | 'cantilever';
-    role: string;
+    role: 'floor' | 'plinth' | 'spandrel' | 'tie' | (string & {});
+    /** phase F2: why the beam has that role */
+    role_why?: string | null;
     /** end conditions at (x1, y1) and (x2, y2): rigid | pinned | free */
     ends?: ('rigid' | 'pinned' | 'free')[];
   };
@@ -589,9 +654,10 @@ export interface Summary {
     column_designs: number;
     slab_designs: number;
     footings: number;
+    lintels?: number;
     levels: number;
   };
-  fails: { beams: number; columns: number; slabs: number; footings: number };
+  fails: { beams: number; columns: number; slabs: number; footings: number; lintels?: number };
   all_pass: boolean;
   T1: number;
   W: number;
@@ -709,6 +775,9 @@ export interface Results {
   slabs: Slab[];
   footings: Footing[];
   scwb?: ScwbJoint[];
+  /** phase F2 */
+  joint_shear?: JointShear[];
+  lintels?: Lintel[];
   analysis: Analysis;
   model3d: Model3D;
   summary: Summary;

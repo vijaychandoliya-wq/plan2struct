@@ -384,13 +384,31 @@ The patterns the engine runs for a line are each pair of adjacent spans together
 
 Set the beam's **Flange action** parameter to *none* to design it as a rectangle, or to *L* where you want the smaller flange. A *T* asked of a beam with slab on one side is an L: the slab decides. The inspector shows the flange, the midspan steel with and without it, and the gross stiffness ratio. **The frame is still analysed with the web section**: the flange's extra stiffness (1.5 to 2 times the web's inertia on the sample) is reported, not applied.
 
+### Beam roles, joint shear, torsion and lintels
+
+**Roles.** Every beam has a *Role* parameter: *auto* (the default), *floor*, *plinth*, *tie* or *spandrel*. Auto reads the plan:
+
+- a beam in the plinth group is a **plinth** beam;
+- a beam that carries a balcony or cantilever slab, or has a slab panel on one side only (the edge of the floor plate), is a **spandrel**;
+- a beam with slab or nothing on both sides, inside the floor plate, is a **floor** beam.
+
+Set it by hand where the plan does not say it (a **tie** between footings or columns that carries no slab, say). A tie gets no flange. The inspector shows the role and the reason in words ("edges the floor plate", "carries a balcony slab"). A plinth role on a floor beam, or a spandrel role on a plinth beam, is an error (`ROLE-GROUP`) that stops the design, because the beam would be designed for the wrong job.
+
+**Torsion.** The beam's torsion check always ran (IS 456 cl 41: equivalent shear and moment, closed stirrups). F2 says where the torque comes from. **Equilibrium torsion**: a cantilever slab with no back-span hangs its moment on the beam, and that moment is needed to hold the slab up; the beam is designed for it in full. **Compatibility torsion**: the frame's own twist, taken with the torsional stiffness cracked to a tenth (cl 41.1); the check line says which one it is.
+
+**Beam-column joint shear** (IS 13920 cl 9). Every joint is checked in each direction in which beams frame in. The beams' steel pulls on the joint at 1.25 fy, and the column shear is taken off: `Vj = T - Vcol`, with `T` the top bars of one beam plus the bottom bars of the other (both sway directions tried, the larger taken) and `Vcol = 1.4 sum Mcap / h`. The joint's concrete carries `Vc = k sqrt(fck) bj wj`, with `k` 1.5 for a joint confined on four faces, 1.2 on three faces or two opposite faces, 1.0 otherwise. A beam confines a face when it is at least three quarters as wide as the column face. On the sample nearly every joint has `k = 1.0`: the beams (230 to 330 mm) are narrower than three quarters of the columns.
+
+When a joint fails, **the engine grows the column**, the smaller side first in 50 mm steps, once the beams framing into it have settled; a fixed column is never grown and fails with the joint named. Expect this to be the check that decides column sizes in a high zone with Fe 500 steel: on the sample the columns grew (about 54 % more column area per level, 20 of 24 columns) and the run takes seven passes instead of four. Each column's storey checks list the joint at its top, the Analysis view counts them, and the inspector shows the numbers. Switch the check off with the design basis field `joint_shear` set to `false` (the note *JOINT-OFF* then says so on the Notes tab); you should only do that where you treat the joints by another method.
+
+**Lintels.** Each wall opening with masonry above it gets a lintel: a simply supported RC beam, as wide as the wall, built into the wall. Its load is its own weight and the masonry in a 60 degree triangle over the opening, cut off at the underside of the floor beam or slab above (dead load only, factored by 1.5). The depth steps from 150 to 600 mm and the bearing from 200 to 450 mm each side, until flexure (singly reinforced), the minimum steel, shear with 2L stirrups, bearing on the masonry (1.0 N/mm2) and span/depth all pass. Lintels are *outside the frame*: they do not enter the analysis and are not columns or beams of the model. They list in the **Lintels** schedule (`SCHEDULE LINTELS`), one row per opening shape and wall with the levels it repeats on. An opening that reaches the beam above has no lintel (the beam is the lintel), and a span over 3 m is flagged as long for a lintel. A sunshade (chajja) is not designed.
+
 ### The type catalogue
 
 | Family | Designed today | Planned (pickable, drawn, not designed yet) |
 |---|---|---|
 | **Footing** | Isolated pad; combined rectangular; combined trapezoidal; strap (cantilever) | Sloped and stepped (D2); strip under a wall (D2); strip under a column line, flat raft, beam-and-slab raft, piles and pile cap (G) |
 | **Column** | RC, tied (rectangular or circular); RC, helical (circular) | L and T shapes (E2); steel, composite, precast, masonry, timber (I); prestressed |
-| **Beam** | RC (rectangular web, T or L in sagging; pinned, rigid or cantilever ends) | Steel, post-tensioned, composite, timber (I); lintel, tie and spandrel roles (F2) |
+| **Beam** | RC (rectangular web, T or L in sagging; pinned, rigid or cantilever ends) | Steel, post-tensioned, composite, timber (I) |
 | **Slab** | RC one- or two-way (chosen from the panel shape); RC cantilever | One-way and two-way forced (F); flat plate, flat slab with drops (G); ribbed, waffle (G); voided, hollow-core, precast, composite deck, post-tensioned (I) |
 
 The letter is the build phase in the project plan (`docs/plan-member-types-and-plan-editor.md`, section 12). The list in the app is always current.
@@ -444,7 +462,7 @@ Section 16 lists what is still approximate.
 Press **Design** (`DESIGN`, `DS`), on the Structure or Check tab. It will refuse if the check has errors, and list them. Otherwise it:
 
 1. saves a new revision of the project (so the design is tied to it);
-2. designs it on the server: loads, 3D analysis, then every member, and repeats until the sizes settle (the sample G+4 takes four passes and a few seconds; eight passes is the limit unless you raise it, see [section 12](#12-use-it-without-the-viewer));
+2. designs it on the server: loads, 3D analysis, then every member, and repeats until the sizes settle (the sample G+4 takes seven passes and a few seconds; eight passes is the limit unless you raise it, see [section 12](#12-use-it-without-the-viewer));
 3. opens the **Results** workspace with the answer.
 
 Designing a plan that was never framed also works: the engine frames it as it designs. You then get its own frame and cannot see it first, so framing in the Frame workspace is better.
@@ -456,7 +474,7 @@ Designing a plan that was never framed also works: the engine frames it as it de
 | **Plan** | A level at a time (choose it in the ribbon, or `LEVEL First`, `LEVEL UP`, `LEVEL DOWN`). Members are coloured by **utilisation** (green fine, orange high) or **status** (`COLOR UTIL`, `COLOR STATUS`). Failing members show a red ✗; advisory checks an orange ! |
 | **3D** | The framed building. `VIEW ISO`, `TOP`, `FRONT`, `SIDE`. **Show levels up to** hides the upper floors. `MODE 1` animates the first vibration mode shape; `MODE OFF` stops it |
 | **Analysis** | Modal periods, seismic base shear, storey drifts, wind and loads, against the code limits |
-| **Schedules** | `SCHEDULE COLUMNS`, `BEAMS`, `SLABS`, `FOOTINGS` or `QUANTITIES`: every member with its size, steel and status |
+| **Schedules** | `SCHEDULE COLUMNS`, `BEAMS`, `SLABS`, `FOOTINGS`, `LINTELS` or `QUANTITIES`: every member with its size, steel and status |
 | **Notes** | What the engine assumed, warnings and known limitations. Read it |
 
 Click a member and the **Properties** palette shows its checks, its type, **why** it has that type, and each parameter marked **auto** or **fixed**. `FIND C6` selects a member by mark; `NEXT` and `PREVIOUS` go through every failing or advisory member. The status bar shows the totals.
@@ -599,7 +617,8 @@ Know these before relying on a result.
 - **Circular columns are designed, with limits.** The strength table is computed in Python (the Rust port comes later), so a building with many circular columns takes a few seconds longer. The shear area of a circle (D × 0.8 D) and the IS 13920 hoop formula for circles are marked VERIFY. Drawings show a circular column as a circle in plan and in the schedule; there is no section drawing of its bars yet.
 - **Combined and strap footings are first-generation designs.** They are rigid-footing designs: the soil pressure is taken as a straight line from the resultant, with no springs, so a long footing (a run of four columns, say) is reported with a rigid-footing warning and is better as a strip footing on springs (phase G). Combined footings are only made for columns in a line along X or Y. The seismic soil check enumerates the sign of the earthquake force at each column (the analysis gives magnitudes) and takes the column moments in the worst direction. Strap footings are not checked for punching under the exterior column (the strap carries it). Plan quantities, bars and the drawing of these footings are first cut: the bar schedule treats links as closed rectangles, curtailment is not detailed, and the foundation plan shows plan shapes but no sections.
 - **The engine will not combine columns out of a line or more than 8 m apart,** and will not turn a footing into a strip (a combined footing longer than six times its width). Those stay flagged for a raft.
-- **Beams (phase F1).** Pinned and free ends, live-load patterns and T/L flanges are designed. Still to come (F2): IS 13920 joint shear, spandrel torsion, lintel, tie and spandrel roles, one-way continuous slabs with patterns, and sunken slabs. The flange does not stiffen the frame model (the ratio is reported), and a flange is only claimed between the supports. Patterns apply to beams only. The 0.45 fck outstand stress of Annex G-2.2, the flange factor of Fig 6, and the clause behind the simply supported anchorage text are marked VERIFY.
+- **Beams (phases F1 and F2).** Pinned and free ends, live-load patterns, T/L flanges, roles, torsion labelling and IS 13920 joint shear are designed, and lintels are designed over wall openings. Still to come: one-way continuous slabs with patterns, and sunken slabs. The flange does not stiffen the frame model (the ratio is reported), and a flange is only claimed between the supports. Patterns apply to beams only. The 0.45 fck outstand stress of Annex G-2.2, the flange factor of Fig 6, and the clause behind the simply supported anchorage text are marked VERIFY.
+- **Joint shear and lintels (phase F2).** The joint check takes the confinement coefficients (1.5, 1.2, 1.0), the 1.25 fy stress, the 1.4 column-shear factor and the effective joint width as this prototype reads IS 13920:2016 cl 9 (the amendments were not at hand): all marked VERIFY. The joint's confining hoops are taken through from the column, not designed again. Lintels carry dead load only; a lintel under a sunshade, a lintel whose wall carries a floor load or a point load, and the 1.0 N/mm2 masonry bearing limit are marked VERIFY or not designed. Lintels are not in the quantities, the bar schedule, the drawings or the report yet.
 - **No soil report input** yet for rafts and piles. They arrive with phase G.
 - **Fixed sizes are not grown.** The engine never enlarges a fixed size, so a fixed member can fail where an Auto one would have been enlarged. That is intended: fixed means "check this".
 - **Undo is per session.** `UNDO` works until you reload the page. Revisions on the server are your longer history.

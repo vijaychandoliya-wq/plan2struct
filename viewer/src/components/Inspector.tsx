@@ -182,6 +182,18 @@ function ColumnPanel({ c, level, idx, onSelect }: { c: Column; level?: string; i
               ['Governing combination', <span className="mono">{s.governing?.combo ?? '–'}{s.governing?.end ? ` (${s.governing.end})` : ''}</span>],
               ['Pu, Mux, Muy', `${fmt(s.governing?.P, 1)} kN, ${fmt(s.governing?.Mx, 1)} kN·m, ${fmt(s.governing?.My, 1)} kN·m`],
               ['Vu', `${fmt(s.Vu, 1)} kN`],
+              ...(s.joint_shear?.length
+                ? ([[
+                  `Joint at ${s.joint_shear[0].level}`,
+                  <span>
+                    {s.joint_shear.map((j) => (
+                      <span key={j.dir} className={j.ok ? '' : 'txt-fail'} style={{ display: 'block' }}>
+                        beams along {j.dir}: {fmt(j.Vj, 0)} kN {j.ok ? '≤' : '>'} {fmt(j.Vc, 0)} kN ({fmt(j.coef, 1)}√fck × {fmtInt(j.bj)} × {fmtInt(j.wj)} mm, {j.faces} {j.faces === 1 ? 'face' : 'faces'} confined) · {fmt(j.ratio, 2)}
+                      </span>
+                    ))}
+                  </span>,
+                ]] as [string, ReactNode][])
+                : []),
               ['Utilisation', <span className={s.util > 1 ? 'txt-fail' : ''}>{fmt(s.util, 3)} ({isCircular(c) ? 'resultant moment against the circle\'s capacity' : 'biaxial interaction'})</span>],
             ]}
           />
@@ -206,6 +218,9 @@ function BeamPanel({ b, level, onSelect }: { b: Beam; level?: string; onSelect: 
             ...typeRows(b),
             ['Line', `${b.line} (${b.group})`],
             ...(b.classification ? ([['Continuity', b.classification.continuity]] as [ReactNode, ReactNode][]) : []),
+            ...(b.classification?.role
+              ? ([['Role', <span>{b.classification.role}{b.classification.role_why && <span className="muted small"> · {b.classification.role_why}</span>}</span>]] as [ReactNode, ReactNode][])
+              : []),
             ...(b.classification?.ends && b.classification.ends.some((e) => e !== 'rigid')
               ? ([['Ends', `start ${b.classification.ends[0]} · far ${b.classification.ends[1]}`]] as [ReactNode, ReactNode][])
               : []),

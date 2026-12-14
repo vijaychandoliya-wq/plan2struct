@@ -2,7 +2,11 @@
 
 The design kernels are checked against hand calculations on synthetic columns; the rules, the record contract and
 the writers are checked through design runs of the sample building with the soil, the plot or a limit of the rules
-changed, so each case is one the rules really meet."""
+changed, so each case is one the rules really meet.
+
+The scenarios run with the joint-shear check off (basis joint_shear = false). That check grows the columns, which adds
+load and so pad size, and these cases are written around the pad sizes of the columns without it. The default sample
+is covered, joint check on, by the golden fixture."""
 import copy
 import csv
 import json
@@ -28,7 +32,9 @@ PLOT_TIGHT_WEST = [[-0.2, -3.0], [17.5, -3.0], [17.5, 13.0], [-0.2, 13.0]]      
 def framed() -> dict:
     doc = ProjectDoc.model_validate(json.loads(SAMPLE_DOC.read_text()))
     st, _ = frame(doc)
-    return doc.model_copy(update={"structure": st}).to_json()
+    d = doc.model_copy(update={"structure": st}).to_json()
+    d["basis"]["joint_shear"] = False
+    return d
 
 
 @pytest.fixture(scope="module")
@@ -48,6 +54,12 @@ def scenario(framed, tmp_path_factory):
             cache[name] = (job, json.loads(json.dumps(results_json.build(job))))
         return cache[name]
     return make
+
+
+@pytest.fixture(scope="module")
+def job(scenario):
+    """The sample on the footing scenarios' basis (joint check off), in place of the session-wide sample job."""
+    return scenario("sample")[0]
 
 
 def _sbc(v):

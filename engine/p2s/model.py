@@ -37,6 +37,7 @@ class DesignBasis:
     foundation_depth: float = 1.2          # top of footing below plinth, m
     footing_thickness_min: float = 0.30
     min_column: tuple = (0.30, 0.45)
+    joint_shear: bool = True               # IS 13920 cl 9 check, and column growth to pass it; False leaves joints unchecked
 
     def to_dict(self):
         return asdict(self)
@@ -135,6 +136,7 @@ class Beam:
     fixed: tuple = ()         # sizes the user fixed ("b", "D"): design never changes them
     ends: tuple = ("auto", "auto")   # end conditions at (x1, y1) and (x2, y2): auto (rigid joint) | pinned | free
     flange: str = "auto"      # slab acting as a flange in sagging: auto (from the slabs around it) | none | T | L
+    role: str = "auto"        # auto (from where it stands) | floor | plinth | tie | spandrel
 
     def size(self, level: str | None = None) -> tuple[float, float]:
         return self.overrides.get(level, (self.b, self.D))

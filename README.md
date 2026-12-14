@@ -27,11 +27,11 @@ Stambh3D reads the architect's DXF plans of a building. It then works out a colu
 | Outputs | `results.json`, 4 schedules, BBS (IS 2502), BOQ, DXF sheets S-101…S-108, HTML report. | `p2s/outputs/` |
 | Web | Local FastAPI server: run a sample or upload your own project, download outputs, open the viewer. | `p2s/api.py`, `viewer/` |
 
-The bundled sample is a 16 × 12 m G+4 residential block with a stilt parking floor, in zone III on type II soil. It converges in 4 iterations, about 10 s, and every member passes:
-- 24 columns and 241 beam designs;
-- T1 = 1.34 s;
-- VB = 563 kN;
-- maximum drift 0.0024.
+The bundled sample is a 16 × 12 m G+4 residential block with a stilt parking floor, in zone III on type II soil. It converges in 7 iterations, about 10 s, and every member passes:
+- 24 columns, 241 beam designs and 30 lintel designs (114 over the levels);
+- T1 = 1.23 s;
+- VB = 593 kN;
+- maximum drift 0.0021.
 
 ## Quick start
 

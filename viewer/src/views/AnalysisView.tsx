@@ -38,6 +38,9 @@ export function AnalysisView({ data }: { data: Results }) {
   const scwb = data.scwb ?? [];
   const scwbFail = scwb.filter((j) => !j.ok);
   const scwbMin = scwb.reduce<(typeof scwb)[number] | null>((m, j) => (!m || j.ratio < m.ratio ? j : m), null);
+  const joints = data.joint_shear ?? [];
+  const jointFail = joints.filter((j) => !j.ok);
+  const jointMax = joints.reduce<(typeof joints)[number] | null>((m, j) => (!m || j.ratio > m.ratio ? j : m), null);
 
   const sLevels = sz?.levels ?? [];
   const shearRows = sLevels.map((l, i) => ({
@@ -352,6 +355,16 @@ export function AnalysisView({ data }: { data: Results }) {
                     'not exported'
                   ),
                 ],
+                ...(joints.length
+                  ? ([[
+                    'Beam-column joint shear',
+                    <span>
+                      {joints.length} joint checks, {jointFail.length} failing
+                      {jointMax && <> · highest ratio {fmt(jointMax.ratio, 2)} at {jointMax.joint} (beams along {jointMax.dir})</>}{' '}
+                      <PassFail ok={jointFail.length === 0} />
+                    </span>,
+                  ]] as [string, ReactNode][])
+                  : []),
               ]}
             />
           </Card>

@@ -1,11 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import type { Beam, BeamLevel, Column, ColumnStorey, Footing, Results, Selection, Slab } from '../types';
+import type { Beam, BeamLevel, Column, ColumnStorey, Footing, Lintel, Results, Selection, Slab } from '../types';
 import { columnSize, fmt, fmtInt, footingColumns, reviewState, size, type ReviewState } from '../lib';
 import { DataTable, type Col } from '../components/DataTable';
 import { Segmented, StatusTag } from '../components/common';
 import { QuantitiesView } from './QuantitiesView';
 
-export type SchedKind = 'columns' | 'beams' | 'slabs' | 'footings' | 'quantities';
+export type SchedKind = 'columns' | 'beams' | 'slabs' | 'footings' | 'lintels' | 'quantities';
 type StatusFilter = 'all' | 'fail' | 'warn' | 'ok';
 
 interface Props {
@@ -59,7 +59,13 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
   const slabRows = useMemo<SlabRow[]>(() => data.slabs.map((s) => ({ s, st: reviewState(s.status, s.checks) })), [data]);
   const footRows = useMemo<FootRow[]>(() => data.footings.map((f) => ({ f, st: reviewState(f.status, f.checks) })), [data]);
 
+  const lintelRows = useMemo<{ l: Lintel; st: ReviewState }[]>(
+    () => (data.lintels ?? []).map((l) => ({ l, st: reviewState(l.status, l.checks) })),
+    [data],
+  );
+
   const counts = {
+    lintels: lintelRows.length,
     columns: colRows.length,
     beams: beamRows.length,
     slabs: slabRows.length,
@@ -141,8 +147,25 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
     { key: 'status', label: 'Status', render: (r) => <StatusTag status={r.f.status} checks={r.f.checks} />, sort: (r) => stateRank[r.st] },
   ];
 
+  const lintelCols: Col<{ l: Lintel; st: ReviewState }>[] = [
+    { key: 'id', label: 'Lintel', render: (r) => <b>{r.l.id}</b>, sort: (r) => Number(r.l.id.slice(1)) },
+    { key: 'plan', label: 'Wall on', title: 'the plan sheet the wall is drawn on', render: (r) => r.l.plan, sort: (r) => r.l.plan },
+    { key: 'levels', label: 'Levels', render: (r) => <span className="wrap small">{r.l.levels.join(', ')}</span> },
+    { key: 'kind', label: 'Opening', render: (r) => r.l.kind, sort: (r) => r.l.kind },
+    { key: 'span', label: 'Clear span (mm)', num: true, render: (r) => fmtInt(r.l.span), sort: (r) => r.l.span },
+    { key: 'size', label: 'b × D (mm)', num: true, render: (r) => size(r.l.b, r.l.D), sort: (r) => r.l.b * r.l.D },
+    { key: 'bottom', label: 'Bottom', render: (r) => r.l.text.bottom },
+    { key: 'top', label: 'Top', render: (r) => r.l.text.top },
+    { key: 'stir', label: 'Stirrups', render: (r) => r.l.text.stirrups },
+    { key: 'bear', label: 'Bearing (mm)', num: true, render: (r) => fmtInt(r.l.bearing), sort: (r) => r.l.bearing },
+    { key: 'Mu', label: 'Mu (kN·m)', num: true, render: (r) => fmt(r.l.Mu, 2), sort: (r) => r.l.Mu },
+    { key: 'Vu', label: 'Vu (kN)', num: true, render: (r) => fmt(r.l.Vu, 1), sort: (r) => r.l.Vu },
+    { key: 'util', label: 'Steel req/prov', num: true, render: (r) => utilCell(r.l.util), sort: (r) => r.l.util },
+    { key: 'status', label: 'Status', render: (r) => <StatusTag status={r.l.status} checks={r.l.checks} />, sort: (r) => stateRank[r.st] },
+  ];
+
   const sel = selection;
-  const showLevel = kind !== 'footings' && kind !== 'quantities';
+  const showLevel = kind !== 'footings' && kind !== 'quantities' && kind !== 'lintels';
 
   let table: ReactNode;
   let shown = 0;
@@ -190,6 +213,10 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
     );
   } else if (kind === 'quantities') {
     table = null;
+  } else if (kind === 'lintels') {
+    const rows = lintelRows.filter((r) => passStatus(r.st) && (!level || r.l.levels.includes(level)) && matches(q, r.l.id, r.l.plan, r.l.kind, r.l.levels.join(' '), r.l.text.bottom));
+    shown = rows.length;
+    table = <DataTable rows={rows} cols={lintelCols} rowKey={(r) => r.l.id} rowClass={(r) => `row-${r.st}`} dense />;
   } else {
     const rows = footRows.filter((r) => passStatus(r.st) && matches(q, r.f.id, footingColumns(r.f).join(' '), r.f.type_label, r.f.bars_x, r.f.bars_y));
     shown = rows.length;
@@ -218,6 +245,7 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
             { value: 'beams', label: `Beams (${counts.beams})` },
             { value: 'slabs', label: `Slabs (${counts.slabs})` },
             { value: 'footings', label: `Footings (${counts.footings})` },
+            ...(counts.lintels ? [{ value: 'lintels' as const, label: `Lintels (${counts.lintels})` }] : []),
             ...(data.quantities ? [{ value: 'quantities' as const, label: 'Quantities' }] : []),
           ]}
         />
@@ -230,7 +258,7 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
             onChange={(e) => setQ(e.target.value)}
             aria-label="Filter rows"
           />
-          {showLevel && (
+          {(showLevel || kind === 'lintels') && (
             <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level filter">
               <option value="">All levels</option>
               {levelNames.map((l) => (

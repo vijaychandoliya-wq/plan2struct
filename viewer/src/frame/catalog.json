@@ -690,20 +690,20 @@
      "name": "role",
      "label": "Role",
      "unit": "-",
-     "default": "floor",
+     "default": "auto",
      "min": null,
      "max": null,
      "choices": [
+      "auto",
       "floor",
       "plinth",
-      "lintel",
       "tie",
       "spandrel"
      ],
-     "help": "",
-     "clause": "",
-     "status": "planned",
-     "phase": "F"
+     "help": "auto = plinth on the plinth level, spandrel where the beam edges the floor plate or carries a balcony, floor otherwise; tie = no slab flange; lintels over openings are designed from the walls, not drawn",
+     "clause": "IS 456 cl 41, 23.1.2",
+     "status": "designed",
+     "phase": ""
     }
    ],
    "shapes": [

@@ -105,6 +105,7 @@ def _columns(job):
                 "asc": d["asc"], "p": d["p"], "util": d["util"], "status": d["status"],
                 "governing": {"P": g[0], "Mx": g[1], "My": g[2], "combo": g[3], "end": g[4]},
                 "Vu": d["Vu"], "tie_detail": d["ties"], "checks": d["checks"], "loading": d.get("loading"),
+                **({"joint_shear": d["joint_shear"]} if d.get("joint_shear") else {}),
             })
         slender = []
         for st, d in zip(storeys, rows):
@@ -161,7 +162,8 @@ def _beams(job):
                     **_typed(job, "beam", bm.id),
                     "shape": {"kind": "rect", "b": bm.b, "D": bm.D},
                     "params": _params(bm.fixed, b=bm.b, D=bm.D),
-                    "classification": {"continuity": _continuity(spans.get(bm.line, 0), rows), "role": bm.group,
+                    "classification": {"continuity": _continuity(spans.get(bm.line, 0), rows), "role": rows[0].get("role", bm.group) if rows else bm.group,
+                                       "role_why": rows[0].get("role_why") if rows else None,
                                        "ends": rows[0]["ends"] if rows else ["rigid", "rigid"]},
                     "geometry3d": {"kind": "beam", "path": [[bm.x1, bm.y1], [bm.x2, bm.y2]],
                                    "levels": [{"level": lv["level"], "z_top": lv["z"], "b": lv["b"] / 1000,
@@ -291,12 +293,13 @@ def _summary(job):
     fails = {"beams": sum(b["status"] != "ok" for b in job.beams.values()),
              "columns": sum(c["status"] != "ok" for c in job.columns.values()),
              "slabs": sum(s["status"] != "ok" for s in job.slabs),
-             "footings": sum(f["status"] != "ok" for f in job.footings)}
+             "footings": sum(f["status"] != "ok" for f in job.footings),
+             "lintels": sum(l["status"] != "ok" for l in job.lintels)}
     r = job.results
     return {
         "counts": {"columns": len(job.scheme.columns), "beam_spans": len(job.scheme.beams),
                    "beam_designs": len(job.beams), "column_designs": len(job.columns),
-                   "slab_designs": len(job.slabs), "footings": len(job.footings),
+                   "slab_designs": len(job.slabs), "footings": len(job.footings), "lintels": len(job.lintels),
                    "levels": len(job.project.levels)},
         "fails": fails, "all_pass": not any(fails.values()),
         "T1": r.modal["modes"][0]["T"], "W": r.seismic["W"],
@@ -329,13 +332,15 @@ def build(job, extras: dict | None = None) -> dict:
         "slabs": _slabs(job),
         "footings": _footings(job),
         "scwb": job.scwb,
+        "lintels": job.lintels,
+        "joint_shear": [js for cd in job.columns.values() for js in cd.get("joint_shear", ())],
         "analysis": _analysis(job),
         "model3d": _model3d(job),
         "summary": _summary(job),
         "history": job.history,
         "notes": job.notes,
         "limitations": LIMITATIONS,
-        "limits": {"drift_ratio": 0.004, "gravity_check_rel_tol": 1e-3, "scwb_ratio": 1.4},
+        "limits": {"drift_ratio": 0.004, "gravity_check_rel_tol": 1e-3, "scwb_ratio": 1.4, "joint_shear_ratio": 1.0},
         "conventions": CONVENTIONS,
         "types": {"catalog": _types.CATALOG_SCHEMA,
                   "defaults": dict(job.doc.defaults) if getattr(job, "doc", None) else None,

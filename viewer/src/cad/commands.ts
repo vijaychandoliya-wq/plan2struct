@@ -107,7 +107,7 @@ export interface CommandSpec {
 
 const ONOFF = ['ON', 'OFF'];
 const PRESETS: ViewPreset[] = ['iso', 'top', 'front', 'side'];
-const KINDS: SchedKind[] = ['columns', 'beams', 'slabs', 'footings', 'quantities'];
+const KINDS: SchedKind[] = ['columns', 'beams', 'slabs', 'footings', 'lintels', 'quantities'];
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -217,7 +217,7 @@ export const COMMANDS: CommandSpec[] = [
     run: (_, ctx) => { ctx.goTab('analysis'); return 'Analysis report'; },
   },
   {
-    name: 'SCHEDULE', alias: ['SCH'], usage: 'SCHEDULE [COLUMNS|BEAMS|SLABS|FOOTINGS|QUANTITIES]', help: 'Show a member schedule',
+    name: 'SCHEDULE', alias: ['SCH'], usage: 'SCHEDULE [COLUMNS|BEAMS|SLABS|FOOTINGS|LINTELS|QUANTITIES]', help: 'Show a member schedule',
     args: () => KINDS.map((k) => k.toUpperCase()),
     run: ([w], ctx) => {
       if (!w) { ctx.goTab('schedules'); return 'Schedules'; }

@@ -26,6 +26,7 @@ class Model:
     slab_t: dict
     beam_el: dict = field(default_factory=dict)        # "Level:Bk" -> element index
     end_kind: dict = field(default_factory=dict)       # "Level:Bk" -> (start, far): rigid | pinned | free
+    eq_torque: dict = field(default_factory=dict)      # element -> largest line torque (kN.m/m) a slab hangs on it
     col_el: dict = field(default_factory=dict)         # "Level:Ck" (bottom level) -> element index
     node_at: dict = field(default_factory=dict)        # (level index, x, y) -> node
     cases: dict = field(default_factory=dict)          # name -> LoadCase
@@ -432,6 +433,8 @@ class _Builder:
                     continue
                 xloc = self.f.axes(e)[0]
                 t = mt * float(np.dot(tvec, xloc))
+                if abs(t) > 0.0 and case is DL:
+                    self.m.eq_torque[e] = max(self.m.eq_torque.get(e, 0.0), abs(mt))
                 sl, sh = sorted((abs(lo - a), abs(hi - a)))
                 case.add_torque(e, sl, sh, t, t)
         self.m.panel_loads.append({"level": lv.name, "panel": p.id, "kind": "cantilever", "occupancy": "balcony",

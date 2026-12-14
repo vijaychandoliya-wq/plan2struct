@@ -241,6 +241,13 @@ def _ends(params: dict) -> tuple[str, str]:
     return tuple(params.get(k) if params.get(k) in ("pinned", "free") else "auto" for k in ("end_a", "end_b"))
 
 
+ROLES = ("auto", "floor", "plinth", "tie", "spandrel")
+
+
+def _role_param(params: dict) -> str:
+    return params.get("role") if params.get("role") in ROLES else "auto"
+
+
 def _flange_param(params: dict) -> str:
     return params.get("flange") if params.get("flange") in ("none", "T", "L") else "auto"
 
@@ -300,7 +307,8 @@ def scheme_from_structure(doc: ProjectDoc, project: Project) -> Scheme:
         name = gy.get(_r(s.y1), f"y{_r(s.y1):g}") if horiz else gx.get(_r(s.x1), f"x{_r(s.x1):g}")
         line = f"{'P' if s.group == 'plinth' else ''}{'H' if horiz else 'V'}-{name}"
         bm = Beam(bid, s.x1, s.y1, s.x2, s.y2, fx.get("b", s.b), fx.get("D", s.D), s.group, True, line=line,
-                  fixed=tuple(fx), ends=_ends(s.params), flange=_flange_param(s.params))
+                  fixed=tuple(fx), ends=_ends(s.params), flange=_flange_param(s.params),
+                  role=_role_param(s.params))
         if s.group == "floor":
             bm.on_wall = _on_walls(bm, walls)
             if not bm.on_wall:
@@ -551,6 +559,18 @@ def _check_geometry(st: StructureDoc, notes):
             _note(notes, "warning", "GEO-FREE", f"{bid} ends at ({x:g}, {y:g}) on no column or beam: it is a cantilever "
                   "there; set its end to FREE to say so", bid)
     _check_ends(beams, cols, notes)
+    _check_roles(beams, notes)
+
+
+def _check_roles(beams, notes):
+    """A role that contradicts the level the beam is on: plinth belongs to the plinth level, spandrel to a floor."""
+    for bid, b in beams:
+        role = _role_param(b.params)
+        if role == "plinth" and b.group != "plinth":
+            _err(notes, "ROLE-GROUP", f"{bid} is a floor beam, so its role cannot be plinth; plinth beams are the ones "
+                 "drawn on the plinth level", bid)
+        elif role == "spandrel" and b.group == "plinth":
+            _err(notes, "ROLE-GROUP", f"{bid} is a plinth beam, so its role cannot be spandrel (a spandrel edges a floor)", bid)
 
 
 def _check_ends(beams, cols, notes):

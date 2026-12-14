@@ -9,7 +9,7 @@ from functools import lru_cache
 import numpy as np
 
 from ..codes import is456, is13920
-from . import circular
+from . import circular, joints as joint_design
 from .common import BAR_AREA, floor_to
 
 TIE = 8
@@ -203,6 +203,22 @@ class JointBeams:
                         found[order] = bd
         return [found[k] for k in sorted(found)]
 
+    def framing(self, li: int, col) -> dict:
+        """The beam ending at the column and the beam starting from it, along each axis, as
+        {"X": (left, right), "Y": (left, right)} of beam records or None. Same tests, same override order as
+        moments()."""
+        name = self.model.levels[li].name
+        out = {}
+        for axis, horiz in (("X", True), ("Y", False)):
+            left = right = None
+            for bd in self._near(name, horiz, col.x, col.y):
+                if abs(bd["x1"] - col.x) < JOINT_TOL and abs(bd["y1"] - col.y) < JOINT_TOL:
+                    right = bd
+                elif abs(bd["x2"] - col.x) < JOINT_TOL and abs(bd["y2"] - col.y) < JOINT_TOL:
+                    left = bd
+            out[axis] = (left, right)
+        return out
+
     def moments(self, li: int, col) -> dict:
         """Same as joint_beam_moments(model, beams_design, li, col)."""
         key = (li, col.x, col.y)
@@ -371,6 +387,49 @@ def design_columns(model, res, cmb, beams_design) -> dict:
         if not bumped:
             break
 
+    # ---------------------------------------------------------------- joint shear (IS 13920 cl 9)
+    # The pull on a joint is the beams' steel, which is inflated while a beam framing in still fails and is about to be
+    # resized, and columns only ever grow. So a column is not asked to grow for a joint until its beams have settled.
+
+    def _end_kind(bd, joint_end):
+        """Condition of a beam's end at the joint: the beam record's ends are (start, far)."""
+        return bd["ends"][joint_end] if bd is not None and bd.get("ends") else "rigid"
+
+    for c in (model.scheme.columns if basis.joint_shear else ()):
+        for li in range(1, len(levels)):
+            below = out.get(f"{names[li - 1]}:{c.id}")
+            above = out.get(f"{names[li]}:{c.id}") if li < len(levels) - 1 else None
+            if below is None:
+                continue
+            frame = joints.framing(li, c)
+            # a free end is detached from the joint; a pinned one still confines it but pulls nothing
+            beams_at = {ax: tuple(None if _end_kind(bd, end) == "free" else bd
+                                  for bd, end in zip(pair, (1, 0))) for ax, pair in frame.items()}
+            if not any(bd is not None for pair in beams_at.values() for bd in pair):
+                continue
+            gov = min((cd for cd in (below, above) if cd is not None), key=lambda cd: cd["b"] * cd["d"])
+            h_j = sum(cd["h"] for cd in (below, above) if cd is not None) / (2 if above is not None else 1)
+            sizes = {"X": (gov["b"], gov["d"]), "Y": (gov["d"], gov["b"])}       # (depth along the beams, breadth across)
+            conf = {ax: tuple(joint_design.confined(bd, sizes[ax][1]) for bd in pair) for ax, pair in beams_at.items()}
+            faces = sum(sum(f) for f in conf.values())
+            opposite = any(all(f) for f in conf.values())
+            failed = False
+            stable = not any(bd is not None and bd["resize"] for pair in frame.values() for bd in pair)
+            for ax, (left, right) in beams_at.items():
+                wj, bc = sizes[ax]
+                r = joint_design.joint_shear(fck, fy, left, right, wj, bc, h_j, faces,
+                                             _end_kind(left, 1), _end_kind(right, 0), opposite)
+                if r is not None:
+                    gov.setdefault("joint_shear", []).append({"joint": f"{names[li]}:{c.id}", "level": names[li],
+                                                              "dir": ax, "stable": stable, **r})
+                    failed = failed or not r["ok"]
+            if failed and stable and not gov["circle"]:
+                # the size that would pass (in mm), so the pipeline can grow the column in one step
+                sized = joint_design.grow_for_joint(fck, fy, beams_at, gov["b"], gov["d"], h_j, c.fixed)
+                if sized is not None:
+                    prev = gov.get("grow_to") or (0.0, 0.0)
+                    gov["grow_to"] = (max(prev[0], sized[0] / 1000), max(prev[1], sized[1] / 1000))
+
     # ---------------------------------------------------------------- detailing: steel never reduces downwards
     # bars of a storey lap onto the bars of the storey below, so a lower storey keeps at least the layout above
     for c in model.scheme.columns:
@@ -481,6 +540,16 @@ def design_columns(model, res, cmb, beams_design) -> dict:
                            f"{s['Mc']:.0f}/{s['Mb']:.0f} = {s['ratio']:.2f} >= 1.4 (IS 13920 cl 7.2.1)"})
             if not s["ok"]:
                 status, resize = "fail", "grow"
+        for js in cd.get("joint_shear", ()):
+            kind = {4: "all four faces", 3: "three faces"}.get(js["faces"], f"{js['faces']} of 4 faces")
+            checks.append({"ok": js["ok"], "text": (
+                f"beam-column joint at {js['level']} (beams along {js['dir']}): shear {js['Vj']:.0f} kN "
+                f"{'<=' if js['ok'] else '>'} {js['Vc']:.0f} kN = {js['coef']:g} sqrt(fck) x {js['bj']:.0f} x {js['wj']:.0f} mm "
+                f"(beams confine {kind}; bars pull {js['T']:.0f} kN at 1.25 fy, column shear {js['Vcol']:.0f} kN) "
+                "(IS 13920 cl 9)")})
+            if not js["ok"]:
+                status = "fail"
+                resize = "grow" if js["stable"] else resize
         ag = circular.area(b) if cd["circle"] else b * d
         if tie.get("kind") == "helix":
             ties_text = f"helix {tie['dia']} @ {tie['s_lo']:.0f} pitch" + (", 1.05 x strength" if tie.get("bonus") else "")

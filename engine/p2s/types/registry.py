@@ -188,8 +188,10 @@ TYPES: tuple[MemberType, ...] = (
                        _p("flange", "Flange action", "-", default="auto", choices=("auto", "none", "T", "L"),
                           help="auto = T where slab is on both sides, L on one side, none where there is no slab; "
                                "the flange acts in sagging only", clause="IS 456 cl 23.1.2, Annex G-2.2"),
-                       _p("role", "Role", "-", default="floor", choices=("floor", "plinth", "lintel", "tie", "spandrel"),
-                          status="planned", phase="F")),
+                       _p("role", "Role", "-", default="auto", choices=("auto", "floor", "plinth", "tie", "spandrel"),
+                          help="auto = plinth on the plinth level, spandrel where the beam edges the floor plate "
+                               "or carries a balcony, floor otherwise; tie = no slab flange; lintels over openings "
+                               "are designed from the walls, not drawn", clause="IS 456 cl 41, 23.1.2")),
                codes=("IS 456:2000 cl 22-26, 40, 41", "IS 13920:2016 cl 6"), designer="p2s.design.beams:design_beams",
                summary="Rectangular RC frame beam; flexure, shear, torsion, capacity-design shear"),
     MemberType("beam.steel", "beam", "Steel", "Steel and composite", target="checked", phase="I", analysis="releases",
