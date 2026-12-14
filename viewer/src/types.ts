@@ -321,6 +321,45 @@ export interface BeamLevel {
   section_util?: number | null;
   status: MemberStatus;
   checks: Check[];
+  /** T or L section in sagging (IS 456 cl 23.1.2); absent for a rectangle. Phase F. */
+  flange?: BeamFlange;
+  /** live-load patterns of the beam's line (IS 456 cl 22.4.1); absent when the line needed none. Phase F. */
+  pattern?: BeamPattern;
+}
+
+export interface BeamFlange {
+  kind: 'T' | 'L';
+  /** mm: effective flange width, slab thickness, web width, distance between points of zero moment */
+  bf: number;
+  Df: number;
+  bw: number;
+  l0: number;
+  /** slab sides acting on the beam (2 = T, 1 = L) */
+  sides: number;
+  /** mm² tension steel at midspan with the flange, and as a web rectangle */
+  ast_flanged: number;
+  ast_rect: number;
+  /** kN·m limiting moment, web rectangle and flanged */
+  mu_lim: [number, number];
+  /** mm4 gross inertia of the web rectangle and of the T section, and their ratio (the analysis uses the web) */
+  I_web: number;
+  I_flanged: number;
+  stiffness_ratio: number;
+  /** IS 456 Fig 6 modification factor on span/d */
+  kf: number;
+}
+
+export interface BeamPattern {
+  line: string;
+  /** this beam's span and the spans in the line */
+  span: number;
+  of: number;
+  /** imposed / dead load, worst span */
+  ratio: number;
+  patterns: string[];
+  /** kN·m maxima with all spans loaded and with the patterns */
+  sag: [number, number];
+  hog: [number, number];
 }
 
 export interface Beam extends Typed {
@@ -336,7 +375,12 @@ export interface Beam extends Typed {
   note: string;
   levels: BeamLevel[];
   shape?: { kind: 'rect'; b: number; D: number } | { kind: string; [k: string]: unknown };
-  classification?: { continuity: 'continuous' | 'single span'; role: string };
+  classification?: {
+    continuity: 'continuous' | 'single span' | 'simply supported' | 'cantilever';
+    role: string;
+    /** end conditions at (x1, y1) and (x2, y2): rigid | pinned | free */
+    ends?: ('rigid' | 'pinned' | 'free')[];
+  };
   geometry3d?: Geometry3D;
 }
 

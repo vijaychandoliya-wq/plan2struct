@@ -180,11 +180,14 @@ TYPES: tuple[MemberType, ...] = (
     MemberType("beam.rc", "beam", "RC", "Reinforced concrete", status="designed", shapes=("rect",),
                params=(_p("b", "Width", "m", min=0.2, max=0.40), _p("D", "Depth", "m", min=0.3, max=0.75),
                        _p("end_a", "Start end", "-", default="auto", choices=("auto", "pinned", "free"),
-                          help="auto = rigid frame joint; free = cantilever tip", status="planned", phase="F"),
+                          help="auto = rigid frame joint; pinned = no moment into the support (simply supported "
+                               "end); free = cantilever tip", clause="IS 456 cl 22.2, 23.2.1"),
                        _p("end_b", "Far end", "-", default="auto", choices=("auto", "pinned", "free"),
-                          help="auto = rigid frame joint; free = cantilever tip", status="planned", phase="F"),
+                          help="auto = rigid frame joint; pinned = no moment into the support (simply supported "
+                               "end); free = cantilever tip", clause="IS 456 cl 22.2, 23.2.1"),
                        _p("flange", "Flange action", "-", default="auto", choices=("auto", "none", "T", "L"),
-                          clause="IS 456 cl 23.1.2", status="planned", phase="F"),
+                          help="auto = T where slab is on both sides, L on one side, none where there is no slab; "
+                               "the flange acts in sagging only", clause="IS 456 cl 23.1.2, Annex G-2.2"),
                        _p("role", "Role", "-", default="floor", choices=("floor", "plinth", "lintel", "tie", "spandrel"),
                           status="planned", phase="F")),
                codes=("IS 456:2000 cl 22-26, 40, 41", "IS 13920:2016 cl 6"), designer="p2s.design.beams:design_beams",

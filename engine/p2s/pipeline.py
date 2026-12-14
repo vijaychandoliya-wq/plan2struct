@@ -165,7 +165,7 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
         if open_storey:
             _amplify_open_storey(model, res, open_storey, project.basis.open_storey_factor)
         cmb = combos(res.vec)
-        beams = design["beam"](model, res, cmb)
+        beams = design["beam"](model, res, combos(res.vec, res.patterns.names))   # beams see the live-load patterns
         cols, scwb = design["column"](model, res, cmb, beams)
         slabs, need_t = design["slab"](model, model.slab_t)
         changes = []

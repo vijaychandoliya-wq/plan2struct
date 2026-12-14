@@ -123,6 +123,16 @@ def _columns(job):
     return out
 
 
+def _continuity(n_spans: int, rows: list) -> str:
+    """cantilever and simply supported beams are named so; the rest by their line, as before."""
+    kinds = {d.get("support", "continuous") for d in rows}
+    if "cantilever" in kinds:
+        return "cantilever"
+    if "simple" in kinds:
+        return "simply supported"
+    return "continuous" if n_spans > 1 else "single span"
+
+
 def _beams(job):
     z = {lv.name: lv.z for lv in job.project.levels}
     order = [lv.name for lv in job.project.levels]
@@ -143,14 +153,16 @@ def _beams(job):
                 **{k: d["text"][k] for k in ("bottom", "top_cont", "top_L", "top_R", "stir_end", "stir_mid")},
                 "end_zone": d["end_zone"], "Mu": d["Mu"], "Vu": d["Vu"], "Tu": d["Tu"], "torsion": d["torsion"],
                 "req": d["req"], "prov": d["prov"], "util": d["util"], "section_util": d.get("section_util"), "status": d["status"], "checks": d["checks"],
+                **({"pattern": d["pattern"]} if d.get("pattern") else {}),
+                **({"flange": d["flange"]} if d.get("flange") else {}),
             })
         out.append({"id": bm.id, "x1": bm.x1, "y1": bm.y1, "x2": bm.x2, "y2": bm.y2, "group": bm.group,
                     "line": bm.line, "on_wall": bm.on_wall, "note": bm.note, "levels": levels,
                     **_typed(job, "beam", bm.id),
                     "shape": {"kind": "rect", "b": bm.b, "D": bm.D},
                     "params": _params(bm.fixed, b=bm.b, D=bm.D),
-                    "classification": {"continuity": "continuous" if spans.get(bm.line, 0) > 1 else "single span",
-                                       "role": bm.group},
+                    "classification": {"continuity": _continuity(spans.get(bm.line, 0), rows), "role": bm.group,
+                                       "ends": rows[0]["ends"] if rows else ["rigid", "rigid"]},
                     "geometry3d": {"kind": "beam", "path": [[bm.x1, bm.y1], [bm.x2, bm.y2]],
                                    "levels": [{"level": lv["level"], "z_top": lv["z"], "b": lv["b"] / 1000,
                                                "D": lv["D"] / 1000} for lv in levels]}})

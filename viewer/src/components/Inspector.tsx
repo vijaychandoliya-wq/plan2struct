@@ -206,6 +206,9 @@ function BeamPanel({ b, level, onSelect }: { b: Beam; level?: string; onSelect: 
             ...typeRows(b),
             ['Line', `${b.line} (${b.group})`],
             ...(b.classification ? ([['Continuity', b.classification.continuity]] as [ReactNode, ReactNode][]) : []),
+            ...(b.classification?.ends && b.classification.ends.some((e) => e !== 'rigid')
+              ? ([['Ends', `start ${b.classification.ends[0]} · far ${b.classification.ends[1]}`]] as [ReactNode, ReactNode][])
+              : []),
             ['From → to', `(${fmt(b.x1, 2)}, ${fmt(b.y1, 2)}) → (${fmt(b.x2, 2)}, ${fmt(b.y2, 2)}) m`],
             ['Length', `${fmt(L, 3)} m c/c`],
             ['Carries a wall', b.on_wall ? 'yes' : 'no'],
@@ -270,6 +273,28 @@ function BeamPanel({ b, level, onSelect }: { b: Beam; level?: string; onSelect: 
                   </span>,
                 ],
                 ['Steel req/prov', fmt(l.util, 3)],
+                ...(l.flange
+                  ? ([
+                      [
+                        'Flange',
+                        `${l.flange.kind}-beam in sagging: ${fmtInt(l.flange.bf)} × ${fmtInt(l.flange.Df)} mm (l0 ${fmtInt(l.flange.l0)} mm); ` +
+                          `midspan tension steel ${fmtInt(l.flange.ast_flanged)} mm² against ${fmtInt(l.flange.ast_rect)} mm² as a rectangle`,
+                      ],
+                      [
+                        'Stiffness',
+                        `gross I ×${fmt(l.flange.stiffness_ratio, 2)} with the flange; the frame is analysed with the web section`,
+                      ],
+                    ] as [ReactNode, ReactNode][])
+                  : []),
+                ...(l.pattern
+                  ? ([
+                      [
+                        'Live-load patterns',
+                        `span ${l.pattern.span} of ${l.pattern.of} on ${l.pattern.line}; imposed ${fmt(l.pattern.ratio, 2)} × dead. Sagging ${fmt(l.pattern.sag[1], 0)} kN·m ` +
+                          `(${fmt(l.pattern.sag[0], 0)} on all spans), hogging ${fmt(l.pattern.hog[1], 0)} kN·m (${fmt(l.pattern.hog[0], 0)})`,
+                      ],
+                    ] as [ReactNode, ReactNode][])
+                  : []),
               ]}
             />
             <table className="data dense mt">

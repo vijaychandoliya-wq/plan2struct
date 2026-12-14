@@ -233,6 +233,18 @@ def _fixed(params: dict, names) -> dict[str, float]:
     return {k: _num(params[k]) for k in names if _num(params.get(k)) is not None}
 
 
+END_CONDITIONS = ("auto", "pinned", "free")
+
+
+def _ends(params: dict) -> tuple[str, str]:
+    """A beam's end conditions from its params; anything else than pinned or free is a rigid joint."""
+    return tuple(params.get(k) if params.get(k) in ("pinned", "free") else "auto" for k in ("end_a", "end_b"))
+
+
+def _flange_param(params: dict) -> str:
+    return params.get("flange") if params.get("flange") in ("none", "T", "L") else "auto"
+
+
 def _covered(intervals: list[tuple[float, float]], lo: float, hi: float) -> tuple[float, float] | None:
     """The first gap in [lo, hi] that the intervals leave open, or None when they cover it."""
     reach = lo
@@ -288,7 +300,7 @@ def scheme_from_structure(doc: ProjectDoc, project: Project) -> Scheme:
         name = gy.get(_r(s.y1), f"y{_r(s.y1):g}") if horiz else gx.get(_r(s.x1), f"x{_r(s.x1):g}")
         line = f"{'P' if s.group == 'plinth' else ''}{'H' if horiz else 'V'}-{name}"
         bm = Beam(bid, s.x1, s.y1, s.x2, s.y2, fx.get("b", s.b), fx.get("D", s.D), s.group, True, line=line,
-                  fixed=tuple(fx))
+                  fixed=tuple(fx), ends=_ends(s.params), flange=_flange_param(s.params))
         if s.group == "floor":
             bm.on_wall = _on_walls(bm, walls)
             if not bm.on_wall:
@@ -529,14 +541,54 @@ def _check_geometry(st: StructureDoc, notes):
         if not any(_at(x, y, c.x, c.y) for x, y in ends):
             _note(notes, "warning", "GEO-ALONE", f"{cid} has no beam framing into it", cid)
     for bid, b in beams:
-        for x, y in ((b.x1, b.y1), (b.x2, b.y2)):
-            if any(_at(x, y, c.x, c.y) for _, c in cols):
+        declared = _ends(b.params)
+        for (x, y), d in zip(((b.x1, b.y1), (b.x2, b.y2)), declared):
+            if d == "free" or any(_at(x, y, c.x, c.y) for _, c in cols):
                 continue
             if any(oid != bid and o.group == b.group and (_at(x, y, o.x1, o.y1) or _at(x, y, o.x2, o.y2) or _inside(o, x, y))
                    for oid, o in beams):
                 continue
             _note(notes, "warning", "GEO-FREE", f"{bid} ends at ({x:g}, {y:g}) on no column or beam: it is a cantilever "
-                  "there", bid)
+                  "there; set its end to FREE to say so", bid)
+    _check_ends(beams, cols, notes)
+
+
+def _check_ends(beams, cols, notes):
+    """Beam end conditions that would leave a member or a joint with nothing to hold it."""
+    def rigid_at(bid, group, x, y):
+        """Something that resists rotation at (x, y): a column, or another beam that is rigid there."""
+        if any(_at(x, y, c.x, c.y) for _, c in cols):
+            return True
+        for oid, o in beams:
+            if oid == bid or o.group != group:
+                continue
+            od = _ends(o.params)
+            for (ox, oy), k in zip(((o.x1, o.y1), (o.x2, o.y2)), od):
+                if _at(x, y, ox, oy) and k == "auto":
+                    return True
+        return False
+
+    def touched(bid, group, x, y):
+        return any(_at(x, y, c.x, c.y) for _, c in cols) or any(
+            oid != bid and o.group == group and (_at(x, y, o.x1, o.y1) or _at(x, y, o.x2, o.y2))
+            for oid, o in beams)
+
+    for bid, b in beams:
+        kinds = []
+        for (x, y), d in zip(((b.x1, b.y1), (b.x2, b.y2)), _ends(b.params)):
+            held = touched(bid, b.group, x, y)
+            if d == "pinned" and not held:
+                _err(notes, "ENDS-PIN", f"{bid}: pinned at ({x:g}, {y:g}) where it rests on nothing; a pin needs a "
+                     "column or a beam under it (use FREE for a cantilever tip)", bid)
+            elif d == "pinned" and not rigid_at(bid, b.group, x, y):
+                _err(notes, "ENDS-ROT", f"{bid}: pinned at ({x:g}, {y:g}) where every member meeting it is pinned or "
+                     "free, so nothing holds the joint against rotation; leave one of them rigid", bid)
+            kinds.append("free" if d == "free" or not held else d)
+        if kinds[0] == "free" and kinds[1] == "free":
+            _err(notes, "ENDS-MECH", f"{bid} is free at both ends, so nothing holds it: fix one end", bid)
+        elif "free" in kinds and "pinned" in kinds:
+            _err(notes, "ENDS-MECH", f"{bid} is free at one end and pinned at the other: a mechanism; make the pinned "
+                 "end rigid", bid)
 
 
 def check(doc: ProjectDoc) -> list[dict]:

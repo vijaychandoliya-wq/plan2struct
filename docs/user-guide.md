@@ -365,8 +365,24 @@ A column or beam's `b`, `d` or `D` is also what the engine starts from when the 
 ### Shape, ends and defaults
 
 - **Column shape.** `SHAPE C7 circle 0.45` makes C7 a circular column of 450 mm; `SHAPE C7 rect 0.3 0.45` makes it rectangular. A circular column is analysed as a circle and designed as one: with the **RC, tied** type it gets circular hoops, with the **RC, helical** type (which needs a circular column) one helix. Its only size is the diameter. L and T shapes are not available yet.
-- **Beam ends.** `ENDS B12 pinned` pins the start; `ENDS B12 pinned free` pins the start and makes the far end a free cantilever tip; `ENDS B12 auto` is rigid. These are recorded and drawn, and are analysed from phase F: until then every beam stays rigid.
+- **Beam ends.** `ENDS B12 pinned` pins the start; `ENDS B12 pinned free` pins the start and makes the far end a free cantilever tip; `ENDS B12 auto` is rigid. They are analysed: a pinned end passes no moment into its support (the beam is simply supported there), a free end is a cantilever tip. See *Beam ends, patterns and flanges* below.
 - **Defaults.** `DEFAULTS` opens the dialog with a list per family. `DEFAULTS footing auto` hands footings back to the engine. A default can only be a type the engine designs.
+
+### Beam ends, patterns and flanges
+
+**Pinned and cantilever ends.** A beam's start and far end are each *auto* (a rigid joint, as before), *pinned* or *free*:
+
+- **Pinned** (`ENDS B12 pinned`): the beam is simply supported on that column or beam. It carries no moment into the support, so the support moment goes to zero, the midspan sagging moment rises, and the lateral load that this beam used to resist goes to the beams that stay rigid. A pin needs something to rest on and something to hold the joint against rotation (a column, or a rigid beam); the check says when it does not (`ENDS-PIN`, `ENDS-ROT`).
+- **Free** (`ENDS B12 auto free`): a cantilever tip. A beam that simply stops where nothing else touches it is a cantilever too; saying *free* silences the "ends on no column or beam" warning. One free end needs the other end rigid (a free end with a pinned one, or two free ends, is a mechanism: `ENDS-MECH`). A free end on a column or beam the beam crosses detaches it from that joint.
+- **Design.** A simply supported or cantilever beam is checked against span/depth 20 or 7 (IS 456 cl 23.2.1) instead of 26, the sway shear of IS 13920 takes no capacity from a pinned or free end, and a cantilever is designed to its tip. The inspector says *Continuity: simply supported* or *cantilever*, and the checks say how the end was treated.
+
+**Live-load patterns** (IS 456 cl 22.4.1). On a continuous beam line the live load is not worst on every span at once. When the imposed load is more than three quarters of the dead load on any span of a line, the engine adds load cases with the live load on adjacent spans and on alternate spans and designs the beams for the envelope. Lines under that ratio keep the full live load on every span (cl 22.4.1(b)). The note *LD-PATTERN* says how many lines needed patterns; a beam on such a line shows a *Live-load patterns* row with the sagging and hogging moments with and without them. Columns, footings and slabs keep the full live load.
+
+The patterns the engine runs for a line are each pair of adjacent spans together with every second span beyond the pair (the worst case for the support moment, which the code's two adjacent spans alone can fall up to a few per cent short of on five or six spans), the two alternate sets, and, where a line has an overhang, the overhang alone and everything but the overhang. At most the number of spans plus two cases.
+
+**T and L beams** (IS 456 cl 23.1.2). A floor beam with slab panels on both sides acts as a **T** in sagging, on one side as an **L**, and with no slab beside it (a stair or lift well, a plinth beam) as a rectangle. The effective flange is `l0/6 + bw + 6 Df` for a T and `l0/12 + bw + 3 Df` for an L, never more than the web plus half the clear distance to the neighbouring beams, with `l0` the distance between the points of zero moment (0.7 of the span between rigid ends, the span itself when both ends are pinned) and `Df` the slab thickness. The flange is used for the sagging steel between the supports; the support faces and all hogging are designed as the web rectangle, because the flange is in tension there. The span/depth limit takes the flange modification factor of Fig 6.
+
+Set the beam's **Flange action** parameter to *none* to design it as a rectangle, or to *L* where you want the smaller flange. A *T* asked of a beam with slab on one side is an L: the slab decides. The inspector shows the flange, the midspan steel with and without it, and the gross stiffness ratio. **The frame is still analysed with the web section**: the flange's extra stiffness (1.5 to 2 times the web's inertia on the sample) is reported, not applied.
 
 ### The type catalogue
 
@@ -374,7 +390,7 @@ A column or beam's `b`, `d` or `D` is also what the engine starts from when the 
 |---|---|---|
 | **Footing** | Isolated pad; combined rectangular; combined trapezoidal; strap (cantilever) | Sloped and stepped (D2); strip under a wall (D2); strip under a column line, flat raft, beam-and-slab raft, piles and pile cap (G) |
 | **Column** | RC, tied (rectangular or circular); RC, helical (circular) | L and T shapes (E2); steel, composite, precast, masonry, timber (I); prestressed |
-| **Beam** | RC rectangular | Steel, post-tensioned, composite, timber (I) |
+| **Beam** | RC (rectangular web, T or L in sagging; pinned, rigid or cantilever ends) | Steel, post-tensioned, composite, timber (I); lintel, tie and spandrel roles (F2) |
 | **Slab** | RC one- or two-way (chosen from the panel shape); RC cantilever | One-way and two-way forced (F); flat plate, flat slab with drops (G); ribbed, waffle (G); voided, hollow-core, precast, composite deck, post-tensioned (I) |
 
 The letter is the build phase in the project plan (`docs/plan-member-types-and-plan-editor.md`, section 12). The list in the app is always current.
@@ -583,7 +599,7 @@ Know these before relying on a result.
 - **Circular columns are designed, with limits.** The strength table is computed in Python (the Rust port comes later), so a building with many circular columns takes a few seconds longer. The shear area of a circle (D × 0.8 D) and the IS 13920 hoop formula for circles are marked VERIFY. Drawings show a circular column as a circle in plan and in the schedule; there is no section drawing of its bars yet.
 - **Combined and strap footings are first-generation designs.** They are rigid-footing designs: the soil pressure is taken as a straight line from the resultant, with no springs, so a long footing (a run of four columns, say) is reported with a rigid-footing warning and is better as a strip footing on springs (phase G). Combined footings are only made for columns in a line along X or Y. The seismic soil check enumerates the sign of the earthquake force at each column (the analysis gives magnitudes) and takes the column moments in the worst direction. Strap footings are not checked for punching under the exterior column (the strap carries it). Plan quantities, bars and the drawing of these footings are first cut: the bar schedule treats links as closed rectangles, curtailment is not detailed, and the foundation plan shows plan shapes but no sections.
 - **The engine will not combine columns out of a line or more than 8 m apart,** and will not turn a footing into a strip (a combined footing longer than six times its width). Those stay flagged for a raft.
-- **Beam end releases** (`ENDS`) and beam roles and flanges are recorded now and analysed from phase F.
+- **Beams (phase F1).** Pinned and free ends, live-load patterns and T/L flanges are designed. Still to come (F2): IS 13920 joint shear, spandrel torsion, lintel, tie and spandrel roles, one-way continuous slabs with patterns, and sunken slabs. The flange does not stiffen the frame model (the ratio is reported), and a flange is only claimed between the supports. Patterns apply to beams only. The 0.45 fck outstand stress of Annex G-2.2, the flange factor of Fig 6, and the clause behind the simply supported anchorage text are marked VERIFY.
 - **No soil report input** yet for rafts and piles. They arrive with phase G.
 - **Fixed sizes are not grown.** The engine never enlarges a fixed size, so a fixed member can fail where an Auto one would have been enlarged. That is intended: fixed means "check this".
 - **Undo is per session.** `UNDO` works until you reload the page. Revisions on the server are your longer history.

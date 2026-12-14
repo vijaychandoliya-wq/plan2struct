@@ -646,10 +646,10 @@
       "pinned",
       "free"
      ],
-     "help": "auto = rigid frame joint; free = cantilever tip",
-     "clause": "",
-     "status": "planned",
-     "phase": "F"
+     "help": "auto = rigid frame joint; pinned = no moment into the support (simply supported end); free = cantilever tip",
+     "clause": "IS 456 cl 22.2, 23.2.1",
+     "status": "designed",
+     "phase": ""
     },
     {
      "name": "end_b",
@@ -663,10 +663,10 @@
       "pinned",
       "free"
      ],
-     "help": "auto = rigid frame joint; free = cantilever tip",
-     "clause": "",
-     "status": "planned",
-     "phase": "F"
+     "help": "auto = rigid frame joint; pinned = no moment into the support (simply supported end); free = cantilever tip",
+     "clause": "IS 456 cl 22.2, 23.2.1",
+     "status": "designed",
+     "phase": ""
     },
     {
      "name": "flange",
@@ -681,10 +681,10 @@
       "T",
       "L"
      ],
-     "help": "",
-     "clause": "IS 456 cl 23.1.2",
-     "status": "planned",
-     "phase": "F"
+     "help": "auto = T where slab is on both sides, L on one side, none where there is no slab; the flange acts in sagging only",
+     "clause": "IS 456 cl 23.1.2, Annex G-2.2",
+     "status": "designed",
+     "phase": ""
     },
     {
      "name": "role",

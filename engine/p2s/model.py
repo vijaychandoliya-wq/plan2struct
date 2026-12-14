@@ -133,6 +133,8 @@ class Beam:
     line: str = ""            # continuous beam line this span belongs to
     overrides: dict = field(default_factory=dict)   # level name -> (b, D) where a level differs
     fixed: tuple = ()         # sizes the user fixed ("b", "D"): design never changes them
+    ends: tuple = ("auto", "auto")   # end conditions at (x1, y1) and (x2, y2): auto (rigid joint) | pinned | free
+    flange: str = "auto"      # slab acting as a flange in sagging: auto (from the slabs around it) | none | T | L
 
     def size(self, level: str | None = None) -> tuple[float, float]:
         return self.overrides.get(level, (self.b, self.D))

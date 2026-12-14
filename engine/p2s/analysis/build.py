@@ -10,7 +10,7 @@ import numpy as np
 
 from ..codes import is456, is875, is1893
 from ..model import Beam, Panel, Project, Rect, Scheme
-from .frame3d import Diaphragm, Element, Frame, LoadCase, circle_section, rect_section
+from .frame3d import Diaphragm, Element, Frame, LoadCase, Releases, circle_section, rect_section
 
 TOL = 0.01
 G_ACC = 9.81
@@ -25,6 +25,7 @@ class Model:
     levels: list
     slab_t: dict
     beam_el: dict = field(default_factory=dict)        # "Level:Bk" -> element index
+    end_kind: dict = field(default_factory=dict)       # "Level:Bk" -> (start, far): rigid | pinned | free
     col_el: dict = field(default_factory=dict)         # "Level:Ck" (bottom level) -> element index
     node_at: dict = field(default_factory=dict)        # (level index, x, y) -> node
     cases: dict = field(default_factory=dict)          # name -> LoadCase
@@ -141,6 +142,7 @@ class _Builder:
             if lv.kind == "foundation":
                 continue
             group = "plinth" if lv.kind == "plinth" else "floor"
+            made = []
             for bm in self.s.beams:
                 if bm.group != group:
                     continue
@@ -151,6 +153,32 @@ class _Builder:
                 sec.J *= BEAM_TORSION_FACTOR       # cracked torsional stiffness: compatibility torsion relieved
                 e = f.add(Element(n1, n2, Eb, Eb / 2.4, sec, "beam", f"{lv.name}:{bm.id}", 0.35))
                 m.beam_el[f"{lv.name}:{bm.id}"] = e
+                made.append((bm, e))
+            self._end_conditions(lv, made)
+
+
+    def _end_conditions(self, lv, made):
+        """End conditions of the beams of one level. A beam end that touches no column and no other beam
+        is a cantilever tip (free, nothing to release). A declared pinned end releases the two bending
+        rotations into its support; a declared free end on a node that other members share is detached
+        from it. Torsion stays connected, so a pinned beam cannot spin about its own axis."""
+        f, m = self.f, self.m
+        touch = defaultdict(int)
+        for el in f.elements:
+            touch[el.n1] += 1
+            touch[el.n2] += 1
+        for bm, e in made:
+            el = f.elements[e]
+            decl, kind = [], []
+            for d, n in zip(bm.ends, (el.n1, el.n2)):
+                alone = touch[n] == 1 and n not in f.fixed
+                if d == "pinned" and alone:
+                    raise ValueError(f"{bm.id}: a pinned end needs a column or beam to rest on; "
+                                     f"({f.xyz[n][0]:g}, {f.xyz[n][1]:g}) has none")
+                decl.append("auto" if alone else d)
+                kind.append("free" if (alone or d == "free") else "pinned" if d == "pinned" else "rigid")
+            el.releases = Releases.of(*decl)
+            m.end_kind[f"{lv.name}:{bm.id}"] = tuple(kind)
 
     def _node(self, li, x, y):
         key = (li, round(x, 3), round(y, 3))
@@ -287,15 +315,6 @@ class _Builder:
                     n = m.node_at[(lj, round(c.x, 3), round(c.y, 3))]
                     DL.add_nodal(n, [0, 0, -w / 2, 0, 0, 0])
                     self._mass(lj, w / 2, c.x, c.y, 0.0)
-        high = [r for r in ratio_ll_dl if r[0] > 0.75]
-        if high:
-            worst = max(high)
-            _note(m, "warning", "LD-PATTERN", f"imposed/dead ratio {worst[0]:.2f} > 0.75 on {len(high)} panel(s) "
-                  f"(worst {worst[1]}): IS 456 cl 22.4.1 pattern loading applies there and is not run in Phase 0")
-        else:
-            _note(m, "info", "LD-PATTERN", "imposed load <= 3/4 dead load on every panel: full imposed load on all "
-                  "spans is used (IS 456 cl 22.4.1(b))")
-
     def _mass(self, li, W, x, y, own):
         self.mass_items[li].append((W, x, y, own))
 

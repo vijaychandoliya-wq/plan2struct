@@ -386,7 +386,7 @@ export function useFrame({ store, print, view, saveNow, openResults }: Options) 
       if (!ids.length) return 'ENDS works on beams';
       const [a, b] = [vals[0], vals[1] ?? vals[0]];
       editSt('Beam ends', (s) => setParam(setParam(s, 'beam', ids, 'end_a', a), 'beam', ids, 'end_b', b));
-      return `${ids.length === 1 ? ids[0] : `${ids.length} beams`}: start ${a}, far end ${b} (end releases are analysed from phase F; until then beams stay rigid)`;
+      return `${ids.length === 1 ? ids[0] : `${ids.length} beams`}: start ${a}, far end ${b} (a pinned end passes no moment to its support; a free end is a cantilever tip)`;
     },
     defaults: (args) => {
       if (!args.length) { setDefaultsOpen(true); return 'Project defaults…'; }

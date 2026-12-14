@@ -42,6 +42,34 @@ class Section:
     J: float
 
 
+@dataclass(frozen=True)
+class Releases:
+    """Local DOFs released at each end of a member (ux, uy, uz, rx, ry, rz), as in the Rust model.
+
+    Released DOFs are condensed out of the member stiffness and its member loads, so the member
+    carries no force there. `pinned()` frees the two bending rotations (ry, rz); `free()` frees
+    all six, which detaches the end."""
+    start: tuple = (False,) * 6
+    end: tuple = (False,) * 6
+
+    @staticmethod
+    def pinned_end() -> tuple:
+        return (False, False, False, False, True, True)
+
+    @classmethod
+    def of(cls, a: str = "auto", b: str = "auto") -> "Releases | None":
+        """Releases for a beam's two end conditions (auto | pinned | free); None when both are rigid."""
+        part = {"auto": (False,) * 6, "pinned": cls.pinned_end(), "free": (True,) * 6}
+        r = cls(part[a], part[b])
+        return r if r.any() else None
+
+    def mask(self) -> list[bool]:
+        return list(self.start) + list(self.end)
+
+    def any(self) -> bool:
+        return any(self.start) or any(self.end)
+
+
 @dataclass
 class Element:
     n1: int
@@ -52,6 +80,7 @@ class Element:
     kind: str = "beam"           # beam | column
     tag: str = ""                # member id for reporting
     cracked: float = 1.0         # multiplier on Iy, Iz for the lateral stiffness set
+    releases: Releases | None = None
 
 
 @dataclass
@@ -138,6 +167,7 @@ class Frame:
         self.elements: list[Element] = []
         self.diaphragms: list[Diaphragm] = []
         self._T = None
+        self._member_cache: dict = {}
 
     # ------------------------------------------------------------------ build
     def node(self, x, y, z) -> int:
@@ -146,6 +176,7 @@ class Frame:
 
     def add(self, el: Element) -> int:
         self.elements.append(el)
+        self._member_cache.clear()
         return len(self.elements) - 1
 
     def length(self, e: int) -> float:
@@ -187,6 +218,43 @@ class Frame:
             k[i, j] = k[j, i] = v
         return k
 
+    def member(self, e: int, lateral: bool):
+        """(k, rel): the local stiffness of element e with its end releases condensed out, and the
+        condensation (released DOFs, K[:, r] inv(K_rr)) that member loads need; rel is None when the
+        element has no releases."""
+        key = (e, bool(lateral))
+        hit = self._member_cache.get(key)
+        if hit is not None:
+            return hit
+        k = self.k_local(e, lateral)
+        rel = self.elements[e].releases
+        if rel is None or not rel.any():
+            out = (k, None)
+        else:
+            idx = [i for i, r in enumerate(rel.mask()) if r]
+            krr = k[np.ix_(idx, idx)]
+            scale = max(abs(k[i, i]) for i in range(12))
+            if np.linalg.matrix_rank(krr, tol=1e-12 * scale) < len(idx):
+                raise ValueError(f"the end releases of element {e} ({self.elements[e].tag or 'member'}) leave it "
+                                 f"unstable (released DOFs {idx})")
+            g = k[:, idx] @ np.linalg.inv(krr)
+            kc = k - g @ k[idx, :]
+            kc[idx, :] = 0.0
+            kc[:, idx] = 0.0
+            kc = (kc + kc.T) / 2
+            out = (kc, (idx, g))
+        self._member_cache[key] = out
+        return out
+
+    @staticmethod
+    def _condense_load(f: np.ndarray, rel) -> np.ndarray:
+        if rel is None:
+            return f
+        idx, g = rel
+        out = f - g @ f[idx]
+        out[idx] = 0.0
+        return out
+
     def _rot(self, e: int) -> np.ndarray:
         R = self.axes(e)
         T = np.zeros((12, 12))
@@ -200,7 +268,7 @@ class Frame:
         rows, cols, vals = [], [], []
         for e, el in enumerate(self.elements):
             T = self._rot(e)
-            kg = T.T @ self.k_local(e, lateral) @ T
+            kg = T.T @ self.member(e, lateral)[0] @ T
             idx = np.r_[6 * el.n1:6 * el.n1 + 6, 6 * el.n2:6 * el.n2 + 6]
             rows.append(np.repeat(idx, 12))
             cols.append(np.tile(idx, 12))
@@ -243,8 +311,11 @@ class Frame:
         return self._T
 
     # ------------------------------------------------------------------ loads
-    def _equiv_local(self, e: int, case: LoadCase) -> np.ndarray:
-        """Equivalent nodal loads (local) of the member loads of element e."""
+    def _equiv_local(self, e: int, case: LoadCase, lateral: bool = False) -> np.ndarray:
+        """Equivalent nodal loads (local) of the member loads of element e, condensed for its end releases."""
+        return self._condense_load(self._equiv_raw(e, case), self.member(e, lateral)[1])
+
+    def _equiv_raw(self, e: int, case: LoadCase) -> np.ndarray:
         L = self.length(e)
         f = np.zeros(12)
         for a, b, qa, qb in case.dist.get(e, ()):
@@ -268,13 +339,13 @@ class Frame:
             f[9] += np.sum(w * t * s / L)
         return f
 
-    def load_vector(self, case: LoadCase) -> np.ndarray:
+    def load_vector(self, case: LoadCase, lateral: bool = False) -> np.ndarray:
         F = np.zeros(6 * len(self.xyz))
         for n, v in case.nodal.items():
             F[6 * n:6 * n + 6] += v
         for e in set(case.dist) | set(case.torque):
             el = self.elements[e]
-            fg = self._rot(e).T @ self._equiv_local(e, case)
+            fg = self._rot(e).T @ self._equiv_local(e, case, lateral)
             F[6 * el.n1:6 * el.n1 + 6] += fg[:6]
             F[6 * el.n2:6 * el.n2 + 6] += fg[6:]
         return F
@@ -288,7 +359,7 @@ class Frame:
         lu = spla.splu(K)
         out = {}
         for c in cases:
-            Fr = T.T @ self.load_vector(c)
+            Fr = T.T @ self.load_vector(c, lateral)
             for k, v in c.master.items():
                 Fr[3 * k:3 * k + 3] += v
             out[c.name] = T @ lu.solve(Fr)
@@ -303,9 +374,9 @@ class Frame:
         """Local end forces (forces the nodes exert on the element)."""
         el = self.elements[e]
         ue = np.r_[u[6 * el.n1:6 * el.n1 + 6], u[6 * el.n2:6 * el.n2 + 6]]
-        f = self.k_local(e, lateral) @ (self._rot(e) @ ue)
+        f = self.member(e, lateral)[0] @ (self._rot(e) @ ue)
         if case is not None:
-            f -= self._equiv_local(e, case)
+            f -= self._equiv_local(e, case, lateral)
         return f
 
     def stations(self, e: int, f: np.ndarray, xs: np.ndarray, case: LoadCase | None = None) -> dict[str, np.ndarray]:

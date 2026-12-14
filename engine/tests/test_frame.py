@@ -133,7 +133,7 @@ CASES = {
     "PARAM-RANGE": lambda st: st["columns"]["C1"].update(params={"b": 0.1}),
     "PARAM-VALUE": lambda st: st["columns"]["C1"].update(params={"b": "wide"}),
     "PARAM-CHOICE": lambda st: st["beams"]["B1"].update(params={"end_a": "fixed"}),
-    "PARAM-PLANNED": lambda st: st["beams"]["B1"].update(params={"end_a": "pinned"}),
+    "PARAM-PLANNED": lambda st: st["beams"]["B1"].update(params={"role": "lintel"}),
     "GEO-SKEW": lambda st: st["beams"]["B1"].update(y2=11.5),
     "GEO-CLOSE": lambda st: st["columns"].update(C99={"x": 0.2, "y": 12.0, "b": 0.3, "d": 0.3}),
     "GEO-SPLIT": lambda st: st["columns"].update(C99={"x": 1.75, "y": 12.0, "b": 0.3, "d": 0.3}),
@@ -141,8 +141,24 @@ CASES = {
     "GEO-ALONE": lambda st: st["columns"].update(C99={"x": 30.0, "y": 30.0, "b": 0.3, "d": 0.3}),
     "GEO-FREE": lambda st: st["beams"].update(B99={"x1": 0.0, "y1": 12.0, "x2": 0.0, "y2": 13.5, "b": 0.23, "D": 0.4}),
     "GEO-CROSS": lambda st: st["beams"].update(B99={"x1": 1.75, "y1": 13.0, "x2": 1.75, "y2": 11.0, "b": 0.23, "D": 0.4}),
+    "ENDS-PIN": lambda st: st["beams"].update(B99={"x1": 0.0, "y1": 12.0, "x2": 0.0, "y2": 13.5, "b": 0.23, "D": 0.4,
+                                                   "params": {"end_b": "pinned"}}),
+    "ENDS-MECH": lambda st: st["beams"].update(B99={"x1": 0.0, "y1": 12.0, "x2": 0.0, "y2": 13.5, "b": 0.23, "D": 0.4,
+                                                    "params": {"end_a": "pinned", "end_b": "free"}}),
+    "ENDS-ROT": lambda st: st["beams"].update(
+        B98={"x1": 0.0, "y1": 12.0, "x2": 0.0, "y2": 13.5, "b": 0.23, "D": 0.4, "params": {"end_b": "pinned"}},
+        B99={"x1": 0.0, "y1": 13.5, "x2": 1.5, "y2": 13.5, "b": 0.23, "D": 0.4, "params": {"end_a": "pinned"}}),
 }
 WARNINGS = {"TYPE-PLANNED", "PARAM-PLANNED", "GEO-ALONE", "GEO-FREE", "GEO-CROSS"}
+
+
+def test_a_pin_on_a_column_and_a_declared_tip_pass(framed):
+    def edit(st):
+        st["beams"]["B1"].update(params={"end_a": "pinned", "end_b": "pinned"})
+        st["beams"].update(B99={"x1": 0.0, "y1": 12.0, "x2": 0.0, "y2": 13.5, "b": 0.23, "D": 0.4,
+                                "params": {"end_b": "free"}})
+    got = _codes(framed, edit)
+    assert not [c for c in got if c.startswith("ENDS") or c in ("GEO-FREE", "PARAM-PLANNED")], got
 
 
 @pytest.mark.parametrize("code", sorted(CASES))
