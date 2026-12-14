@@ -148,6 +148,12 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
         scheme = scheme_from_structure(doc, project)
         scheme.notes += found
     scheme.footing_auto = footing_auto
+    slab_specs = doc.structure.slabs if doc.structure is not None else {}
+    for p in scheme.panels:                 # a panel left on "default" takes the project's slab type
+        if p.kind == "slab":
+            spec = slab_specs.get(p.id)
+            a = types.for_member("slab", spec.type if spec is not None else "", family_types, "slab")
+            p.spanning = "one_way" if a is not None and a.type == "slab.one_way" else "auto"
     for c in scheme.columns:                # a column left on "default" takes its family's type
         if not c.type:
             c.type = family_types["column"].type

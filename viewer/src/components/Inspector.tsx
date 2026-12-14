@@ -386,6 +386,23 @@ function SlabPanel({ s, data, onSelect }: { s: Slab; data: Results; onSelect: (s
             ['lx × ly', `${size(s.lx, s.ly)} mm`],
             ['Thickness D', `${fmtInt(s.D)} mm`],
             ['Case', s.case],
+            ...(s.sunk !== undefined
+              ? ([['Level', s.sunk > 0 ? `dropped ${fmtInt(s.sunk)} mm below the floor` : 'flush with the floor']] as [string, string][])
+              : []),
+            ...(s.steps
+              ? (Object.entries(s.steps).map(([side, st]) => [
+                `Step, edge ${side}`,
+                `${fmtInt(Math.abs(st.mm))} mm ${st.mm > 0 ? 'below' : 'above'} ${st.panels.join(', ')}: discontinuous`,
+              ]) as [string, string][])
+              : []),
+            ...(s.continuous
+              ? ([[
+                'Continuous strip',
+                `${s.continuous.chain.join(' + ')}, span ${s.continuous.index + 1} of ${s.continuous.chain.length} (${s.continuous.spans.map((l) => fmtInt(l)).join(', ')} mm) · ${
+                  s.continuous.patterns ? `live-load patterns, ${s.continuous.cases.length - 1} arrangements` : 'live load on all spans'
+                } · governing: ${s.continuous.governing.sag[s.continuous.index]}`,
+              ]] as [string, string][])
+              : []),
             ...(edges ? ([['Edges', edges]] as [string, string][]) : []),
             ...(s.edge ? ([['Supported edge', s.edge]] as [string, string][]) : []),
             ['wu (factored)', `${fmt(s.wu, 2)} kN/m²`],

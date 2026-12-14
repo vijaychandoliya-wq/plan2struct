@@ -71,14 +71,18 @@ def _target_size(b, D, Lc, m_max, v_max, fck, fy, cover=30.0):
 TOL = 0.01
 
 
-def _slab_sides(bm, model, level):
+SUNK_CLEARANCE = 50.0      # mm of beam left below the soffit of a sunk slab that frames into it
+
+
+def _slab_sides(bm, model, level, sunk=False):
     """The slab panels on each side of a beam at its midpoint: {"lo": (panel, depth mm), "hi": ...}, where lo is
-    the side of smaller coordinate across the beam. Wells (stairs, lifts) and cantilever slabs do not count."""
+    the side of smaller coordinate across the beam. Wells (stairs, lifts) and cantilever slabs do not count, nor
+    does a sunk slab (its flange is below the beam's compression zone) unless `sunk` asks for those too."""
     mx, my = (bm.x1 + bm.x2) / 2, (bm.y1 + bm.y2) / 2
     t_level = model.slab_t.get(level, 0.0)
     out = {}
     for p in model.scheme.panels:
-        if p.kind != "slab":
+        if p.kind != "slab" or (p.sunk and not sunk):
             continue
         t = (p.t if p.t is not None else t_level) * 1000
         if bm.horizontal:
@@ -197,6 +201,19 @@ def design_beam(key: str, bm, e: int, model, res, cmb: list[dict], chain: dict |
         status = "fail"
         resize = resize or action
         checks.append({"ok": False, "text": msg})
+
+    # a slab dropped below the floor frames into the web at its own level: the beam must reach below its soffit
+    level_name = key.split(":")[0]
+    drop_need = 0.0
+    for side_, (pn, t_mm, _) in _slab_sides(bm, model, level_name, sunk=True).items():
+        if pn.sunk:
+            drop_need = max(drop_need, pn.sunk * 1000 + t_mm + SUNK_CLEARANCE)
+    if drop_need and D < drop_need - 1e-6:
+        fail(f"sunk slab beside it: its soffit is {drop_need - SUNK_CLEARANCE:.0f} mm below the beam top, so the beam needs "
+             f"at least {drop_need:.0f} mm overall ({SUNK_CLEARANCE:.0f} mm clear below the slab), has {D:.0f} mm")
+    elif drop_need:
+        checks.append({"ok": True, "text": f"sunk slab beside it: soffit {drop_need - SUNK_CLEARANCE:.0f} mm below the beam top, "
+                       f"{D - drop_need + SUNK_CLEARANCE:.0f} mm of beam below it (at least {SUNK_CLEARANCE:.0f} mm)"})
 
     # torsion -> equivalent moment and shear (cl 41.4.2, 41.3.1)
     Tu = float(T.max())
@@ -399,11 +416,18 @@ def design_beam(key: str, bm, e: int, model, res, cmb: list[dict], chain: dict |
         "section_util": float(max((max(max(moments[s][0], ms_eq[s]) for s in moments) + Mt) / is456.mu_lim(fck, fy, b, d),
                                   max(st["tv"] for st in stir.values()) / (0.9 * is456.tau_c_max(fck)))),
         "checks": checks, "status": status, "torsion": tors,
-        "resize": (_target_size(b, D, Lc, max(max(moments[s][0], ms_eq[s]) for s in moments) + Mt,
+        "resize": _at_least_depth((_target_size(b, D, Lc, max(max(moments[s][0], ms_eq[s]) for s in moments) + Mt,
                                 max(v_end, v_mid) + (1.6 * Tu / b if tors else 0.0), fck, fy) if resize != "widen"
                    else {"b": min(b + 50, 400.0) / 1000 if b < 400 else b / 1000,
-                         "D": D / 1000 if b < 400 else min(D + 50, 750.0) / 1000}) if resize else None,
+                         "D": D / 1000 if b < 400 else min(D + 50, 750.0) / 1000}) if resize else None, drop_need),
     }
+
+
+def _at_least_depth(target, need_mm):
+    """A resize target kept deep enough for the sunk slabs beside the beam (to the next 50 mm)."""
+    if target is None or not need_mm:
+        return target
+    return {**target, "D": max(target["D"], min(ceil_to(need_mm, 50), 750.0) / 1000)}
 
 
 def design_beams(model, res, cmb) -> dict:

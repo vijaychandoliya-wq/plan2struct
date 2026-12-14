@@ -279,10 +279,12 @@ class _Builder:
                 else:
                     finish = b.terrace_finish if lv.kind == "roof" else b.floor_finish
                     dead = rcc * (t_slab if p.t is None else p.t) + finish
-                    if occ == "toilet" and lv.kind != "roof":
+                    if p.sunk is not None:               # a depth the user set (0 = flush): the fill that brings it back to level
+                        dead += b.sunk_density * p.sunk
+                    elif occ == "toilet" and lv.kind != "roof":
                         dead += b.sunk_fill
                     dead += partition.get(p.id, 0.0) / area
-                    mode = "twoway" if p.ly / p.lx <= 2.0 else "oneway"
+                    mode = "oneway" if p.spanning == "one_way" or p.ly / p.lx > 2.0 else "twoway"
                 tank = self.p.tank
                 if tank and tank["level"] == lv.name:
                     r = tank["rect"]

@@ -106,6 +106,8 @@ export interface DesignBasis {
   floor_finish: number;
   terrace_finish: number;
   sunk_fill: number;
+  /** phase F2: kN/m³, fill over a slab dropped by a set depth */
+  sunk_density?: number;
   stair_dead: number;
   wall_material: string;
   open_storey_factor: number;
@@ -481,6 +483,29 @@ export interface Slab extends Typed {
   checks: Check[];
   classification?: { spanning: string };
   geometry3d?: Geometry3D;
+  /** phase F2: mm the slab is dropped below the floor, when the user set a depth (0 = flush) */
+  sunk?: number;
+  /** phase F2: edges where this slab meets a slab at another level; mm is this slab's drop minus the neighbour's */
+  steps?: Partial<Record<'N' | 'S' | 'E' | 'W', { mm: number; panels: string[] }>>;
+  /** phase F2: one-way panels side by side, designed as a continuous strip */
+  continuous?: SlabStrip;
+}
+
+export interface SlabStrip {
+  /** panel ids in span order, and this panel's place in them */
+  chain: string[];
+  index: number;
+  /** mm, per span */
+  spans: number[];
+  /** kN·m per m, factored: sagging per span, hogging per support (the two ends are 0) */
+  sag: number[];
+  hog: number[];
+  /** kN per m at the two ends of each span */
+  shear: [number, number][];
+  /** cl 22.4.1: live-load patterns were run, the arrangements tried, and which one governed each figure */
+  patterns: boolean;
+  cases: string[];
+  governing: { sag: string[]; hog: string[] };
 }
 
 export interface Footing extends Typed {

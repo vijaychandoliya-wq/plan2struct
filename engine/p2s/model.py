@@ -29,7 +29,8 @@ class DesignBasis:
     cover_footing: float = 50.0
     floor_finish: float = 1.0              # kN/m2
     terrace_finish: float = 2.0
-    sunk_fill: float = 2.5                 # extra dead load in sunken toilets
+    sunk_fill: float = 2.5                 # extra dead load in toilets whose drop the user has not set
+    sunk_density: float = 19.0             # kN/m3, fill (brick bats, lime concrete) over a slab dropped by a set depth; engineer to confirm
     stair_dead: float = 7.0                # waist slab, steps and finish on plan area
     wall_material: str = "brick"
     open_storey_factor: float = 2.5        # IS 1893 open-storey provision, engineer to confirm
@@ -163,6 +164,8 @@ class Panel:
     support_beam: Optional[str] = None                         # cantilevers only
     edge: Optional[str] = None                                 # cantilever free-edge side
     t: Optional[float] = None                                  # thickness the user fixed, m; else the level's
+    sunk: Optional[float] = None                               # m the slab is dropped below the floor; None = not set (toilets: fill load only)
+    spanning: str = "auto"                                     # "one_way": spans across its short side whatever the ratio
 
     @property
     def lx(self) -> float:

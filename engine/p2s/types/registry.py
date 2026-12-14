@@ -117,6 +117,13 @@ _STRAP = (
     _p("strap_D", "Strap depth", "mm", min=300, max=2000, help="about span / 10; the strap is a beam and does not bear on the soil", clause="IS 456 cl 22-26"),
 )
 _SLAB_T = (_p("t", "Thickness", "mm", min=100, max=300, help="one thickness per floor level", clause="IS 456 cl 23.2.1"),)
+_SLAB_PANEL = _SLAB_T + (
+    _p("sunk", "Sunk depth", "mm", min=0, max=600,
+       help="how far the slab is dropped below the floor (a toilet, a shower tray); the drop is filled up to floor level, "
+            "so the fill is dead load. auto = no drop, except toilets, which carry the basis's sunk fill load as before; "
+            "0 = flush. A drop breaks the continuity of the slab and of its flange at the beams around it, and the beams "
+            "must be deep enough to hold the slab's soffit above their own",
+       clause="IS 456 cl 26.2, 22.2"),)
 
 TYPES: tuple[MemberType, ...] = (
     # ------------------------------------------------------------------ footings
@@ -203,14 +210,17 @@ TYPES: tuple[MemberType, ...] = (
     MemberType("beam.timber", "beam", "Timber", "Masonry and timber", phase="I", analysis="releases",
                codes=("IS 883",), summary="Simply supported timber beam"),
     # ------------------------------------------------------------------ slabs
-    MemberType("slab.auto", "slab", "RC, one- or two-way", "Beam-supported", status="designed", params=_SLAB_T,
+    MemberType("slab.auto", "slab", "RC, one- or two-way", "Beam-supported", status="designed", params=_SLAB_PANEL,
                codes=("IS 456:2000 cl 24, Annex D",), designer="p2s.design.slabs:design_slabs",
-               summary="Two-way by Annex D when ly/lx <= 2, otherwise one-way"),
+               summary="Two-way by Annex D when ly/lx <= 2, otherwise one-way; one-way panels side by side are designed as a "
+                       "continuous strip with live-load patterns"),
     MemberType("slab.cantilever", "slab", "RC cantilever", "Beam-supported", status="designed", params=_SLAB_T,
                codes=("IS 456:2000 cl 23.2.1",), designer="p2s.design.slabs:design_slabs",
                summary="Balcony or projection, balanced by the back-span"),
-    MemberType("slab.one_way", "slab", "RC, one-way (forced)", "Beam-supported", phase="F",
-               codes=("IS 456:2000 cl 24.2",), summary="Spans one way whatever the ratio; continuous with pattern loads"),
+    MemberType("slab.one_way", "slab", "RC, one-way (forced)", "Beam-supported", status="designed", params=_SLAB_PANEL,
+               codes=("IS 456:2000 cl 22.4, 24.2",), designer="p2s.design.slabs:design_slabs",
+               summary="Spans across its short side whatever the ratio (a corridor, a slab on two beams); panels side by side "
+                       "are continuous, with live-load patterns"),
     MemberType("slab.two_way", "slab", "RC, two-way (forced)", "Beam-supported", phase="F",
                codes=("IS 456:2000 Annex D",), summary="Annex D with edge conditions set by the user"),
     MemberType("slab.flat_plate", "slab", "Flat plate", "Column-supported", phase="G",

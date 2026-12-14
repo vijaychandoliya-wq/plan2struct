@@ -173,7 +173,7 @@ def _beams(job):
 
 def _slabs(job):
     keep = ("id", "level", "kind", "label", "x0", "y0", "x1", "y1", "lx", "ly", "D", "case", "edge",
-            "steel", "Mu", "wu", "continuity", "status", "checks", "occupancy")
+            "steel", "Mu", "wu", "continuity", "status", "checks", "occupancy", "sunk", "steps", "continuous")
     plabel = {p.id: p.label for p in job.scheme.panels}
     fixed_t = {p.id for p in job.scheme.panels if p.t is not None}
     z = {lv.name: lv.z for lv in job.project.levels}

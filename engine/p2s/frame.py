@@ -320,7 +320,9 @@ def scheme_from_structure(doc: ProjectDoc, project: Project) -> Scheme:
     panels = []
     for sid, s in st.slabs.items():
         t = _num(s.params.get("t"))
-        p = Panel(sid, s.x0, s.y0, s.x1, s.y1, s.kind, label=s.label, t=None if t is None else t / 1000)
+        sk = _num(s.params.get("sunk")) if s.kind == "slab" else None
+        p = Panel(sid, s.x0, s.y0, s.x1, s.y1, s.kind, label=s.label, t=None if t is None else t / 1000,
+                  sunk=None if sk is None else sk / 1000)
         if s.kind == "cantilever":
             p.edge = s.edge
             near, edge = {"S": (s.y1, fp.y0), "N": (s.y0, fp.y1), "W": (s.x1, fp.x0), "E": (s.x0, fp.x1)}[s.edge]

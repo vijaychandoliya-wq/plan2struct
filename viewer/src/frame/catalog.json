@@ -806,6 +806,19 @@
      "clause": "IS 456 cl 23.2.1",
      "status": "designed",
      "phase": ""
+    },
+    {
+     "name": "sunk",
+     "label": "Sunk depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 600,
+     "choices": [],
+     "help": "how far the slab is dropped below the floor (a toilet, a shower tray); the drop is filled up to floor level, so the fill is dead load. auto = no drop, except toilets, which carry the basis's sunk fill load as before; 0 = flush. A drop breaks the continuity of the slab and of its flange at the beams around it, and the beams must be deep enough to hold the slab's soffit above their own",
+     "clause": "IS 456 cl 26.2, 22.2",
+     "status": "designed",
+     "phase": ""
     }
    ],
    "shapes": [],
@@ -813,7 +826,7 @@
     "IS 456:2000 cl 24, Annex D"
    ],
    "analysis": "frame",
-   "summary": "Two-way by Annex D when ly/lx <= 2, otherwise one-way",
+   "summary": "Two-way by Annex D when ly/lx <= 2, otherwise one-way; one-way panels side by side are designed as a continuous strip with live-load patterns",
    "rules": []
   },
   {
@@ -852,16 +865,43 @@
    "family": "slab",
    "label": "RC, one-way (forced)",
    "group": "Beam-supported",
-   "status": "planned",
+   "status": "designed",
    "target": "designed",
-   "phase": "F",
-   "params": [],
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 100,
+     "max": 300,
+     "choices": [],
+     "help": "one thickness per floor level",
+     "clause": "IS 456 cl 23.2.1",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "sunk",
+     "label": "Sunk depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 600,
+     "choices": [],
+     "help": "how far the slab is dropped below the floor (a toilet, a shower tray); the drop is filled up to floor level, so the fill is dead load. auto = no drop, except toilets, which carry the basis's sunk fill load as before; 0 = flush. A drop breaks the continuity of the slab and of its flange at the beams around it, and the beams must be deep enough to hold the slab's soffit above their own",
+     "clause": "IS 456 cl 26.2, 22.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
    "shapes": [],
    "codes": [
-    "IS 456:2000 cl 24.2"
+    "IS 456:2000 cl 22.4, 24.2"
    ],
    "analysis": "frame",
-   "summary": "Spans one way whatever the ratio; continuous with pattern loads",
+   "summary": "Spans across its short side whatever the ratio (a corridor, a slab on two beams); panels side by side are continuous, with live-load patterns",
    "rules": []
   },
   {
