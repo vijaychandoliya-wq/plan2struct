@@ -33,7 +33,9 @@ LIMITATIONS = [
 MAX_BEAM_D = 0.75
 DEEPEN_UP_TO = 0.60        # then widen
 MAX_BEAM_B = 0.40
-MAX_COL = 0.75
+MAX_COL = 0.75              # largest rectangular column the design grows to, m
+MAX_COL_CIRCLE = 0.90       # and the largest circular one
+CIRCLE_STEP = 0.025         # a circle grows in 25 mm steps
 
 
 @dataclass
@@ -143,6 +145,9 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
         scheme = scheme_from_structure(doc, project)
         scheme.notes += found
     scheme.footing_auto = footing_auto
+    for c in scheme.columns:                # a column left on "default" takes its family's type
+        if not c.type:
+            c.type = family_types["column"].type
     preliminary_column_sizes(scheme, project, floors(project))
     open_storey = _open_storey(project)
     slab_t = None
@@ -203,9 +208,9 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
                 can_b = "b" not in c.fixed and c.b < MAX_COL - 1e-9
                 can_d = "d" not in c.fixed and c.d < MAX_COL - 1e-9
                 if c.shape == "circle":
-                    if not can_b:
+                    if "b" in c.fixed or c.b >= MAX_COL_CIRCLE - 1e-9:
                         continue
-                    c.b = c.d = round(c.b + 0.05, 3)
+                    c.b = c.d = round(c.b + CIRCLE_STEP, 3)
                 elif c.b <= c.d and can_b:
                     c.b = round(c.b + 0.05, 3)
                 elif can_d:

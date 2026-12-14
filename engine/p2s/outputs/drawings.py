@@ -50,6 +50,12 @@ def _rect(msp, x0, y0, x1, y1, layer, close=True):
     return msp.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=close, dxfattribs={"layer": layer})
 
 
+def _hatch_circle(msp, x, y, r, layer, color=8):
+    h = msp.add_hatch(color=color, dxfattribs={"layer": layer})
+    h.paths.add_edge_path().add_arc((x, y), r, 0, 360)
+    return h
+
+
 def _hatch(msp, x0, y0, x1, y1, layer, color=8):
     h = msp.add_hatch(color=color, dxfattribs={"layer": layer})
     h.paths.add_polyline_path([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], is_closed=True)
@@ -138,8 +144,12 @@ class Sheet:
         for c in self.job.scheme.columns:
             x, y = c.x * MM, c.y * MM
             hb, hd = c.b * MM / 2, c.d * MM / 2
-            _hatch(self.msp, x - hb, y - hd, x + hb, y + hd, "S-COL")
-            _rect(self.msp, x - hb, y - hd, x + hb, y + hd, "S-COL")
+            if c.shape == "circle":
+                _hatch_circle(self.msp, x, y, hb, "S-COL")
+                self.msp.add_circle((x, y), hb, dxfattribs={"layer": "S-COL"})
+            else:
+                _hatch(self.msp, x - hb, y - hd, x + hb, y + hd, "S-COL")
+                _rect(self.msp, x - hb, y - hd, x + hb, y + hd, "S-COL")
             if labels:
                 lbl = c.id + (f" ({types[c.id]})" if types and c.id in types else "")
                 _text(self.msp, lbl, x + hb + 120, y + hd + 220, TXT_S, "S-TEXT", TextEntityAlignment.MIDDLE_LEFT)

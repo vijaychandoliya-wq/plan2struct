@@ -364,7 +364,7 @@ A column or beam's `b`, `d` or `D` is also what the engine starts from when the 
 
 ### Shape, ends and defaults
 
-- **Column shape.** `SHAPE C7 circle 0.45` makes C7 a circular column of 450 mm; `SHAPE C7 rect 0.3 0.45` makes it rectangular. A circular column is analysed as a circle; it is **designed** only from phase E, so it comes back marked as not designed. The **helical** column type needs a circular column.
+- **Column shape.** `SHAPE C7 circle 0.45` makes C7 a circular column of 450 mm; `SHAPE C7 rect 0.3 0.45` makes it rectangular. A circular column is analysed as a circle and designed as one: with the **RC, tied** type it gets circular hoops, with the **RC, helical** type (which needs a circular column) one helix. Its only size is the diameter. L and T shapes are not available yet.
 - **Beam ends.** `ENDS B12 pinned` pins the start; `ENDS B12 pinned free` pins the start and makes the far end a free cantilever tip; `ENDS B12 auto` is rigid. These are recorded and drawn, and are analysed from phase F: until then every beam stays rigid.
 - **Defaults.** `DEFAULTS` opens the dialog with a list per family. `DEFAULTS footing auto` hands footings back to the engine. A default can only be a type the engine designs.
 
@@ -373,7 +373,7 @@ A column or beam's `b`, `d` or `D` is also what the engine starts from when the 
 | Family | Designed today | Planned (pickable, drawn, not designed yet) |
 |---|---|---|
 | **Footing** | Isolated pad; combined rectangular; combined trapezoidal; strap (cantilever) | Sloped and stepped (D2); strip under a wall (D2); strip under a column line, flat raft, beam-and-slab raft, piles and pile cap (G) |
-| **Column** | RC, tied (rectangular) | RC helical (E); steel, composite, precast, masonry, timber (I); prestressed |
+| **Column** | RC, tied (rectangular or circular); RC, helical (circular) | L and T shapes (E2); steel, composite, precast, masonry, timber (I); prestressed |
 | **Beam** | RC rectangular | Steel, post-tensioned, composite, timber (I) |
 | **Slab** | RC one- or two-way (chosen from the panel shape); RC cantilever | One-way and two-way forced (F); flat plate, flat slab with drops (G); ribbed, waffle (G); voided, hollow-core, precast, composite deck, post-tensioned (I) |
 
@@ -390,6 +390,18 @@ The letter is the build phase in the project plan (`docs/plan-member-types-and-p
 - a flat plate or flat slab has no beams on its edges inside the building.
 
 Footing types that join columns need `FOOTING COMBINE` first.
+
+### Circular columns
+
+Give a column the **Circle** shape (Properties, or `SHAPE`), then pick **RC, tied** (hoops) or **RC, helical** (a helix). Leave the diameter on Auto and the design starts at the size you gave and grows it in 25 mm steps, up to 0.90 m. Fix it and the design only checks it.
+
+What the design does for a circle:
+
+- **Bars.** At least 6, 0.8 % to 4 % of the circle, spaced at most 300 mm round the ring, steel never reducing from an upper storey to the one below.
+- **Strength.** The column's resultant moment is checked against the smallest moment the ring of bars can resist at that axial load, so it does not depend on which way the moment acts. The result says so ("resultant moment against the strain-compatibility surface of the circle"). Slenderness, minimum eccentricity, strong column / weak beam and shear are checked as for a rectangle.
+- **Hoops** (tied): the IS 13920 confining hoops over the end length and wider spacing in the middle. The bar schedule counts each hoop as a ring with two 135° hooks.
+- **Helix** (helical): one helix of constant pitch, at most 75 mm and a sixth of the core diameter. When its volume is large enough (IS 456 cl 39.4) the column takes 1.05 times the strength of a tied one and the pitch is cut to earn it; the inspector says whether it did.
+- **Loading class.** Every storey of every column (rectangular too) shows *axial*, *uniaxial* or *biaxial*: whether the governing load is more than 0.05 of the size away from the axis in none, one or both directions.
 
 ### Footings the engine chooses for you
 
@@ -567,7 +579,8 @@ Know these before relying on a result.
 
 - **Draft only.** Code tables are transcribed for this prototype and marked `VERIFY` in `engine/p2s/codes/`. Check them against licensed BIS copies. Nothing here replaces an engineer's review and signature.
 - **Orthogonal plans.** Walls and beams must run along X or Y. Angled walls can be drawn but are not framed, and a beam not along X or Y stops a design run.
-- **Planned types are not designed.** Sloped, stepped, strip, raft and pile footings, columns other than rectangular RC, beams other than RC, and slabs other than the standard RC and cantilever are pickable and drawn, but carried as not designed. Each shows its phase in the badge.
+- **Planned types are not designed.** Sloped, stepped, strip, raft and pile footings, columns other than tied RC and helical RC (L and T shapes, steel, composite and the rest), beams other than RC, and slabs other than the standard RC and cantilever are pickable and drawn, but carried as not designed. Each shows its phase in the badge.
+- **Circular columns are designed, with limits.** The strength table is computed in Python (the Rust port comes later), so a building with many circular columns takes a few seconds longer. The shear area of a circle (D × 0.8 D) and the IS 13920 hoop formula for circles are marked VERIFY. Drawings show a circular column as a circle in plan and in the schedule; there is no section drawing of its bars yet.
 - **Combined and strap footings are first-generation designs.** They are rigid-footing designs: the soil pressure is taken as a straight line from the resultant, with no springs, so a long footing (a run of four columns, say) is reported with a rigid-footing warning and is better as a strip footing on springs (phase G). Combined footings are only made for columns in a line along X or Y. The seismic soil check enumerates the sign of the earthquake force at each column (the analysis gives magnitudes) and takes the column moments in the worst direction. Strap footings are not checked for punching under the exterior column (the strap carries it). Plan quantities, bars and the drawing of these footings are first cut: the bar schedule treats links as closed rectangles, curtailment is not detailed, and the foundation plan shows plan shapes but no sections.
 - **The engine will not combine columns out of a line or more than 8 m apart,** and will not turn a footing into a strip (a combined footing longer than six times its width). Those stay flagged for a raft.
 - **Beam end releases** (`ENDS`) and beam roles and flanges are recorded now and analysed from phase F.

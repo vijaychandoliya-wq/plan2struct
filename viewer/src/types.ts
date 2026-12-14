@@ -207,9 +207,24 @@ export interface TieDetail {
   lo: number;
   legs_long: number;
   legs_short: number;
-  h: number;
+  /** rectangular ties: the longer hoop leg spacing, mm */
+  h?: number;
   Ash: number;
+  /** circular columns: closed hoops or one helix */
+  kind?: 'hoop' | 'helix';
+  /** circular columns: diameter to the outside of the hoop, mm */
+  Dk?: number;
+  /** helix: the 1.05 factor of IS 456 cl 39.4 was earned */
+  bonus?: boolean;
   [extra: string]: unknown;
+}
+
+/** How a column's governing load sits against 0.05 of its size (IS 456 cl 39.3, results: per storey). */
+export interface LoadingClass {
+  class: 'axial' | 'uniaxial' | 'biaxial' | 'tension' | 'none';
+  /** mm, eccentricity along X and Y, never below the minimum eccentricity of cl 25.4 */
+  ex: number | null;
+  ey: number | null;
 }
 
 export interface ColumnStorey {
@@ -237,6 +252,8 @@ export interface ColumnStorey {
   Vu: number;
   tie_detail: TieDetail | null;
   checks: Check[];
+  /** phase E: axial, uniaxial or biaxial, from the governing load */
+  loading?: LoadingClass | null;
   /** results@2: IS 456 cl 25.1.2, from either axis */
   slender?: boolean;
 }

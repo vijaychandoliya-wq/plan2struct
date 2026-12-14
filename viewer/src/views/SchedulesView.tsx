@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Beam, BeamLevel, Column, ColumnStorey, Footing, Results, Selection, Slab } from '../types';
-import { fmt, fmtInt, footingColumns, reviewState, size, type ReviewState } from '../lib';
+import { columnSize, fmt, fmtInt, footingColumns, reviewState, size, type ReviewState } from '../lib';
 import { DataTable, type Col } from '../components/DataTable';
 import { Segmented, StatusTag } from '../components/common';
 import { QuantitiesView } from './QuantitiesView';
@@ -70,7 +70,7 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
     { key: 'id', label: 'Column', render: (r) => <b>{r.c.id}</b>, sort: (r) => r.c.id },
     { key: 'storey', label: 'Storey', render: (r) => r.s.storey, sort: (r) => r.s.z0 },
     { key: 'xy', label: 'x, y (m)', num: true, render: (r) => `${fmt(r.c.x, 2)}, ${fmt(r.c.y, 2)}` },
-    { key: 'size', label: 'b × d (mm)', num: true, title: 'b along X, d along Y', render: (r) => size(r.s.b, r.s.d), sort: (r) => r.s.b * r.s.d },
+    { key: 'size', label: 'b × d (mm)', num: true, title: 'b along X, d along Y', render: (r) => columnSize(r.c, r.s.b, r.s.d), sort: (r) => r.s.b * r.s.d },
     { key: 'main', label: 'Main bars', render: (r) => r.s.main, sort: (r) => r.s.asc },
     { key: 'asc', label: 'Asc (mm²)', num: true, render: (r) => fmtInt(r.s.asc), sort: (r) => r.s.asc },
     { key: 'p', label: 'p (%)', num: true, render: (r) => fmt(r.s.p, 2), sort: (r) => r.s.p },

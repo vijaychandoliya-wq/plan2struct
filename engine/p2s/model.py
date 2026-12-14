@@ -115,6 +115,7 @@ class Column:
     reason: str = ""
     shape: str = "rect"       # rect | circle
     fixed: tuple = ()         # sizes the user fixed ("b", "d"): design never changes them
+    type: str = ""            # member type key (col.rc.tied | col.rc.helical); "" until the pipeline resolves the default
 
 
 @dataclass

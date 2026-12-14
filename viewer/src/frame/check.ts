@@ -92,7 +92,6 @@ export function checkStructure(doc: ProjectDoc): FrameIssue[] {
         if (t.shapes.length && !t.shapes.includes(shape)) {
           err('TYP-SHAPE', `${id}: ${t.label} takes ${t.shapes.join(' or ')} columns, not ${shape === 'circle' ? 'circular' : 'rectangular'} ones${t.rules.includes('circle') ? ` (${rule('circle')}: SHAPE ${id} CIRCLE)` : ''}`, sel, at);
         }
-        if (shape === 'circle' && t.status === 'designed') warn('SHP-STATUS', `${id}: circular columns are analysed, but designed only from phase E`, sel, at);
       }
       if (family === 'footing') {
         const n = p.footings[id].columns.length;

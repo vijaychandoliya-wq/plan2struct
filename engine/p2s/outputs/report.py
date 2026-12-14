@@ -318,14 +318,15 @@ def build(doc: dict, sched: dict, boq: dict, bbs) -> str:
                                    E(s["storey"]), E(s["size"]), E(s["main"]), _f(s["p"]), E(s["ties"]), _f(s["util"]),
                                    _status(s["status"])],
                          "_cls": "bad" if s["status"] != "ok" else ("hi" if s["util"] > 0.95 else "")})
-    a(_table(["Type", "Columns", "Storey", "b × d", "Main bars", "p %", "Ties", "Util.", "Status"], rows))
+    a(_table(["Type", "Columns", "Storey", "Size (mm)", "Main bars", "p %", "Ties", "Util.", "Status"], rows))
     a("<details><summary>Column design checks, storey by storey</summary>")
     for c in doc["columns"]:
         a(f"<h3>{E(c['id'])} at ({c['x']:.2f}, {c['y']:.2f}) – {E(c['reason'])}</h3>")
         for s in c["storeys"]:
             g = s["governing"]
             gov = f"P {g['P']:.0f} kN, Mx {g['Mx']:.0f}, My {g['My']:.0f} kNm, {E(g['combo'])} ({E(g['end'])})" if g["P"] is not None else "-"
-            a(f"<p><b>{E(s['storey'])}</b> {s['b']:.0f}×{s['d']:.0f}, {E(s['main'])}, ties {E(s['ties'])}; governing: {gov}</p>")
+            size = f"Ø{s['b']:.0f}" if (c.get("shape") or {}).get("kind") == "circle" else f"{s['b']:.0f}×{s['d']:.0f}"
+            a(f"<p><b>{E(s['storey'])}</b> {size}, {E(s['main'])}, ties {E(s['ties'])}; governing: {gov}</p>")
             a(_checks(s["checks"]))
     a("</details>")
     sc = doc.get("scwb") or []

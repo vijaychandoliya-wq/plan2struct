@@ -20,6 +20,21 @@ import type {
 
 export const DASH = '–';
 
+/** A column drawn and designed as a circle (results shape.kind "circle", D in m; b = d = D). */
+export function isCircular(c: Pick<Column, 'shape'>): boolean {
+  return c.shape?.kind === 'circle';
+}
+
+/** A column's size as text: "Ø450" for a circle (mm), "300 × 450" for a rectangle. */
+export function columnSize(c: Pick<Column, 'shape'>, b: number, d: number): string {
+  return isCircular(c) ? `Ø${fmtInt(b)}` : size(b, d);
+}
+
+/** A closed polygon approximating a circle, for the 3D prism. */
+export function circleRing(x: number, y: number, r: number, n = 32): [number, number][] {
+  return Array.from({ length: n }, (_, i) => [x + r * Math.cos((2 * Math.PI * i) / n), y + r * Math.sin((2 * Math.PI * i) / n)] as [number, number]);
+}
+
 /** The columns a footing carries; results written before phase D name only one. */
 export function footingColumns(f: Footing): string[] {
   return f.columns?.length ? f.columns : [f.column];

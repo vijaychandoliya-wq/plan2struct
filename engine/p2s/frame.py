@@ -272,7 +272,7 @@ def scheme_from_structure(doc: ProjectDoc, project: Project) -> Scheme:
         fx = _fixed(c.params, ("b",) if c.shape == "circle" else ("b", "d"))
         b = fx.get("b", c.b)
         d = b if c.shape == "circle" else fx.get("d", c.d)
-        columns.append(Column(cid, c.x, c.y, b, d, c.note, c.shape, tuple(fx)))
+        columns.append(Column(cid, c.x, c.y, b, d, c.note, c.shape, tuple(fx), "" if c.type == "default" else c.type))
 
     xs = sorted({_r(c.x) for c in columns})
     ys = sorted({_r(c.y) for c in columns})

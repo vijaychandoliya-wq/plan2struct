@@ -424,20 +424,20 @@
    "params": [
     {
      "name": "b",
-     "label": "Size along X",
+     "label": "Size along X (diameter of a circle)",
      "unit": "m",
      "default": "auto",
      "min": 0.23,
-     "max": 0.75,
+     "max": 0.9,
      "choices": [],
-     "help": "",
+     "help": "a rectangle grows to 0.75 m, a circle to 0.90 m, when the design needs it",
      "clause": "",
      "status": "designed",
      "phase": ""
     },
     {
      "name": "d",
-     "label": "Size along Y",
+     "label": "Size along Y (rectangle only)",
      "unit": "m",
      "default": "auto",
      "min": 0.23,
@@ -450,14 +450,15 @@
     }
    ],
    "shapes": [
-    "rect"
+    "rect",
+    "circle"
    ],
    "codes": [
     "IS 456:2000 cl 25, 26.5.3, 39",
     "IS 13920:2016 cl 7"
    ],
    "analysis": "frame",
-   "summary": "Rectangular RC column with lateral ties; biaxial check, slenderness, confinement",
+   "summary": "RC column with lateral ties, rectangular or circular (circular hoops); biaxial check, slenderness, confinement",
    "rules": []
   },
   {
@@ -465,10 +466,24 @@
    "family": "column",
    "label": "RC, helical (spiral)",
    "group": "Reinforced concrete",
-   "status": "planned",
+   "status": "designed",
    "target": "designed",
-   "phase": "E",
-   "params": [],
+   "phase": "",
+   "params": [
+    {
+     "name": "b",
+     "label": "Diameter",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.23,
+     "max": 0.9,
+     "choices": [],
+     "help": "the design grows it in 25 mm steps up to 0.90 m when the strength needs it",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
    "shapes": [
     "circle"
    ],
@@ -477,7 +492,7 @@
     "IS 13920:2016 cl 7.6"
    ],
    "analysis": "frame",
-   "summary": "Circular column with a helix; 1.05 x strength",
+   "summary": "Circular column with a helix of constant pitch; 1.05 x strength when the helix is heavy enough (cl 39.4)",
    "rules": [
     "circle"
    ]

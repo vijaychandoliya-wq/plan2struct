@@ -6,7 +6,10 @@ import type { MemberKind, Results, Selection } from '../types';
 import {
   stateColor,
   fmt,
+  circleRing,
+  columnSize,
   footingColumns,
+  isCircular,
   reviewState,
   utilColor,
   type ColorMode,
@@ -184,14 +187,16 @@ export function View3D(props: Props) {
         const b = (st.b || c.b * 1000) / 1000, d = (st.d || c.d * 1000) / 1000;
         const h = st.z1 - st.z0;
         if (!(h > 0)) continue;
-        addBox(v3(c.x, c.y, (st.z0 + st.z1) / 2), new THREE.Vector3(b, h, d), 0, {
+        const info: MeshInfo = {
           sel: { kind: 'column', id: c.id, level: st.level },
           kind: 'column',
           levelIdx: levelIndex.get(st.level) ?? 0,
           state: reviewState(st.status, st.checks),
           util: st.util,
-          label: `${c.id} · ${st.storey} · ${st.b}×${st.d} · util ${fmt(st.util, 2)}`,
-        });
+          label: `${c.id} · ${st.storey} · ${columnSize(c, st.b, st.d)} · util ${fmt(st.util, 2)}`,
+        };
+        if (isCircular(c)) addPrism(circleRing(c.x, c.y, b / 2), st.z0, st.z1, info);
+        else addBox(v3(c.x, c.y, (st.z0 + st.z1) / 2), new THREE.Vector3(b, h, d), 0, info);
       }
     }
     // beams: centre-to-centre, top flush with the level

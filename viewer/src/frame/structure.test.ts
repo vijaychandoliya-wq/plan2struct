@@ -35,7 +35,8 @@ describe('catalog', () => {
       expect(n).toBe(CATALOG.types.filter((t) => t.family === fam).length);
     }
     expect(badge(typeInfo('col.rc.tied')!)).toBe('Designed');
-    expect(badge(typeInfo('col.rc.helical')!)).toBe('Planned · phase E');
+    expect(badge(typeInfo('col.rc.helical')!)).toBe('Designed');          // designed since phase E
+    expect(badge(typeInfo('fdn.pile.cap')!)).toBe('Planned · phase G');
   });
 
   it('resolves default and auto types as the engine does', () => {
@@ -118,6 +119,9 @@ describe('structure edits', () => {
     st = setShape(st, ['C2'], 'circle', [0.45]);
     expect(st.columns!.C2).toMatchObject({ shape: 'circle', b: 0.45, d: 0.45 });
     expect(checkStructure(doc(st)).some((i) => i.code === 'TYP-SHAPE')).toBe(false);
+    expect(checkStructure(doc(st)).some((i) => i.code === 'TYP-STATUS' && i.sel.columns?.includes('C2'))).toBe(false);   // a designed type
+    expect(checkStructure(doc(st)).some((i) => i.code === 'SHP-STATUS')).toBe(false);                                      // circles are designed
+    st = setType(st, 'column', ['C2'], 'col.steel', typeInfo('col.steel')!);
     expect(checkStructure(doc(st)).some((i) => i.code === 'TYP-STATUS' && i.sel.columns?.includes('C2'))).toBe(true);
     st = setLocked(st, { columns: ['C2'] }, false);
     expect(st.columns!.C2.locked).toBe(false);
@@ -171,7 +175,7 @@ describe('check model', () => {
     expect((st.footings ?? {})[fid].params).toMatchObject({ D: 600 });
     expect(checkStructure(doc(st)).filter((i) => i.code.startsWith('PAR-'))).toEqual([]);
     expect(paramFor('slab', typeInfo('slab.waffle')!, 't')?.unit).toBe('mm');
-    expect(paramFor('column', typeInfo('col.steel')!, 'b')?.max).toBe(0.75);
+    expect(paramFor('column', typeInfo('col.steel')!, 'b')?.max).toBe(0.9);      // the column's b runs to a circle's 0.90 m
     expect(paramFor('beam', typeInfo('beam.rc')!, 'Bx')).toBeUndefined();
   });
 

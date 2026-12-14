@@ -127,7 +127,7 @@ def _beam_at(st, x1, y1, x2, y2, group="floor"):
 CASES = {
     "TYPE-UNKNOWN": lambda st: st["columns"]["C1"].update(type="col.rc.square"),
     "TYPE-FAMILY": lambda st: st["columns"]["C1"].update(type="beam.rc"),
-    "TYPE-SHAPE": lambda st: st["columns"]["C1"].update(shape="circle", d=0.3, b=0.3),
+    "TYPE-SHAPE": lambda st: st["columns"]["C1"].update(type="col.rc.helical"),     # a rectangle cannot take a helix
     "TYPE-PLANNED": lambda st: st["beams"]["B1"].update(type="beam.steel"),
     "PARAM-UNKNOWN": lambda st: st["columns"]["C1"].update(params={"Bx": 1.0}),
     "PARAM-RANGE": lambda st: st["columns"]["C1"].update(params={"b": 0.1}),
@@ -176,7 +176,7 @@ def test_helical_on_a_circle_and_auto_params_pass(framed):
         st["columns"]["C1"].update(type="col.rc.helical", shape="circle", b=0.45, d=0.45)
         st["beams"]["B1"].update(params={"b": "auto", "D": 0.45})
     notes = check(_with(framed, edit))
-    assert errors(notes) == [] and [n["code"] for n in notes] == ["TYPE-PLANNED"]
+    assert errors(notes) == [] and [n["code"] for n in notes] == []        # helical is designed since phase E
 
 
 def test_check_frames_a_document_without_a_structure(doc):
@@ -205,7 +205,7 @@ def test_fixed_params_and_planned_types_through_a_design_run(framed, tmp_path):
     st["beams"]["B1"]["params"] = {"b": 0.2, "D": 0.3}
     st["slabs"]["S1"]["params"] = {"t": 100}
     st["footings"]["F1"]["params"] = {"Bx": 0.6, "By": 0.6, "D": 300}
-    st["columns"]["C2"].update(type="col.rc.helical", shape="circle", b=0.45, d=0.45)
+    st["columns"]["C2"].update(type="col.steel", shape="circle", b=0.45, d=0.45)
     st["beams"]["B2"]["type"] = "beam.steel"
     st["footings"]["F3"]["type"] = "fdn.isolated.sloped"
     job, r = _run(tmp_path, d, "fixed")
@@ -227,7 +227,7 @@ def test_fixed_params_and_planned_types_through_a_design_run(framed, tmp_path):
     assert col["C3"]["params"]["b"]["mode"] == "auto"
 
     c2 = col["C2"]
-    assert c2["shape"] == {"kind": "circle", "D": c2["b"]} and c2["type"] == "col.rc.helical"
+    assert c2["shape"] == {"kind": "circle", "D": c2["b"]} and c2["type"] == "col.steel"
     assert c2["type_source"] == "user" and {s["status"] for s in c2["storeys"]} == {"flagged"}
     assert "not designed" in c2["storeys"][0]["checks"][-1]["text"]
     assert len(c2["geometry3d"]["storeys"][0]["profile"]) == 24

@@ -5,7 +5,9 @@ import {
   columnState,
   fmt,
   fmtInt,
+  columnSize,
   footingColumns,
+  isCircular,
   reviewState,
   size,
   slabKey,
@@ -107,7 +109,7 @@ function ColumnPanel({ c, level, idx, onSelect }: { c: Column; level?: string; i
           rows={[
             ...typeRows(c),
             ['Position', `x ${fmt(c.x, 3)}, y ${fmt(c.y, 3)} m`],
-            ['Section (plan)', `${fmtInt(c.b * 1000)} × ${fmtInt(c.d * 1000)} mm (b along X, d along Y)`],
+            ['Section (plan)', isCircular(c) ? `circular, diameter ${fmtInt(c.b * 1000)} mm` : `${fmtInt(c.b * 1000)} × ${fmtInt(c.d * 1000)} mm (b along X, d along Y)`],
             ['Placed because', c.reason || '–'],
             ...(c.classification
               ? ([['Slender storeys', c.classification.slender_storeys.length ? c.classification.slender_storeys.join(', ') : 'none (short column)']] as [ReactNode, ReactNode][])
@@ -137,7 +139,7 @@ function ColumnPanel({ c, level, idx, onSelect }: { c: Column; level?: string; i
                 onClick={() => onSelect({ kind: 'column', id: c.id, level: s.level })}
               >
                 <td className="storey-cell">{s.storey.replace(' to ', ' → ')}</td>
-                <td className="num">{size(s.b, s.d)}</td>
+                <td className="num">{columnSize(c, s.b, s.d)}</td>
                 <td>{s.main}</td>
                 <td className={`num ${s.util > 1 ? 'txt-fail' : ''}`}>{fmt(s.util, 3)}</td>
                 <td><StatusTag status={s.status} checks={s.checks} compact /></td>
@@ -156,19 +158,31 @@ function ColumnPanel({ c, level, idx, onSelect }: { c: Column; level?: string; i
           </summary>
           <KV
             rows={[
-              ['Section', `${size(s.b, s.d)} mm`],
+              ['Section', isCircular(c) ? `circular, Ø${fmtInt(s.b)} mm` : `${size(s.b, s.d)} mm`],
               ['Main steel', `${s.main} · Asc ${fmtInt(s.asc)} mm² · p ${fmt(s.p, 2)} %`],
               ['Ties', s.ties],
               ...(s.tie_detail
                 ? ([[
-                  'Tie detail',
-                  `Ø${s.tie_detail.dia} @ ${s.tie_detail.s_lo} over lo ${fmtInt(s.tie_detail.lo)}, @ ${s.tie_detail.s_out} elsewhere · legs ${s.tie_detail.legs_long} × ${s.tie_detail.legs_short} · h ${fmt(s.tie_detail.h, 0)} · Ash ${fmt(s.tie_detail.Ash, 1)} mm²`,
+                  s.tie_detail.kind === 'helix' ? 'Helix' : s.tie_detail.kind === 'hoop' ? 'Circular hoops' : 'Tie detail',
+                  s.tie_detail.kind === 'helix'
+                    ? `Ø${s.tie_detail.dia} at ${s.tie_detail.s_lo} mm pitch over the full height · core Ø${fmtInt(s.tie_detail.Dk ?? 0)} to the outside of the helix · ${s.tie_detail.bonus ? '1.05 × strength (cl 39.4)' : 'no strength factor'}`
+                    : s.tie_detail.kind === 'hoop'
+                      ? `Ø${s.tie_detail.dia} @ ${s.tie_detail.s_lo} over lo ${fmtInt(s.tie_detail.lo)}, @ ${s.tie_detail.s_out} elsewhere · core Ø${fmtInt(s.tie_detail.Dk ?? 0)} · Ash ${fmt(s.tie_detail.Ash, 1)} mm²`
+                      : `Ø${s.tie_detail.dia} @ ${s.tie_detail.s_lo} over lo ${fmtInt(s.tie_detail.lo)}, @ ${s.tie_detail.s_out} elsewhere · legs ${s.tie_detail.legs_long} × ${s.tie_detail.legs_short} · h ${fmt(s.tie_detail.h, 0)} · Ash ${fmt(s.tie_detail.Ash, 1)} mm²`,
+                ]] as [string, string][])
+                : []),
+              ...(s.loading && s.loading.class !== 'none'
+                ? ([[
+                  'Loading class',
+                  s.loading.ex == null || s.loading.ey == null
+                    ? s.loading.class
+                    : `${s.loading.class} · eccentricity ${fmt(s.loading.ex, 0)} mm along X, ${fmt(s.loading.ey, 0)} mm along Y (axial when both are under 0.05 of the size)`,
                 ]] as [string, string][])
                 : []),
               ['Governing combination', <span className="mono">{s.governing?.combo ?? '–'}{s.governing?.end ? ` (${s.governing.end})` : ''}</span>],
               ['Pu, Mux, Muy', `${fmt(s.governing?.P, 1)} kN, ${fmt(s.governing?.Mx, 1)} kN·m, ${fmt(s.governing?.My, 1)} kN·m`],
               ['Vu', `${fmt(s.Vu, 1)} kN`],
-              ['Utilisation', <span className={s.util > 1 ? 'txt-fail' : ''}>{fmt(s.util, 3)} (biaxial interaction)</span>],
+              ['Utilisation', <span className={s.util > 1 ? 'txt-fail' : ''}>{fmt(s.util, 3)} ({isCircular(c) ? 'resultant moment against the circle\'s capacity' : 'biaxial interaction'})</span>],
             ]}
           />
           <ChecksList checks={s.checks} />

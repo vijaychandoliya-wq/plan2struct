@@ -11,8 +11,10 @@ import {
   columnStoreyAt,
   fmt,
   fmtInt,
+  columnSize,
   footingColumns,
   footingOutlines,
+  isCircular,
   strapCorners,
   memberColor,
   reviewState,
@@ -663,18 +665,21 @@ export function PlanView(props: Props) {
                     const bw = (st.b || c.b * 1000) / 1000, dd = (st.d || c.d * 1000) / 1000;
                     const color = memberColor(pal, colorMode, state, st.util);
                     const selected = isSel('column', c.id);
+                    const round = isCircular(c);
                     marker(`mc${c.id}`, c.x + bw / 2, c.y + dd / 2, state);
                     return (
                       <g key={c.id} data-sel={`column|${c.id}|${st.level}`} className="hit">
-                        <title>{`${c.id} · ${st.storey}\n${fmtInt(st.b)} × ${fmtInt(st.d)} mm, ${st.main}, ties ${st.ties}\nutil ${fmt(st.util, 2)} · status ${st.status}`}</title>
-                        {selected && (
-                          <rect x={c.x - bw / 2 - 4 * px} y={Y(c.y + dd / 2) - 4 * px} width={bw + 8 * px} height={dd + 8 * px}
-                            fill="none" stroke={pal.planHighlight} strokeWidth={2 * px} />
-                        )}
-                        <rect
-                          x={c.x - bw / 2} y={Y(c.y + dd / 2)} width={bw} height={dd}
-                          fill={color} stroke={selected ? pal.planSelect : pal.planFootingStroke} strokeWidth={(selected ? 2 : 1) * px}
-                        />
+                        <title>{`${c.id} · ${st.storey}\n${columnSize(c, st.b, st.d)} mm, ${st.main}, ties ${st.ties}\nutil ${fmt(st.util, 2)} · status ${st.status}`}</title>
+                        {selected && (round
+                          ? <circle cx={c.x} cy={Y(c.y)} r={bw / 2 + 4 * px} fill="none" stroke={pal.planHighlight} strokeWidth={2 * px} />
+                          : <rect x={c.x - bw / 2 - 4 * px} y={Y(c.y + dd / 2) - 4 * px} width={bw + 8 * px} height={dd + 8 * px}
+                              fill="none" stroke={pal.planHighlight} strokeWidth={2 * px} />)}
+                        {round
+                          ? <circle cx={c.x} cy={Y(c.y)} r={bw / 2} fill={color} stroke={selected ? pal.planSelect : pal.planFootingStroke} strokeWidth={(selected ? 2 : 1) * px} />
+                          : <rect
+                              x={c.x - bw / 2} y={Y(c.y + dd / 2)} width={bw} height={dd}
+                              fill={color} stroke={selected ? pal.planSelect : pal.planFootingStroke} strokeWidth={(selected ? 2 : 1) * px}
+                            />}
                         {layers.labels && (
                           <text x={c.x - bw / 2 - 3 * px} y={Y(c.y - dd / 2) + 3 * px} dy="0.7em" textAnchor="end"
                             className={`lbl lbl-col ${state === 'fail' ? 'lbl-fail' : ''}`} fontSize={9.5 * px} strokeWidth={3 * px}>

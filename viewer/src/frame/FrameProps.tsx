@@ -352,9 +352,9 @@ function Geometry({ doc, family, ids, edit, run }: { doc: ProjectDoc; family: Fa
           <select value={shape} onChange={(e) => edit('Column shape', (s) => setShape(s, ids, e.target.value as 'rect' | 'circle'))} aria-label="Column shape">
             {shape === VARIES && <option value={VARIES} disabled>varies</option>}
             <option value="rect">Rectangle</option>
-            <option value="circle">Circle (analysed; designed from phase E)</option>
-            <option value="L" disabled>L-shape (phase E)</option>
-            <option value="T" disabled>T-shape (phase E)</option>
+            <option value="circle">Circle</option>
+            <option value="L" disabled>L-shape (next: phase E2)</option>
+            <option value="T" disabled>T-shape (next: phase E2)</option>
             <option value="steel" disabled>Rolled steel (phase I)</option>
           </select>
         </Row>

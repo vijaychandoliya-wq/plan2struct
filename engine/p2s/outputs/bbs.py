@@ -188,6 +188,29 @@ def beams(bbs: BBS, job):
 
 
 # ---------------------------------------------------------------------- columns
+def _circular_ties(bbs: BBS, cd: dict, member: str, t: dict, dk: float, fck: float, lo: float, clear: float, Db: float):
+    """Ties of a circular column: closed circular hoops, or one spiral for a helical column.
+
+    dk is the diameter to the outside of the hoop. A hoop is a ring of centre-line diameter dk - td closed by two
+    135 deg hooks; a spiral has one turn per pitch, with the extra turns at each end of IS 456 cl 26.5.3.2(d)."""
+    td = t["dia"]
+    ring = math.pi * (dk - td)
+    if t.get("kind") == "helix":
+        pitch = t["s_lo"]                                      # a helix has one pitch over the whole height
+        turns = (clear + (Db or 0.0)) / pitch + 3.0           # the storey height, plus 1.5 turns of anchorage at each end
+        length = turns * math.hypot(ring, pitch)
+        bbs.add("Column", member, cd["level"],
+                f"spiral {td} mm, pitch {pitch:.0f}, {turns:.0f} turns incl. 1.5 turns anchorage at each end",
+                "helical spiral, 135° end hooks", td, 1, length + 2 * hook(td) - 2 * 3 * td, fck, laps_ok=True)
+        return
+    n_lo = 2 * (math.ceil(lo / t["s_lo"]) + 1)
+    n_mid = max(0, math.ceil(max(clear - 2 * lo, 0) / t["s_out"]) - 1)
+    n_joint = math.ceil(Db / t["s_lo"]) if Db else 0
+    sets = n_lo + n_mid + n_joint
+    bbs.add("Column", member, cd["level"], f"circular hoops ({n_lo} confining, {n_mid} mid, {n_joint} in joint)",
+            "circular hoop, 135° hooks", td, sets, ring + 2 * hook(td) - 2 * 3 * td, fck, laps_ok=False)
+
+
 def columns(bbs: BBS, job):
     basis = bbs.basis
     fck = basis.fck_column
@@ -240,6 +263,9 @@ def columns(bbs: BBS, job):
             n_mid = max(0, math.ceil(max(clear - 2 * lo, 0) / t["s_out"]) - 1)
             n_joint = math.ceil(Db / t["s_lo"]) if Db else 0
             sets = n_lo + n_mid + n_joint
+            if cd.get("circle"):
+                _circular_ties(bbs, cd, member, t, core_l, fck, lo, clear, Db)
+                continue
             hoop = 2 * (core_l + core_s) + 2 * hook(td) - 3 * 2 * td - 2 * 3 * td
             bbs.add("Column", member, cd["level"],
                     f"perimeter hoops ({n_lo} confining, {n_mid} mid, {n_joint} in joint)",

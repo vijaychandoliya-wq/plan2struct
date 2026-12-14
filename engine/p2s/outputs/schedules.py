@@ -13,6 +13,11 @@ def _order(job):
     return [lv.name for lv in job.project.levels]
 
 
+def column_size_text(d: dict) -> str:
+    """'300 x 450' for a rectangular column, 'D 450' for a circular one (b = d = the diameter)."""
+    return f"D {d['b']:.0f}" if d.get("circle") else f"{d['b']:.0f} x {d['d']:.0f}"
+
+
 def columns(job) -> dict:
     order = _order(job)
     z = {lv.name: lv.z for lv in job.project.levels}
@@ -30,7 +35,7 @@ def columns(job) -> dict:
                 "type": name, "columns": [], "b": rows[0]["b"], "d": rows[0]["d"],
                 "storeys": [{"level": d["level"], "storey": d["storey"],
                              "from": z[d["level"]], "to": z[order[order.index(d["level"]) + 1]],
-                             "size": f"{d['b']:.0f} x {d['d']:.0f}", "main": d["text"]["main"],
+                             "size": column_size_text(d), "main": d["text"]["main"],
                              "p": round(float(d["p"]), 2), "ties": d["text"]["ties"],
                              "util": round(float(d["util"]), 2), "status": d["status"]} for d in rows],
             })

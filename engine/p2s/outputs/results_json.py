@@ -104,7 +104,7 @@ def _columns(job):
                 "b": d["b"], "d": d["d"], "main": d["text"]["main"], "ties": d["text"]["ties"],
                 "asc": d["asc"], "p": d["p"], "util": d["util"], "status": d["status"],
                 "governing": {"P": g[0], "Mx": g[1], "My": g[2], "combo": g[3], "end": g[4]},
-                "Vu": d["Vu"], "tie_detail": d["ties"], "checks": d["checks"],
+                "Vu": d["Vu"], "tie_detail": d["ties"], "checks": d["checks"], "loading": d.get("loading"),
             })
         slender = []
         for st, d in zip(storeys, rows):

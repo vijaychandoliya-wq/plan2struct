@@ -371,7 +371,7 @@ export function useFrame({ store, print, view, saveNow, openResults }: Options) 
       if (nums.some((v) => !(v >= 0.2 && v <= 2))) return 'Sizes are 0.2 to 2 m';
       const circle = /^(circle|round)$/i.test(args[i]);
       editSt('Column shape', (s) => setShape(s, ids, circle ? 'circle' : 'rect', nums.length ? [nums[0], nums[1]] : undefined));
-      return `${ids.join(', ')}: ${circle ? 'circular' : 'rectangular'}${circle ? ' (analysed as a circle; circular columns are designed from phase E)' : ''}`;
+      return `${ids.join(', ')}: ${circle ? 'circular' : 'rectangular'}${circle ? ' (tied or helical: pick the type in the Type row)' : ''}`;
     },
     ends: (args) => {
       if (need()) return need()!;
