@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Beam, BeamLevel, Column, ColumnStorey, Footing, Results, Selection, Slab } from '../types';
-import { fmt, fmtInt, reviewState, size, type ReviewState } from '../lib';
+import { fmt, fmtInt, footingColumns, reviewState, size, type ReviewState } from '../lib';
 import { DataTable, type Col } from '../components/DataTable';
 import { Segmented, StatusTag } from '../components/common';
 import { QuantitiesView } from './QuantitiesView';
@@ -127,7 +127,8 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
 
   const footCols: Col<FootRow>[] = [
     { key: 'id', label: 'Footing', render: (r) => <b>{r.f.id}</b>, sort: (r) => r.f.id },
-    { key: 'col', label: 'Column', render: (r) => r.f.column, sort: (r) => r.f.column },
+    { key: 'col', label: 'Columns', render: (r) => footingColumns(r.f).join(', '), sort: (r) => r.f.column },
+    { key: 'type', label: 'Type', render: (r) => r.f.type_label ?? '–', sort: (r) => r.f.type ?? '' },
     { key: 'xy', label: 'x, y (m)', num: true, render: (r) => `${fmt(r.f.x, 2)}, ${fmt(r.f.y, 2)}` },
     { key: 'B', label: 'Bx × By (m)', num: true, render: (r) => `${fmt(r.f.Bx, 2)} × ${fmt(r.f.By, 2)}`, sort: (r) => r.f.Bx * r.f.By },
     { key: 'D', label: 'D (mm)', num: true, render: (r) => fmtInt(r.f.D), sort: (r) => r.f.D },
@@ -190,7 +191,7 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
   } else if (kind === 'quantities') {
     table = null;
   } else {
-    const rows = footRows.filter((r) => passStatus(r.st) && matches(q, r.f.id, r.f.column, r.f.bars_x, r.f.bars_y));
+    const rows = footRows.filter((r) => passStatus(r.st) && matches(q, r.f.id, footingColumns(r.f).join(' '), r.f.type_label, r.f.bars_x, r.f.bars_y));
     shown = rows.length;
     table = (
       <DataTable

@@ -91,6 +91,9 @@ RULES = {
 }
 
 
+MULTI_COLUMN_RULES = ("two_or_more_columns", "two_columns", "all_columns")   # a type with one of these needs a group
+
+
 def _p(name, label, unit, **kw) -> Param:
     return Param(name, label, unit, **kw)
 
@@ -99,6 +102,19 @@ _PAD = (
     _p("Bx", "Width along X", "m", min=0.6, max=3.0, help="plan size from the safe bearing capacity", clause="IS 456 cl 34.1"),
     _p("By", "Width along Y", "m", min=0.6, max=3.0),
     _p("D", "Depth", "mm", min=300, help="from one-way shear, punching and bending", clause="IS 456 cl 34.2"),
+)
+_COMBINED = (
+    _p("Bx", "Length along X", "m", min=0.6, max=15.0, help="length of the footing along X; sized from the load resultant when auto", clause="IS 456 cl 34.1"),
+    _p("By", "Width along Y", "m", min=0.6, max=4.0, help="width of the footing along Y"),
+    _p("D", "Depth", "mm", min=300, help="from one-way shear, punching and bending", clause="IS 456 cl 34.2"),
+)
+_TRAP = (
+    _p("D", "Depth", "mm", min=300, help="from one-way shear, punching and bending", clause="IS 456 cl 34.2"),
+)
+_STRAP = (
+    _p("D", "Depth of the pads", "mm", min=300, help="from one-way shear, punching and bending", clause="IS 456 cl 34.2"),
+    _p("strap_b", "Strap width", "m", min=0.3, max=1.5, help="width of the strap beam; at least the column width"),
+    _p("strap_D", "Strap depth", "mm", min=300, max=2000, help="about span / 10; the strap is a beam and does not bear on the soil", clause="IS 456 cl 22-26"),
 )
 _SLAB_T = (_p("t", "Thickness", "mm", min=100, max=300, help="one thickness per floor level", clause="IS 456 cl 23.2.1"),)
 
@@ -111,12 +127,18 @@ TYPES: tuple[MemberType, ...] = (
                codes=("IS 456:2000 cl 34.1.1, 34.1.2",), summary="Pad with sloped top; edge at least 150 mm", rules=("one_column",)),
     MemberType("fdn.isolated.stepped", "footing", "Isolated, stepped", "Isolated", phase="D",
                codes=("IS 456:2000 cl 34.1.1",), summary="Pad in two or three steps", rules=("one_column",)),
-    MemberType("fdn.combined.rect", "footing", "Combined, rectangular", "Combined", phase="D",
-               codes=("IS 456:2000 cl 34",), summary="One footing under two or more columns", rules=("two_or_more_columns",)),
-    MemberType("fdn.combined.trapezoidal", "footing", "Combined, trapezoidal", "Combined", phase="D",
-               codes=("IS 456:2000 cl 34",), summary="Combined footing shaped so pressure is uniform", rules=("two_or_more_columns",)),
-    MemberType("fdn.strap", "footing", "Strap (cantilever)", "Combined", phase="D",
-               codes=("IS 456:2000 cl 34, cl 22-23, cl 40",), summary="Two pads joined by a strap beam, for a column on the plot line", rules=("two_columns",)),
+    MemberType("fdn.combined.rect", "footing", "Combined, rectangular", "Combined", status="designed", phase="D",
+               params=_COMBINED, codes=("IS 456:2000 cl 34, 31.6, 40", "IS 2950 (Part 1):1981 Annex C"), designer="p2s.design.footings:design_footings",
+               summary="One rigid footing under two or more columns in a line, centred on the load resultant so the soil pressure is uniform",
+               rules=("two_or_more_columns",)),
+    MemberType("fdn.combined.trapezoidal", "footing", "Combined, trapezoidal", "Combined", status="designed", phase="D",
+               params=_TRAP, codes=("IS 456:2000 cl 34, 31.6, 40", "IS 2950 (Part 1):1981 Annex C"), designer="p2s.design.footings:design_footings",
+               summary="Combined footing narrower at the lighter column, so its centroid is on the load resultant when a rectangle would cross the plot line",
+               rules=("two_or_more_columns",)),
+    MemberType("fdn.strap", "footing", "Strap (cantilever)", "Combined", status="designed", phase="D",
+               params=_STRAP, codes=("IS 456:2000 cl 34, cl 22-26, cl 40",), designer="p2s.design.footings:design_footings",
+               summary="Two pads joined by a strap beam, for a column on the plot line: the strap carries the eccentricity to the interior column",
+               rules=("two_columns",)),
     MemberType("fdn.strip.wall", "footing", "Strip under a wall", "Strip", phase="D",
                codes=("IS 456:2000 cl 34.2.3.2", "IS 1904:1986 cl 7.2"), summary="Continuous strip under a load-bearing wall"),
     MemberType("fdn.strip.column", "footing", "Strip under a column line", "Strip", phase="G", analysis="springs",
@@ -239,5 +261,10 @@ def check_defaults(defaults: dict) -> dict:
                 when = f" (phase {t.phase})" if t.phase else ""
                 raise ValueError(f"defaults.{family}: {key} is {t.status}, not designed yet{when}; "
                                  "only designed types can be used")
+            multi = [RULES[r]["text"] for r in t.rules if r in MULTI_COLUMN_RULES]
+            if multi:
+                raise ValueError(f"defaults.{family}: {key} stands under two or more columns ({multi[0].lower()}), so it cannot be "
+                                 "a default for every member; leave the default on auto or the isolated pad and give "
+                                 "those columns this type in the structure editor")
         out[family] = key
     return out

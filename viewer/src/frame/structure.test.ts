@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectDoc, StructureDoc } from '../draft/model';
 import { PROJECT_SCHEMA } from '../draft/model';
-import { CATALOG, badge, findType, groupsOf, paramFor, parseParam, paramOf, resolveType, typeInfo } from './catalog';
+import { CATALOG, badge, findType, groupsOf, paramFor, paramsFor, parseParam, paramOf, resolveType, typeInfo } from './catalog';
 import { checkStructure } from './check';
 import {
   addBeam, addColumn, addSlab, archKey, combineFootings, emptyStructure, eraseMembers, footingOf, gridsOf, moveMembers,
@@ -151,6 +151,16 @@ describe('check model', () => {
     expect(checkStructure(doc(s4)).some((i) => i.code === 'RUL-ALL')).toBe(true);
     const s5 = setParam(st, 'footing', ['F2'], 'Bx', 9);
     expect(checkStructure(doc(s5)).some((i) => i.code === 'PAR-RANGE')).toBe(true);
+  });
+
+  it('gives a designed footing type its own parameters only, as the engine does', () => {
+    const names = (key: string) => paramsFor('footing', typeInfo(key)!).map((p) => p.name);
+    expect(names('fdn.isolated.pad')).toEqual(['Bx', 'By', 'D']);
+    expect(names('fdn.combined.rect')).toEqual(expect.arrayContaining(['Bx', 'By', 'D']));
+    expect(names('fdn.strap')).toEqual(expect.arrayContaining(['D', 'strap_b', 'strap_D']));
+    expect(names('fdn.strap')).not.toContain('Bx');
+    expect(names('fdn.combined.trapezoidal')).not.toContain('By');
+    expect(names('fdn.raft.flat')).toEqual(['Bx', 'By', 'D']);       // planned: the family sizes, for reference
   });
 
   it('takes the family sizes on any type, as the engine does', () => {

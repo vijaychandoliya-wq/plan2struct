@@ -11,6 +11,9 @@ import {
   columnStoreyAt,
   fmt,
   fmtInt,
+  footingColumns,
+  footingOutlines,
+  strapCorners,
   memberColor,
   reviewState,
   type ColorMode,
@@ -572,16 +575,32 @@ export function PlanView(props: Props) {
                     const fill = memberColor(pal, colorMode, st, null);
                     const selected = isSel('footing', f.id);
                     marker(`mf${f.id}`, f.x + f.Bx / 2, f.y + f.By / 2, st);
+                    const cols = footingColumns(f);
+                    const ring = (pts: [number, number][]) => `M${pts.map(([x, y]) => `${x},${Y(y)}`).join('L')}Z`;
+                    const outline = footingOutlines(f);
+                    const edge = selected ? pal.planSelect : pal.planColumnStroke;
+                    const r = f.reactions as { R1?: number; R2?: number } | undefined;
+                    const tip = [
+                      `${f.id} under ${cols.join(', ')}${f.type_label ? ` · ${f.type_label}` : ''}`,
+                      `${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m, D ${fmtInt(f.D)} mm`,
+                      `bars ${f.bars_x} / ${f.bars_y}`,
+                      ...(f.strap ? [`strap ${fmtInt(f.strap.b * 1000)} × ${fmtInt(f.strap.D)} mm${r?.R1 !== undefined ? `, R1 ${fmt(r.R1, 0)} kN, R2 ${fmt(r.R2, 0)} kN` : ''}`] : []),
+                      ...(f.pressure ? [`pressure ${fmt(f.pressure.q_min, 0)} to ${fmt(f.pressure.q_max, 0)} kN/m²${f.pressure.uniform ? ' (uniform)' : ''}`] : []),
+                      `status: ${f.status}`,
+                    ].join('\n');
+                    const lx = Math.min(...outline.flat().map((p) => p[0])), ly = Math.min(...outline.flat().map((p) => p[1]));
                     return (
                       <g key={f.id} data-sel={`footing|${f.id}|`} className="hit">
-                        <title>{`${f.id} under ${f.column}\n${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m, D ${fmtInt(f.D)} mm\nbars ${f.bars_x} / ${f.bars_y}\nstatus: ${f.status}`}</title>
-                        <rect
-                          x={f.x - f.Bx / 2} y={Y(f.y + f.By / 2)} width={f.Bx} height={f.By}
-                          fill={fill} fillOpacity={0.45}
-                          stroke={selected ? pal.planSelect : pal.planColumnStroke} strokeWidth={(selected ? 2.5 : 1) * px}
-                        />
+                        <title>{tip}</title>
+                        {outline.map((poly, i) => (
+                          <path key={i} d={ring(poly)} fill={fill} fillOpacity={0.45} stroke={edge} strokeWidth={(selected ? 2.5 : 1) * px} />
+                        ))}
+                        {f.strap && (
+                          <path d={ring(strapCorners(f.strap))} fill={fill} fillOpacity={0.25} stroke={edge}
+                            strokeWidth={(selected ? 2 : 1) * px} strokeDasharray={`${5 * px} ${3 * px}`} />
+                        )}
                         {layers.labels && (
-                          <text x={f.x - f.Bx / 2 + 3 * px} y={Y(f.y - f.By / 2) - 4 * px} className="lbl" fontSize={9.5 * px} strokeWidth={3 * px}>
+                          <text x={lx + 3 * px} y={Y(ly) - 4 * px} className="lbl" fontSize={9.5 * px} strokeWidth={3 * px}>
                             {f.id}
                           </text>
                         )}

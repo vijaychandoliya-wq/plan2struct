@@ -20,6 +20,25 @@ import type {
 
 export const DASH = '–';
 
+/** The columns a footing carries; results written before phase D name only one. */
+export function footingColumns(f: Footing): string[] {
+  return f.columns?.length ? f.columns : [f.column];
+}
+
+/** The plan polygons of a footing: the engine's outlines, else the Bx × By rectangle about (x, y). */
+export function footingOutlines(f: Footing): [number, number][][] {
+  if (f.outlines?.length) return f.outlines;
+  const x0 = f.x - f.Bx / 2, x1 = f.x + f.Bx / 2, y0 = f.y - f.By / 2, y1 = f.y + f.By / 2;
+  return [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]];
+}
+
+/** The four corners of a strap beam, from its centre-line and width. */
+export function strapCorners(s: NonNullable<Footing['strap']>): [number, number][] {
+  const L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1) || 1;
+  const nx = -(s.y2 - s.y1) / L * s.b / 2, ny = (s.x2 - s.x1) / L * s.b / 2;
+  return [[s.x1 + nx, s.y1 + ny], [s.x2 + nx, s.y2 + ny], [s.x2 - nx, s.y2 - ny], [s.x1 - nx, s.y1 - ny]];
+}
+
 export function fmt(v: number | null | undefined, dp = 2): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return DASH;
   return v.toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp });
@@ -164,7 +183,8 @@ export function buildIndex(r: Results): Index {
     slabsByLevel.set(s.level, arr);
   }
   const footingById = new Map(r.footings.map((f) => [f.id, f]));
-  const footingByColumn = new Map(r.footings.map((f) => [f.column, f]));
+  const footingByColumn = new Map<string, Footing>();
+  for (const f of r.footings) for (const c of footingColumns(f)) footingByColumn.set(c, f);
 
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const add = (x: number, y: number) => {
@@ -174,7 +194,7 @@ export function buildIndex(r: Results): Index {
   for (const c of r.columns) add(c.x, c.y);
   for (const b of r.beams) { add(b.x1, b.y1); add(b.x2, b.y2); }
   for (const s of r.slabs) { add(s.x0, s.y0); add(s.x1, s.y1); }
-  for (const f of r.footings) { add(f.x - f.Bx / 2, f.y - f.By / 2); add(f.x + f.Bx / 2, f.y + f.By / 2); }
+  for (const f of r.footings) for (const poly of footingOutlines(f)) for (const [px, py] of poly) add(px, py);
   if (r.project.plot) { add(r.project.plot[0], r.project.plot[1]); add(r.project.plot[2], r.project.plot[3]); }
   if (!Number.isFinite(x0)) { x0 = 0; y0 = 0; x1 = 10; y1 = 10; }
 

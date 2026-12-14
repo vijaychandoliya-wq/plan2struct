@@ -7,6 +7,7 @@ Every sheet carries a DRAFT title block; the drawings are a starting set for a d
 from __future__ import annotations
 
 import datetime as _dt
+import math
 import os
 
 import ezdxf
@@ -230,12 +231,25 @@ def foundation_plan(job, sched, folder):
     for f in job.footings:
         x, y = f["x"] * MM, f["y"] * MM
         hx, hy = f["Bx"] * MM / 2, f["By"] * MM / 2
-        _rect(sh.msp, x - hx, y - hy, x + hx, y + hy, "S-FOOT")
+        outlines = f.get("outlines")
+        if outlines:          # the soil-bearing shapes: a pad, a combined footing, a trapezoid or both pads of a strap
+            for poly in outlines:
+                sh.msp.add_lwpolyline([(px * MM, py * MM) for px, py in poly], close=True, dxfattribs={"layer": "S-FOOT"})
+        else:
+            _rect(sh.msp, x - hx, y - hy, x + hx, y + hy, "S-FOOT")
+        s = f.get("strap")
+        if s:                 # the strap beam, drawn as its two edges between the pads
+            dx, dy = s["x2"] - s["x1"], s["y2"] - s["y1"]
+            n = math.hypot(dx, dy) or 1.0
+            ox, oy = -dy / n * s["b"] / 2, dx / n * s["b"] / 2
+            for sg in (1, -1):
+                sh.msp.add_line(((s["x1"] + sg * ox) * MM, (s["y1"] + sg * oy) * MM), ((s["x2"] + sg * ox) * MM, (s["y2"] + sg * oy) * MM),
+                                dxfattribs={"layer": "S-FOOT"})
         _text(sh.msp, f"{f['id']} ({ftype.get(f['id'], '')})", x, y - hy + 300, TXT_S, "S-TEXT")
     sh.columns(labels=False)
     rows = [[t["type"], t["footings"], t["size"], t["bars_x"], t["bars_y"]] for t in sched["footings"]["rows"]]
     sh.table(sh.table_x, sh.table_top, "FOOTING SCHEDULE (L x B x D, mm)",
-             ["TYPE", "FOOTINGS", "SIZE", "BOTTOM BARS ALONG X", "BOTTOM BARS ALONG Y"], rows,
+             ["TYPE", "FOOTINGS", "SIZE", "BARS ALONG X", "BARS ALONG Y"], rows,
              [1800, 6000, 4200, 4200, 4200])
     return sh.save(folder)
 

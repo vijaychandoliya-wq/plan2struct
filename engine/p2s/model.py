@@ -176,7 +176,10 @@ class Scheme:
     grids_x: list[tuple[str, float]]
     grids_y: list[tuple[str, float]]
     notes: list[dict] = field(default_factory=list)   # {"severity","code","message","where"}
-    footings: dict = field(default_factory=dict)      # column id -> {"id": footing mark, "fixed": {Bx, By (m), D (mm)}}
+    footings: dict = field(default_factory=dict)      # column id -> {"id": mark, "spec": mark, "type": type key or "default",
+    #                                                    "columns": the spec's columns, "group": one footing under all of them,
+    #                                                    "fixed": {Bx, By (m), D (mm), strap_b (m), strap_D (mm)}}
+    footing_auto: bool = True                          # the engine may combine or strap footings whose type is "default" (family default "auto")
 
 
 @dataclass

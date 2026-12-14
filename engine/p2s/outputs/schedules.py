@@ -84,19 +84,33 @@ def slabs(job) -> list[dict]:
     return rows
 
 
+def _footing_size(f) -> str:
+    """The size column of the footing schedule: pads and rectangles L x B x D; others say what they are."""
+    t, d = f.get("type", "fdn.isolated.pad"), f.get("detail") or {}
+    if t == "fdn.strap" and f.get("strap"):
+        (a1, b1), (a2, b2), s = d["pad1"], d["pad2"], f["strap"]
+        return (f"pads {a1 * 1000:.0f} x {b1 * 1000:.0f} and {a2 * 1000:.0f} x {b2 * 1000:.0f} x {f['D']:.0f}; "
+                f"strap {s['b'] * 1000:.0f} x {s['D']:.0f}")
+    if t == "fdn.combined.trapezoidal" and d:
+        return f"trapezoid {d['length'] * 1000:.0f} long, {d['B0'] * 1000:.0f} to {d['B1'] * 1000:.0f} wide x {f['D']:.0f}"
+    return f"{f['Bx'] * 1000:.0f} x {f['By'] * 1000:.0f} x {f['D']:.0f}"
+
+
 def footings(job) -> dict:
     types, sig_to_type = [], {}
     for f in sorted(job.footings, key=lambda f: natural(f["id"])):
-        sig = (f["Bx"], f["By"], f["D"], f["bars_x"], f["bars_y"])
+        kind = f.get("type", "fdn.isolated.pad")
+        # pads of one size and steel share a type; a combined or strap footing is its own type
+        sig = (f["Bx"], f["By"], f["D"], f["bars_x"], f["bars_y"]) if kind == "fdn.isolated.pad" else ("footing", f["id"])
         if sig not in sig_to_type:
             sig_to_type[sig] = f"FT{len(types) + 1}"
-            types.append({"type": sig_to_type[sig], "footings": [], "columns": [],
-                          "size": f"{f['Bx'] * 1000:.0f} x {f['By'] * 1000:.0f} x {f['D']:.0f}",
+            types.append({"type": sig_to_type[sig], "kind": kind, "footings": [], "columns": [],
+                          "size": _footing_size(f),
                           "Bx": f["Bx"], "By": f["By"], "D": f["D"],
                           "bars_x": f["bars_x"], "bars_y": f["bars_y"], "status": "ok"})
         t = next(t for t in types if t["type"] == sig_to_type[sig])
         t["footings"].append(f["id"])
-        t["columns"].append(f["column"])
+        t["columns"] += f.get("columns") or [f["column"]]
         if f["status"] != "ok":
             t["status"] = f["status"]
     rows = [{"type": t["type"], "footings": " ".join(t["footings"]), "columns": " ".join(t["columns"]),

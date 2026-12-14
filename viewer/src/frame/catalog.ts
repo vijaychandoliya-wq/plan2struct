@@ -109,8 +109,10 @@ export function paramOf(t: TypeInfo, name: string): ParamInfo | undefined {
 export const FAMILY_SIZES: Record<Family, string[]> = { column: ['b', 'd'], beam: ['b', 'D'], slab: ['t'], footing: ['Bx', 'By', 'D'] };
 const SIZED_BY: Record<Family, string> = { column: 'col.rc.tied', beam: 'beam.rc', slab: 'slab.auto', footing: 'fdn.isolated.pad' };
 
-/** The parameters a member of this type can carry: the type's own, then the family's sizes it lacks. */
+/** The parameters a member of this type can carry. A designed type takes the ones it declares and no others (the
+ *  engine's rule: a strap footing has no Bx or By); any other type takes its own, then the family's sizes it lacks. */
 export function paramsFor(family: Family, t: TypeInfo): ParamInfo[] {
+  if (t.status === 'designed' && t.params.length) return t.params;
   const own = new Set(t.params.map((p) => p.name));
   const sizes = (BY_KEY.get(SIZED_BY[family])?.params ?? []).filter((p) => FAMILY_SIZES[family].includes(p.name) && !own.has(p.name));
   return [...t.params, ...sizes];

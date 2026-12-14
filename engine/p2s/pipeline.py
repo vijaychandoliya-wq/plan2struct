@@ -24,7 +24,7 @@ LIMITATIONS = [
     "Accidental torsion is applied as a static case at +/-0.05 b; the 1.5 amplification of the design eccentricity for static analysis is not applied separately.",
     "Wind is along-wind static pressure only (IS 875-3); no dynamic or interference effects.",
     "Footing bases are fixed at the top of footing; soil-structure interaction is not modelled.",
-    "Only isolated pad footings are designed; combined, strap and raft footings are flagged, not designed.",
+    "Isolated, combined (rectangular and trapezoidal) and strap footings are designed; sloped, stepped, strip, raft and pile footings are flagged, not designed. Combined footings are rigid-footing designs (IS 2950 Annex C check only); a footing on springs comes with phase G.",
     "Stairs, lift pit and machine room, the water tank structure, the stair cabin (mumty) and parapets are not designed; their loads are applied.",
     "Deflection is checked by span/depth ratios (IS 456 cl 23.2.1), not by calculation.",
     "Code tables were transcribed for this prototype and are marked VERIFY; they must be checked against licensed BIS copies.",
@@ -53,7 +53,7 @@ class Job:
     seconds: float = 0.0
     doc: object = None                                  # the project document (p2s.doc.ProjectDoc)
     types: dict = field(default_factory=dict)           # family -> types.Assignment
-    member_types: dict = field(default_factory=dict)    # "family:mark" -> types.Assignment, for members the user typed
+    member_types: dict = field(default_factory=dict)    # "family:mark" -> types.Assignment, for members the user typed and footings the engine grouped
 
 
 def _open_storey(project) -> dict | None:
@@ -94,9 +94,12 @@ def _flag_types(doc, scheme, families, beams, cols, slabs, footings) -> dict:
     """Types the user gave members. A member whose type is not designed was sized by its family's designed
     type: its rows are marked flagged and say so."""
     st = doc.structure
-    if st is None:
-        return {}
     out = {}
+    for r in footings:                     # a choice the engine made (grouping), with the numbers behind it
+        if r.get("auto_reason"):
+            out[f"footing:{r['id']}"] = types.Assignment(r["type"], "auto", r["auto_reason"])
+    if st is None:
+        return out
 
     def mark(family, mid, spec_type, rows, kind="slab"):
         a = types.for_member(family, spec_type, families, kind)
@@ -115,11 +118,12 @@ def _flag_types(doc, scheme, families, beams, cols, slabs, footings) -> dict:
         mark("beam", bid, b.type, [d for d in beams.values() if d["id"] == bid])
     for sid, s in st.slabs.items():
         mark("slab", sid, s.type, [d for d in slabs if d["id"] == sid], s.kind)
-    by_col = {f["column"]: f for f in footings}
     for fid, f in st.footings.items():
-        for cid in f.columns:
-            if cid in by_col:
-                mark("footing", by_col[cid]["id"], f.type, [by_col[cid]])
+        seen = set()
+        for r in footings:                 # one record can stand under several columns: one row, flagged once
+            if r["id"] not in seen and set(r["columns"]) & set(f.columns):
+                seen.add(r["id"])
+                mark("footing", r["id"], f.type, [r])
     return out
 
 
@@ -128,6 +132,7 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
     doc, project = load(folder)
     family_types = types.resolve(doc.defaults)
     design = types.designers(family_types)
+    footing_auto = family_types["footing"].source == "auto"    # the engine may combine or strap footings left on "default"
     if doc.structure is None:
         scheme = generate_checked(project)
     else:
@@ -137,6 +142,7 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
             raise StructureProblems(bad)
         scheme = scheme_from_structure(doc, project)
         scheme.notes += found
+    scheme.footing_auto = footing_auto
     preliminary_column_sizes(scheme, project, floors(project))
     open_storey = _open_storey(project)
     slab_t = None

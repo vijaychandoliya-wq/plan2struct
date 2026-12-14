@@ -29,12 +29,22 @@ def build(job, bbs) -> dict:
 
     # footings, PCC, excavation
     exc = pcc = 0.0
+    foot_conc = 0.0
     for f in job.footings:
         D = f["D"] / 1000
-        conc[("Footings", _grade(basis.fck_footing))] += f["Bx"] * f["By"] * D
-        form["Footings (sides)"] += 2 * (f["Bx"] + f["By"]) * D
-        pcc += (f["Bx"] + 0.3) * (f["By"] + 0.3) * 0.1
-        exc += (f["Bx"] + 0.6) * (f["By"] + 0.6) * (basis.foundation_depth + D + 0.1)
+        q = f.get("quantities")
+        if q:       # combined, trapezoidal and strap footings: from their own plan shapes
+            conc[("Footings", _grade(basis.fck_footing))] += q["concrete"]
+            form["Footings (sides)"] += q["formwork"]
+            pcc += q["pcc_area"] * 0.1
+            exc += q["excavation_area"] * (basis.foundation_depth + q.get("depth", f["D"]) / 1000 + 0.1)
+            foot_conc += q["concrete"]
+        else:
+            conc[("Footings", _grade(basis.fck_footing))] += f["Bx"] * f["By"] * D
+            form["Footings (sides)"] += 2 * (f["Bx"] + f["By"]) * D
+            pcc += (f["Bx"] + 0.3) * (f["By"] + 0.3) * 0.1
+            exc += (f["Bx"] + 0.6) * (f["By"] + 0.6) * (basis.foundation_depth + D + 0.1)
+            foot_conc += f["Bx"] * f["By"] * D
 
     # columns (deepest beam at the top of each storey taken off the formwork height)
     beam_depth = defaultdict(float)
@@ -91,7 +101,7 @@ def build(job, bbs) -> dict:
                 ", ".join(f"{d} mm {w:.0f} kg" for d, w in steel_types[typ].items()))
     for item, v in sorted(form.items()):
         add("Formwork", f"Centering and shuttering: {item.lower()}", "m2", v)
-    backfill = exc - pcc - sum(f["Bx"] * f["By"] * f["D"] / 1000 for f in job.footings)
+    backfill = exc - pcc - foot_conc
     add("Earthwork", "Backfilling around footings with excavated soil", "m3", max(backfill, 0.0),
         "excavation less PCC and footings; column stubs ignored")
 

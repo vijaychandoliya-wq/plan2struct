@@ -380,6 +380,16 @@ export interface Footing extends Typed {
   shape?: { kind: 'pad'; Bx: number; By: number; D: number } | { kind: string; [k: string]: unknown };
   classification?: { flagged_for: string | null };
   geometry3d?: Geometry3D;
+  /** Every column the footing carries. Absent in results written before phase D: then it is [column]. */
+  columns?: string[];
+  /** Closed plan polygons of the soil-bearing pieces, m: one for a pad, a combined or a trapezoidal footing, two for a strap footing. */
+  outlines?: [number, number][][];
+  /** A strap footing's beam: centre-line ends (m), width b (m) and depth D (mm). */
+  strap?: { x1: number; y1: number; x2: number; y2: number; b: number; D: number } | null;
+  /** Soil pressure under DL+LL, kN/m²; uniform when the resultant sits on the centroid. */
+  pressure?: { q_max: number; q_min: number; uniform?: boolean; combo?: string };
+  /** Strap footing: R1, R2 (kN), e and l (m). Combined footing: the load each column delivers. */
+  reactions?: Record<string, unknown>;
 }
 
 export interface ScwbJoint {

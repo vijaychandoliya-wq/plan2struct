@@ -193,7 +193,7 @@ def columns(bbs: BBS, job):
     fck = basis.fck_column
     order = [lv.name for lv in job.project.levels]
     z = {lv.name: lv.z for lv in job.project.levels}
-    foot = {f["column"]: f for f in job.footings}
+    foot = {cid: f for f in job.footings for cid in (f.get("columns") or [f["column"]])}
     beam_depth = defaultdict(float)          # (level, column id) -> deepest beam framing in (mm)
     cols = {cc.id: cc for cc in job.scheme.columns}
     for bd in job.beams.values():
@@ -334,13 +334,93 @@ def footings(bbs: BBS, job):
     c = basis.cover_footing
     for f in job.footings:
         member = f["id"]
+        kind = f.get("type", "fdn.isolated.pad")
+        if kind == "fdn.strap" and f.get("strap"):
+            _strap_footing(bbs, f, c, fck)
+            continue
+        if kind != "fdn.isolated.pad" and (f.get("bars") or {}).get("detail"):
+            _combined_footing(bbs, f, c, fck)
+            continue
         for axis, across in (("x", f["By"]), ("y", f["Bx"])):
+            if not f["bars"].get(axis):
+                continue
             dia, sp = f["bars"][axis]
             span = (f["Bx"] if axis == "x" else f["By"]) * 1000
             leg = max(12 * dia, 150.0)
             n = math.floor((across * 1000 - 2 * c) / sp) + 1
             bbs.add("Footing", member, "Foundation", f"bottom mesh bars along {axis.upper()}", "U, two 90° bends",
                     dia, n, span - 2 * c + 2 * leg - 2 * 2 * dia, fck, laps_ok=False)
+
+
+def _link_length(b, h, dia, c):
+    """A closed rectangular link b x h (mm, outside), 135 deg hooks."""
+    return 2 * ((b - 2 * c) + (h - 2 * c)) + 2 * hook(dia) - 3 * dia
+
+
+def _combined_footing(bbs, f, c, fck):
+    """Combined and trapezoidal footings from the structured bars: longitudinal bottom and top bars cover to cover with
+    90 deg legs, links, the transverse bands under each column and the distribution bars between them.
+    Trapezoids use the width at each column for the bands and the mean width elsewhere; links are taken as closed
+    rectangles across the mean width; the detailer should confirm laps, curtailment and link arrangement."""
+    member, d = f["id"], f["detail"]
+    bars = d["bars"]
+    L = d["length"] * 1000
+    Bm = (d["B0"] + d["B1"]) / 2 * 1000
+    D = f["D"]
+    for key, label in (("bottom", "bottom"), ("top", "top")):
+        g = bars[key]
+        leg = max(12 * g["dia"], 150.0)
+        bbs.add("Footing", member, "Foundation", f"{label} longitudinal bars", "U, two 90° bends", g["dia"], g["n"],
+                L - 2 * c + 2 * leg - 2 * 2 * g["dia"], fck, laps_ok=True)
+    st = bars.get("stirrups")
+    if st:
+        legs = int(st.get("legs", 2))
+        per = max(legs // 2, 1)
+        n = (math.floor((L - 2 * c) / st["spacing"]) + 1) * per
+        bbs.add("Footing", member, "Foundation", f"links {st['dia']} mm, {legs} legs @ {st['spacing']:.0f}", "closed link",
+                st["dia"], n, _link_length(Bm / per, D, st["dia"], c), fck, laps_ok=False)
+    for b in bars["bands"]:
+        leg = max(12 * b["dia"], 150.0)
+        bbs.add("Footing", member, "Foundation", f"transverse bars under {b['column']} ({b['dia']} @ {b['spacing']:.0f})",
+                "U, two 90° bends", b["dia"], b["count"], b["B"] * 1000 - 2 * c + 2 * leg - 2 * 2 * b["dia"], fck, laps_ok=False)
+    g = bars["dist"]
+    leg = max(12 * g["dia"], 150.0)
+    bbs.add("Footing", member, "Foundation", f"transverse distribution bars ({g['dia']} @ {g['spacing']:.0f})", "U, two 90° bends",
+            g["dia"], g["count"], Bm - 2 * c + 2 * leg - 2 * 2 * g["dia"], fck, laps_ok=False)
+
+
+def _strap_footing(bbs, f, c, fck):
+    """Strap footing: both pads' bending bars and distribution bars, and the strap beam (top and bottom bars from the far edge
+    of pad 1 to the far edge of pad 2, links)."""
+    member, d = f["id"], f["detail"]
+    bars = d["bars"]
+    (a1, t1), (a2, t2) = d["pad1"], d["pad2"]
+    p1, p2 = bars["pad1"], bars["pad2"]
+    if p1.get("across"):
+        g = p1["across"]
+        leg = max(12 * g["dia"], 150.0)
+        bbs.add("Footing", member, "Foundation", f"pad 1 bars across the strap ({g['dia']} @ {g['spacing']:.0f})", "U, two 90° bends",
+                g["dia"], math.floor((a1 * 1000 - 2 * c) / g["spacing"]) + 1, t1 * 1000 - 2 * c + 2 * leg - 4 * g["dia"], fck, laps_ok=False)
+        g = p1["distribution"]
+        bbs.add("Footing", member, "Foundation", f"pad 1 distribution bars ({g['dia']} @ {g['spacing']:.0f})", "straight",
+                g["dia"], math.floor((t1 * 1000 - 2 * c) / g["spacing"]) + 1, a1 * 1000 - 2 * c, fck, laps_ok=False)
+    for key, along, across in (("along", a2, t2), ("across", t2, a2)):
+        g = p2.get(key)
+        if g:
+            leg = max(12 * g["dia"], 150.0)
+            bbs.add("Footing", member, "Foundation", f"pad 2 bars {key} the strap ({g['dia']} @ {g['spacing']:.0f})", "U, two 90° bends",
+                    g["dia"], math.floor((across * 1000 - 2 * c) / g["spacing"]) + 1, along * 1000 - 2 * c + 2 * leg - 4 * g["dia"],
+                    fck, laps_ok=False)
+    s = bars["strap"]
+    st = f["strap"]
+    length = math.hypot(st["x2"] - st["x1"], st["y2"] - st["y1"]) * 1000 + (a1 + a2) * 1000 / 2 - 2 * c
+    for key, label in (("top", "top"), ("bottom", "bottom")):
+        bbs.add("Footing", member, "Foundation", f"strap {label} bars", "straight", s[key]["dia"], s[key]["n"], length, fck, laps_ok=True)
+    if s.get("links"):
+        k = s["links"]
+        span = length - 2 * c
+        bbs.add("Footing", member, "Foundation", f"strap links {k['dia']} mm @ {k['spacing']:.0f}", "closed link", k["dia"],
+                math.floor(span / k["spacing"]) + 1, _link_length(s["b"] * 1000, s["D"], k["dia"], c), fck, laps_ok=False)
 
 
 def build(job) -> BBS:

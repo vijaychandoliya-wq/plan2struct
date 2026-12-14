@@ -5,6 +5,7 @@ import {
   columnState,
   fmt,
   fmtInt,
+  footingColumns,
   reviewState,
   size,
   slabKey,
@@ -378,6 +379,18 @@ function SlabPanel({ s, data, onSelect }: { s: Slab; data: Results; onSelect: (s
 
 /* ------------------------------------------------------------------ */
 
+/** Strap footings state the two soil reactions the design rests on: R1 = P1·l/(l − e) and R2 = P1 + P2 − R1. */
+function footingReactionRows(f: Footing): [ReactNode, ReactNode][] {
+  const r = f.reactions as { R1?: number; R2?: number; e?: number; l?: number } | undefined;
+  if (!f.strap || !r || r.R1 === undefined) return [];
+  return [
+    ['Reactions R1, R2', `${fmt(r.R1, 1)} kN under the edge column, ${fmt(r.R2, 1)} kN under the inner one`],
+    ...(r.e !== undefined && r.l !== undefined
+      ? ([['Eccentricity e, spacing l', `${fmt(r.e, 3)} m, ${fmt(r.l, 2)} m`]] as [ReactNode, ReactNode][])
+      : []),
+  ];
+}
+
 function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) => void }) {
   return (
     <>
@@ -386,10 +399,25 @@ function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) =>
         <KV
           rows={[
             ...typeRows(f),
-            ['Column', <button type="button" className="link" onClick={() => onSelect({ kind: 'column', id: f.column })}>{f.column}</button>],
+            [footingColumns(f).length > 1 ? 'Columns' : 'Column', (
+              <span>
+                {footingColumns(f).map((cid, i) => (
+                  <span key={cid}>{i > 0 && ', '}<button type="button" className="link" onClick={() => onSelect({ kind: 'column', id: cid })}>{cid}</button></span>
+                ))}
+              </span>
+            )],
             ['Centre', `x ${fmt(f.x, 3)}, y ${fmt(f.y, 3)} m`],
-            ['Plan size Bx × By', `${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m`],
+            [f.outlines && f.outlines.length > 1 ? 'Overall Bx × By' : 'Plan size Bx × By', `${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m`],
             ['Depth D', `${fmtInt(f.D)} mm`],
+            ...(f.strap
+              ? ([['Strap beam', `${fmtInt(f.strap.b * 1000)} × ${fmtInt(f.strap.D)} mm, ${fmt(Math.hypot(f.strap.x2 - f.strap.x1, f.strap.y2 - f.strap.y1), 2)} m between the columns`]] as [ReactNode, ReactNode][])
+              : []),
+            ...footingReactionRows(f),
+            ...(f.pressure
+              ? ([['Soil pressure (DL+LL)', f.pressure.uniform
+                  ? `${fmt(f.pressure.q_max, 1)} kN/m², uniform`
+                  : `${fmt(f.pressure.q_min, 1)} to ${fmt(f.pressure.q_max, 1)} kN/m²`]] as [ReactNode, ReactNode][])
+              : []),
             ['Bars along X', f.bars_x],
             ['Bars along Y', f.bars_y],
             ['P service', `${fmt(f.P_service, 1)} kN`],

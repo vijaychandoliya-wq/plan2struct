@@ -200,24 +200,62 @@ CONVENTIONS = {
     "seismic_Q_vs_V": "seismic.<dir>.Q is the equivalent static storey force; storey_shear is the RSA result scaled to VB_design",
     "member_types": "type is a key of /api/catalog; type_source is user, default (project defaults) or auto (chosen by the engine, see type_reason)",
     "params": "params.<name>.value in the member's own units (columns and beams m, slab t and footing D mm, footing Bx/By m); mode auto = sized by the engine, fixed = set by the user",
-    "geometry3d": "absolute coordinates in m; prism profiles and boxes are plan polygons, z0/z1 and z_top are levels in m, depth and t in m",
+    "geometry3d": "absolute coordinates in m; prism profiles and boxes are plan polygons, z0/z1 and z_top are levels in m, depth and t in m; "
+                  "a footing's box may carry parts (further boxes: the second pad of a strap footing, and the strap beam with role strap)",
+    "footings": "one record per footing, under one or more columns: columns lists them, column is the first, id is the footing mark (a group takes the mark of its spec, "
+                "or the lowest mark of the footings the engine joined); type is fdn.isolated.pad | fdn.combined.rect | fdn.combined.trapezoidal | fdn.strap, with type_source and type_reason saying who chose it and why. "
+                "x, y is the centroid of the soil-bearing shape and Bx, By its bounding box in m; outlines are closed plan polygons [[x, y], ...] (one for a pad, a combined or a trapezoidal footing, two for a strap footing: exterior pad first); "
+                "strap is null or {x1, y1, x2, y2, b, D} with the centre-line between the column centres, b in m and D in mm; "
+                "pressure {q_max, q_min, uniform, combo} is the soil pressure under DL+LL in kN/m2 including 10 % for footing and backfill (uniform: the load resultant is on the centroid, so q_max = q_min); "
+                "reactions: strap {R1, R2, e, l, P1, P2} with R1 = P1 l / (l - e) and R2 = P1 + P2 - R1 in kN (e: eccentricity of the exterior column from its pad centroid, l: column spacing), combined: the service load of each column; "
+                "bars is {x, y} for a pad and also the structured detail for combined and strap footings; quantities {plan_area, concrete, formwork, pcc_area, excavation_area} in m2 and m3, absent for a pad "
+                "(compute it from Bx, By, D); status ok | fail | combine (overlap, plot line, uplift, or not sized: a bigger footing is needed) | flagged",
 }
 
 
+def _strap_box(s):
+    """Plan rectangle of a strap beam: its centre-line from column to column, b wide."""
+    dx, dy = s["x2"] - s["x1"], s["y2"] - s["y1"]
+    n = math.hypot(dx, dy) or 1.0
+    ox, oy = -dy / n * s["b"] / 2, dx / n * s["b"] / 2
+    return [[s["x1"] + ox, s["y1"] + oy], [s["x2"] + ox, s["y2"] + oy], [s["x2"] - ox, s["y2"] - oy], [s["x1"] - ox, s["y1"] - oy]]
+
+
 def _footings(job):
-    keep = ("id", "column", "x", "y", "Bx", "By", "D", "bars_x", "bars_y", "P_service", "Pu", "qu",
-            "combined_with", "status", "checks")
+    keep = ("id", "column", "columns", "x", "y", "Bx", "By", "D", "bars_x", "bars_y", "P_service", "Pu", "qu",
+            "combined_with", "status", "checks", "outlines", "strap", "pressure", "reactions", "bars", "quantities", "detail")
     top = next(lv.z for lv in job.project.levels if lv.kind == "foundation")
     out = []
     refs = job.scheme.footings
     for f in job.footings:
-        r = {k: f[k] for k in keep if k in f}
+        r = {k: f[k] for k in keep if f.get(k) is not None or k in ("strap",)}
+        r.setdefault("columns", [f["column"]])
         r.update(_typed(job, "footing", f["id"]))
-        r["shape"] = {"kind": "pad", "Bx": f["Bx"], "By": f["By"], "D": f["D"]}
-        r["params"] = _params(refs.get(f["column"], {}).get("fixed", {}), Bx=f["Bx"], By=f["By"], D=f["D"])
-        r["classification"] = {"flagged_for": "combined footing" if f.get("combined_with") else None}
-        r["geometry3d"] = {"kind": "box", "z_top": top, "depth": f["D"] / 1000,
-                           "profile": _box(f["x"], f["y"], f["Bx"], f["By"])}
+        fixed = refs.get(f["column"], {}).get("fixed", {})
+        kind = f.get("type", "fdn.isolated.pad")
+        outlines = f.get("outlines") or [_box(f["x"], f["y"], f["Bx"], f["By"])]
+        strap = f.get("strap")
+        if strap:
+            r["shape"] = {"kind": "strap", "pads": outlines, "strap": strap, "D": f["D"]}
+            r["params"] = _params(fixed, D=f["D"], strap_b=strap["b"], strap_D=strap["D"])
+        elif kind == "fdn.combined.rect":
+            r["shape"] = {"kind": "combined", "outline": outlines[0], "Bx": f["Bx"], "By": f["By"], "D": f["D"]}
+            r["params"] = _params(fixed, Bx=f["Bx"], By=f["By"], D=f["D"])
+        elif kind == "fdn.combined.trapezoidal":
+            r["shape"] = {"kind": "trapezoid", "outline": outlines[0], "D": f["D"]}
+            r["params"] = _params(fixed, D=f["D"])
+        else:
+            r["shape"] = {"kind": "pad", "Bx": f["Bx"], "By": f["By"], "D": f["D"]}
+            r["params"] = _params(fixed, Bx=f["Bx"], By=f["By"], D=f["D"])
+        r["classification"] = {"flagged_for": "combined footing" if f.get("combined_with") else None,
+                               "columns": len(r["columns"])}
+        g = {"kind": "box", "z_top": top, "depth": f["D"] / 1000, "profile": outlines[0]}
+        parts = [{"kind": "box", "z_top": top, "depth": f["D"] / 1000, "profile": o} for o in outlines[1:]]
+        if strap:
+            parts.append({"kind": "box", "z_top": top, "depth": strap["D"] / 1000, "profile": _strap_box(strap), "role": "strap"})
+        if parts:
+            g["parts"] = parts
+        r["geometry3d"] = g
         out.append(r)
     return out
 

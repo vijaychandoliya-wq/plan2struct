@@ -75,8 +75,8 @@ def test_single_storey_has_plinth_and_terrace_only(demo_folder):
 
 def test_demo_single_storey_designs_and_flags_what_it_does_not_design(demo_folder):
     """The single-storey demo frames and designs. Short wall stubs are flagged, not hidden; a footing is never
-    grown past MAX_PAD to chase an uplift it cannot hold; and any uplift or unsized footing is marked for a
-    combined footing."""
+    grown past MAX_PAD to chase an uplift it cannot hold (the engine combines such columns, or flags them); and any
+    uplift or unsized footing is marked for a combined footing."""
     from p2s import pipeline
     from p2s.design.footings import MAX_PAD
 
@@ -86,7 +86,7 @@ def test_demo_single_storey_designs_and_flags_what_it_does_not_design(demo_folde
     codes = {n["code"] for n in job.notes}
     assert "SCH-SHORT" in codes
     assert "ITER" not in codes
-    assert max(max(f["Bx"], f["By"]) for f in job.footings) <= MAX_PAD + 1e-9
+    assert max(max(f["Bx"], f["By"]) for f in job.footings if f["type"] == "fdn.isolated.pad") <= MAX_PAD + 1e-9
     assert all(f["status"] == "combine" for f in job.footings if f["uplift"] or f["unsized"])
 
 

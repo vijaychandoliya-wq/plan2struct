@@ -27,8 +27,9 @@ class Assignment:
 
 
 AUTO_REASON = {
-    "footing": ("fdn.isolated.pad", "isolated pad: the only footing type designed so far; pads that overlap a "
-                                    "neighbour or cross the plot line are flagged for a combined or strap footing"),
+    "footing": ("fdn.isolated.pad", "isolated pad by default; pads that overlap or stand under 0.3 m apart become a combined "
+                                    "footing, and a pad over the plot line a strap or combined footing, each decision with "
+                                    "its reason (piles are never chosen automatically)"),
     "slab": ("slab.auto", "RC slab panel: two-way by IS 456 Annex D when ly/lx <= 2, otherwise one-way"),
 }
 CANTILEVER = Assignment("slab.cantilever", "auto", "cantilever panel (balcony or projection)")

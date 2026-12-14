@@ -299,7 +299,7 @@ Two things to know: Regenerate brings back framed members you erased without loc
 
 ### Footings under several columns
 
-Select two or more columns and press **One footing** (`FOOTING COMBINE`) to put one footing under them. This is what combined, strap and raft types need. `FOOTING SPLIT` gives each column its own again.
+Select two or more columns and press **One footing** (`FOOTING COMBINE`) to put one footing under them. This is what combined, strap and raft types need. `FOOTING SPLIT` gives each column its own again. The combined (rectangular and trapezoidal) and strap types are designed (see section 10); give the footing one of them, with its columns in a line. A footing with two or more columns and the type left on *Project default* is an error.
 
 ### The check model
 
@@ -349,6 +349,15 @@ Sizes in metres; a number above 20 for a metre parameter is read as millimetres.
 | Footing | `Bx`, `By` plan size | m | 0.6 to 3.0 |
 | Footing | `D` depth | mm | at least 300 |
 
+**Parameters of a designed footing type.** A footing of a combined or strap type takes the parameters that type declares, and no others (the pad's `Bx` and `By` do not apply to a trapezoidal or strap footing):
+
+| Type | Parameter | Unit | Range |
+|---|---|---|---|
+| Combined, rectangular | `Bx` length along X, `By` width along Y | m | 0.6 to 15.0, 0.6 to 4.0 |
+| Combined, rectangular; trapezoidal; strap | `D` depth (of the pads, for a strap) | mm | at least 300 |
+| Strap | `strap_b` strap width | m | 0.3 to 1.5 |
+| Strap | `strap_D` strap depth | mm | 300 to 2000 (auto: about span / 10, at least the pad depth) |
+
 A column or beam's `b`, `d` or `D` is also what the engine starts from when the parameter is Auto, and it grows them as the design needs.
 
 **If a fixed size fails,** the design reports the member as failing with the reason (for example a footing that is too shallow for bending). It does not quietly resize it. Set the parameter back to Auto, or fix a bigger size.
@@ -363,7 +372,7 @@ A column or beam's `b`, `d` or `D` is also what the engine starts from when the 
 
 | Family | Designed today | Planned (pickable, drawn, not designed yet) |
 |---|---|---|
-| **Footing** | Isolated pad | Sloped and stepped (D); combined rectangular, combined trapezoidal, strap (D); strip under a wall (D); strip under a column line, flat raft, beam-and-slab raft, piles and pile cap (G) |
+| **Footing** | Isolated pad; combined rectangular; combined trapezoidal; strap (cantilever) | Sloped and stepped (D2); strip under a wall (D2); strip under a column line, flat raft, beam-and-slab raft, piles and pile cap (G) |
 | **Column** | RC, tied (rectangular) | RC helical (E); steel, composite, precast, masonry, timber (I); prestressed |
 | **Beam** | RC rectangular | Steel, post-tensioned, composite, timber (I) |
 | **Slab** | RC one- or two-way (chosen from the panel shape); RC cantilever | One-way and two-way forced (F); flat plate, flat slab with drops (G); ribbed, waffle (G); voided, hollow-core, precast, composite deck, post-tensioned (I) |
@@ -373,13 +382,32 @@ The letter is the build phase in the project plan (`docs/plan-member-types-and-p
 **Rules between types.** Some types need a certain arrangement of columns. The type list greys them out with the reason, and the check reports them if you set them anyway:
 
 - an isolated footing stands under one column (use `FOOTING SPLIT`);
-- a combined or strip footing needs two or more columns;
-- a strap footing joins exactly two columns;
+- a combined or strip footing needs two or more columns, and for the designed combined types they must stand in a line along X or Y (otherwise the footing is reported as not designed and each column shows its pad for reference: use a raft, phase G);
+- a strap footing joins exactly two columns in a line, the exterior one within 1.5 m of the plot line;
+- a project default cannot be a type that needs several columns: leave the footing default on *auto* or the isolated pad, and give those columns the type one footing at a time;
 - a raft takes every column of the building;
 - piles need site pile data;
 - a flat plate or flat slab has no beams on its edges inside the building.
 
 Footing types that join columns need `FOOTING COMBINE` first.
+
+### Footings the engine chooses for you
+
+With the footing default on *auto* and a footing's own type left on *Project default*, every column first gets an isolated pad. The engine then changes that where the pads cannot stand alone, and writes the reason, with its numbers, in the member's **Type reason** (and as a `FDN-AUTO` note):
+
+1. A pad that would **cross the plot line** (so it cannot be centred on its column) and has an interior column on the same line within 6 m becomes a **strap footing** with that column. With no such column it is combined with the nearest column on a line within 8 m: **rectangular**, or **trapezoidal** when a rectangle would cross the plot line.
+2. Two pads that **overlap, or stand less than 0.3 m apart**, become one **combined rectangular** footing (trapezoidal if the plot line is in the way). Three or more pads in a line become one footing over the run; the note says a strip footing on springs (phase G) would be more economical. Pads whose columns are not in a line stay flagged *raft needed*.
+3. A pad that **cannot be sized within 3.0 m**, or is lifted by a seismic combination, is combined with the nearest column on a line. Without one it stays flagged and says why.
+4. If the footings cover more than half the footprint a *raft recommended* note appears. When the SBC is under 100 kN/m² a second note says shallow footings are doubtful and piles should be considered. **Piles are never chosen automatically.**
+
+The footing then takes the mark of the lowest-numbered footing it replaced; a note says which marks merged. These choices are made when you press **Design** and show up in the Results (plan, 3D, schedules and drawings); the Frame workspace keeps showing one pad per column. To decide a group yourself, select its columns in Frame, press **One footing** (`FOOTING COMBINE`) and give the footing a type: your choice is kept. A type you choose is always kept: an explicit **isolated pad** stays one and is flagged when it overlaps or crosses the plot line, exactly as before; a combined or strap type is designed for the columns you gave it. Setting the project default to the isolated pad turns the automatic choices off. A load-bearing masonry wall (strip footing, rule 1 of the plan) is not chosen: the model has no such wall yet.
+
+What each designed type does:
+
+- **Combined rectangular and trapezoidal.** The footing is sized so the **centroid sits on the resultant of the dead and live loads**: the soil pressure is uniform, and the trapezoid's two widths are solved to bring its centroid there. Bearing is checked in every combination (seismic ones on the effective area), then the footing is analysed as a rigid beam on the soil pressure: longitudinal sagging and hogging steel, shear at *d* from each column face, punching at every column, and transverse bands under each column. The depth is the smallest that passes. Long footings are checked against the rigid-footing limit of IS 2950 Annex C and warned when they are not rigid.
+- **Strap.** The exterior pad stands flush with the plot line, the interior pad is a pad under the reaction R2, and the strap beam carries the eccentricity: R1 = P1·l/(l − e), R2 = P1 + P2 − R1. The strap is designed as a beam in hogging and shear. IS 456 has no strap clause; the report says so. Keep compressible fill under the strap so it does not bear on the soil.
+
+Section 16 lists what is still approximate.
 
 ## 11. Design and read the results
 
@@ -539,7 +567,9 @@ Know these before relying on a result.
 
 - **Draft only.** Code tables are transcribed for this prototype and marked `VERIFY` in `engine/p2s/codes/`. Check them against licensed BIS copies. Nothing here replaces an engineer's review and signature.
 - **Orthogonal plans.** Walls and beams must run along X or Y. Angled walls can be drawn but are not framed, and a beam not along X or Y stops a design run.
-- **Planned types are not designed.** Footings other than the isolated pad, columns other than rectangular RC, beams other than RC, and slabs other than the standard RC and cantilever are pickable and drawn, but carried as not designed. Each shows its phase in the badge.
+- **Planned types are not designed.** Sloped, stepped, strip, raft and pile footings, columns other than rectangular RC, beams other than RC, and slabs other than the standard RC and cantilever are pickable and drawn, but carried as not designed. Each shows its phase in the badge.
+- **Combined and strap footings are first-generation designs.** They are rigid-footing designs: the soil pressure is taken as a straight line from the resultant, with no springs, so a long footing (a run of four columns, say) is reported with a rigid-footing warning and is better as a strip footing on springs (phase G). Combined footings are only made for columns in a line along X or Y. The seismic soil check enumerates the sign of the earthquake force at each column (the analysis gives magnitudes) and takes the column moments in the worst direction. Strap footings are not checked for punching under the exterior column (the strap carries it). Plan quantities, bars and the drawing of these footings are first cut: the bar schedule treats links as closed rectangles, curtailment is not detailed, and the foundation plan shows plan shapes but no sections.
+- **The engine will not combine columns out of a line or more than 8 m apart,** and will not turn a footing into a strip (a combined footing longer than six times its width). Those stay flagged for a raft.
 - **Beam end releases** (`ENDS`) and beam roles and flanges are recorded now and analysed from phase F.
 - **No soil report input** yet for rafts and piles. They arrive with phase G.
 - **Fixed sizes are not grown.** The engine never enlarges a fixed size, so a fixed member can fail where an Auto one would have been enlarged. That is intended: fixed means "check this".

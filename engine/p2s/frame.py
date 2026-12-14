@@ -330,9 +330,13 @@ def scheme_from_structure(doc: ProjectDoc, project: Project) -> Scheme:
 
     scheme = Scheme(columns, beams, panels, grids_x, grids_y, notes)
     for fid, f in st.footings.items():
-        fixed = _fixed(f.params, ("Bx", "By", "D"))
+        t = REGISTRY.get(f.type)
+        names = tuple(p.name for p in t.params) if t is not None and t.status == "designed" else ("Bx", "By", "D")
+        fixed = _fixed(f.params, names)
+        group = len(f.columns) > 1 and t is not None and t.status == "designed" and t.family == "footing"
         for cid in f.columns:
-            scheme.footings[cid] = {"id": fid if len(f.columns) == 1 else f"{fid}-{cid}", "spec": fid, "fixed": fixed}
+            scheme.footings[cid] = {"id": fid if len(f.columns) == 1 or group else f"{fid}-{cid}", "spec": fid, "type": f.type,
+                                    "columns": list(f.columns), "group": group, "fixed": fixed}
     _parking_check(project, columns, notes)
     return scheme
 
@@ -404,9 +408,12 @@ def _touches(o: SlabSpec, axis: str, coord: float, lo: float, hi: float) -> bool
 
 
 def _check_params(mid: str, family: str, t, params: dict, notes):
-    known = {p.name: p for p in REGISTRY[SIZED_BY[family]].params if p.name in FAMILY_SIZES[family]}
-    if t is not None:
-        known.update({p.name: p for p in t.params})
+    if t is not None and t.status == "designed" and t.params:
+        known = {p.name: p for p in t.params}          # a designed type takes the parameters it declares, no others
+    else:
+        known = {p.name: p for p in REGISTRY[SIZED_BY[family]].params if p.name in FAMILY_SIZES[family]}
+        if t is not None:
+            known.update({p.name: p for p in t.params})
     label = t.label if t is not None else family
     for k, v in params.items():
         p = known.get(k)

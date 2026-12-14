@@ -6,6 +6,7 @@ import type { MemberKind, Results, Selection } from '../types';
 import {
   stateColor,
   fmt,
+  footingColumns,
   reviewState,
   utilColor,
   type ColorMode,
@@ -137,6 +138,20 @@ export function View3D(props: Props) {
     const edgeMat = new THREE.LineBasicMaterial({ color: pal.edge, transparent: true, opacity: 0.35 });
     const meshes: THREE.Mesh[] = [];
 
+    /** A vertical prism on a plan polygon, from level z0 up to z1: trapezoidal and other footings that are not boxes. */
+    const addPrism = (poly: [number, number][], z0: number, z1: number, info: MeshInfo) => {
+      const shape = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x, y)));
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: z1 - z0, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);   // plan (x, y, up) -> scene (x, up, -y), as v3 does
+      geo.translate(0, z0, 0);
+      const mat = new THREE.MeshStandardMaterial({ color: pal.utilNone, roughness: 0.85, metalness: 0 });
+      const m = new THREE.Mesh(geo, mat);
+      m.userData = info;
+      m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
+      members.add(m);
+      meshes.push(m);
+    };
+
     const addBox = (
       pos: THREE.Vector3,
       scale: THREE.Vector3,
@@ -222,14 +237,26 @@ export function View3D(props: Props) {
     const zf = fdn?.z ?? Math.min(...data.columns.flatMap((c) => c.storeys.map((s) => s.z0)));
     for (const f of data.footings) {
       const D = f.D / 1000;
-      addBox(v3(f.x, f.y, zf - D / 2), new THREE.Vector3(f.Bx, D, f.By), 0, {
+      const info: MeshInfo = {
         sel: { kind: 'footing', id: f.id },
         kind: 'footing',
         levelIdx: 0,
         state: reviewState(f.status, f.checks),
         util: null,
-        label: `${f.id} under ${f.column} · ${f.Bx}×${f.By} m × ${f.D}`,
-      });
+        label: `${f.id} under ${footingColumns(f).join(', ')}${f.type_label ? ` · ${f.type_label}` : ''} · ${f.Bx}×${f.By} m × ${f.D}`,
+      };
+      if (!f.outlines?.length) {
+        addBox(v3(f.x, f.y, zf - D / 2), new THREE.Vector3(f.Bx, D, f.By), 0, info);
+        continue;
+      }
+      for (const poly of f.outlines) addPrism(poly, zf - D, zf, info);
+      if (f.strap) {
+        // the strap beam rides on top of the pads, kept off the soil: its top is level with the pads' top
+        const s = f.strap, SD = s.D / 1000, L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+        if (L > 1e-6) {
+          addBox(v3((s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2, zf - SD / 2), new THREE.Vector3(L, SD, s.b), Math.atan2(s.y2 - s.y1, s.x2 - s.x1), info);
+        }
+      }
     }
 
     // model3d line frame for mode shapes
