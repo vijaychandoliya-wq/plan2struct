@@ -57,10 +57,11 @@ export function CommandLine({ ctx, log, print, onClose, ref }: Props) {
   const run = (line: string) => {
     const t = line.trim();
     if (!t) {
-      // Enter on an empty line: ends the running tool's step, or repeats the last draft command
-      if (ctx.workspace !== 'draft') return;
-      if (ctx.draft.running) {
-        const r = ctx.draft.enter();
+      // Enter on an empty line: ends the running tool's step, or repeats the last command
+      if (ctx.workspace === 'results') return;
+      const tool = ctx.workspace === 'frame' ? ctx.frame : ctx.draft;
+      if (tool.running) {
+        const r = tool.enter();
         if (r?.out.length) print(r.out, r.ok ? 'out' : 'err');
       } else if (history.current.length) {
         run(history.current[history.current.length - 1]);
@@ -94,7 +95,7 @@ export function CommandLine({ ctx, log, print, onClose, ref }: Props) {
       e.preventDefault();
       e.stopPropagation();
       if (text) setText('');
-      else if (ctx.workspace === 'draft' && ctx.draft.cancel()) print(['*Cancel*'], 'out');
+      else if ((ctx.workspace === 'draft' && ctx.draft.cancel()) || (ctx.workspace === 'frame' && ctx.frame.cancel())) print(['*Cancel*'], 'out');
       else inputRef.current?.blur();
       hIdx.current = -1;
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {

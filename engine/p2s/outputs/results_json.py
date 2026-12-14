@@ -63,18 +63,27 @@ def _levels(project):
              "storey_height": lv.storey_height_above} for lv in project.levels]
 
 
-def _typed(job, family: str) -> dict:
-    a = getattr(job, "types", {}).get(family)
+def _typed(job, family: str, mark: str | None = None) -> dict:
+    """The member's own type when the user gave it one, else its family's."""
+    a = getattr(job, "member_types", {}).get(f"{family}:{mark}") or getattr(job, "types", {}).get(family)
     return a.to_json() if a else {}
 
 
-def _auto(**values) -> dict:
-    """Every parameter is engine-sized until the structure editor lets the user fix one (phase C)."""
-    return {k: {"value": v, "mode": "auto"} for k, v in values.items()}
+def _params(fixed=(), **values) -> dict:
+    """Each parameter's value, and whether the engine sized it (auto) or the user set it (fixed)."""
+    return {k: {"value": v, "mode": "fixed" if k in fixed else "auto"} for k, v in values.items()}
 
 
 def _box(x, y, bx, by):
     return [[x - bx / 2, y - by / 2], [x + bx / 2, y - by / 2], [x + bx / 2, y + by / 2], [x - bx / 2, y + by / 2]]
+
+
+def _circle(x, y, D, n: int = 24):
+    return [[x + D / 2 * math.cos(2 * math.pi * k / n), y + D / 2 * math.sin(2 * math.pi * k / n)] for k in range(n)]
+
+
+def _profile(c, b, d):
+    return _circle(c.x, c.y, b) if c.shape == "circle" else _box(c.x, c.y, b, d)
 
 
 def _columns(job):
@@ -104,13 +113,13 @@ def _columns(job):
                 slender.append(st["level"])
         out.append({"id": c.id, "x": c.x, "y": c.y, "b": c.b, "d": c.d, "reason": c.reason,
                     "storeys": storeys,
-                    **_typed(job, "column"),
-                    "shape": {"kind": "rect", "b": c.b, "d": c.d},
-                    "params": _auto(b=c.b, d=c.d),
+                    **_typed(job, "column", c.id),
+                    "shape": {"kind": "circle", "D": c.b} if c.shape == "circle" else {"kind": "rect", "b": c.b, "d": c.d},
+                    "params": _params(c.fixed, b=c.b) if c.shape == "circle" else _params(c.fixed, b=c.b, d=c.d),
                     "classification": {"slender_storeys": slender},
                     "geometry3d": {"kind": "prism", "storeys": [
                         {"level": st["level"], "z0": st["z0"], "z1": st["z1"],
-                         "profile": _box(c.x, c.y, st["b"] / 1000, st["d"] / 1000)} for st in storeys]}})
+                         "profile": _profile(c, st["b"] / 1000, st["d"] / 1000)} for st in storeys]}})
     return out
 
 
@@ -137,9 +146,9 @@ def _beams(job):
             })
         out.append({"id": bm.id, "x1": bm.x1, "y1": bm.y1, "x2": bm.x2, "y2": bm.y2, "group": bm.group,
                     "line": bm.line, "on_wall": bm.on_wall, "note": bm.note, "levels": levels,
-                    **_typed(job, "beam"),
+                    **_typed(job, "beam", bm.id),
                     "shape": {"kind": "rect", "b": bm.b, "D": bm.D},
-                    "params": _auto(b=bm.b, D=bm.D),
+                    "params": _params(bm.fixed, b=bm.b, D=bm.D),
                     "classification": {"continuity": "continuous" if spans.get(bm.line, 0) > 1 else "single span",
                                        "role": bm.group},
                     "geometry3d": {"kind": "beam", "path": [[bm.x1, bm.y1], [bm.x2, bm.y2]],
@@ -152,17 +161,19 @@ def _slabs(job):
     keep = ("id", "level", "kind", "label", "x0", "y0", "x1", "y1", "lx", "ly", "D", "case", "edge",
             "steel", "Mu", "wu", "continuity", "status", "checks", "occupancy")
     plabel = {p.id: p.label for p in job.scheme.panels}
+    fixed_t = {p.id for p in job.scheme.panels if p.t is not None}
     z = {lv.name: lv.z for lv in job.project.levels}
     families = getattr(job, "types", {})
     out = []
     for s in job.slabs:
         r = {k: s[k] for k in keep if k in s}
         r["label"] = r.get("label") or plabel.get(s["id"], "")
-        a = _types.for_panel(s["kind"], families) if families else None
+        a = getattr(job, "member_types", {}).get(f"slab:{s['id']}") or \
+            (_types.for_panel(s["kind"], families) if families else None)
         if a:
             r.update(a.to_json())
         case = str(s.get("case", ""))
-        r["params"] = _auto(t=s["D"])
+        r["params"] = _params(("t",) if s["id"] in fixed_t else (), t=s["D"])
         r["classification"] = {"spanning": "cantilever" if s["kind"] == "cantilever" else case.split(",")[0]}
         r["geometry3d"] = {"kind": "slab", "z_top": z[s["level"]], "t": s["D"] / 1000,
                            "poly": [[s["x0"], s["y0"]], [s["x1"], s["y0"]], [s["x1"], s["y1"]], [s["x0"], s["y1"]]]}
@@ -178,6 +189,8 @@ CONVENTIONS = {
         "forces": "kN", "moments": "kNm", "stresses": "N/mm2", "steel areas": "mm2", "weights": "kg",
     },
     "column_orientation": "b is the size along global X, d along global Y",
+    "column_shape": "shape.kind rect has b and d; circle has D, and b = d = D",
+    "member_status": "ok | fail | combine (footings) | flagged: the member's type is not designed yet; it was sized by its family's designed type for reference",
     "column_storey_key": "a column storey is keyed by its bottom level; model3d element tags are '<level>:<id>'",
     "opening_position": "openings[].start/end are distances along the wall from (x1, y1)",
     "beam_util": "steel required / provided (governing longitudinal bar group)",
@@ -196,11 +209,12 @@ def _footings(job):
             "combined_with", "status", "checks")
     top = next(lv.z for lv in job.project.levels if lv.kind == "foundation")
     out = []
+    refs = job.scheme.footings
     for f in job.footings:
         r = {k: f[k] for k in keep if k in f}
-        r.update(_typed(job, "footing"))
+        r.update(_typed(job, "footing", f["id"]))
         r["shape"] = {"kind": "pad", "Bx": f["Bx"], "By": f["By"], "D": f["D"]}
-        r["params"] = _auto(Bx=f["Bx"], By=f["By"], D=f["D"])
+        r["params"] = _params(refs.get(f["column"], {}).get("fixed", {}), Bx=f["Bx"], By=f["By"], D=f["D"])
         r["classification"] = {"flagged_for": "combined footing" if f.get("combined_with") else None}
         r["geometry3d"] = {"kind": "box", "z_top": top, "depth": f["D"] / 1000,
                            "profile": _box(f["x"], f["y"], f["Bx"], f["By"])}

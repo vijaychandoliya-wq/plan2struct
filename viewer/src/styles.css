@@ -854,3 +854,61 @@ details > summary { cursor: pointer; }
   top: 44px; transform: translateX(-50%); flex-direction: row; align-items: center; gap: var(--space-2);
   width: auto; white-space: nowrap; padding: var(--space-2) var(--space-3);
 }
+
+/* ---------- Frame workspace ---------- */
+.frame-view .plan-svg { cursor: default; }
+.fv-mode { background: var(--c-valid-text); border-color: var(--c-valid-text); color: var(--c-on-accent); }
+.fv-banner {
+  position: absolute; left: 50%; top: 40px; transform: translateX(-50%); z-index: 4;
+  display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  background: var(--c-warn-surface); color: var(--c-warn-text); border: 1px solid var(--c-warn); border-radius: var(--radius-sm);
+  font-size: var(--type-body-sm-size); font-weight: var(--weight-semibold); box-shadow: var(--shadow-md, 0 4px 16px rgba(0,0,0,0.12));
+}
+.fv-legend {
+  position: absolute; top: var(--space-2); right: var(--space-2); z-index: 3; max-height: calc(100% - 120px); overflow: auto;
+  min-width: 180px; max-width: 260px; padding: var(--space-1) var(--space-2);
+  background: color-mix(in srgb, var(--c-raised) 92%, transparent); border: 1px solid var(--c-border); border-radius: var(--radius-xs);
+  font-size: var(--type-caption-size); color: var(--c-text);
+}
+.fv-leg-fam + .fv-leg-fam { border-top: 1px solid var(--c-border); margin-top: 2px; padding-top: 2px; }
+.fv-leg-row { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: var(--space-1); padding: 1px 0; }
+.fv-leg-row .fv-badge { grid-column: 2 / 4; }
+.fv-swatch { width: 12px; height: 10px; border-radius: 2px; border: 1px solid rgba(0,0,0,0.25); }
+.fv-leg-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-leg-n { color: var(--c-text-subtle); font-variant-numeric: tabular-nums; }
+.fv-badge { color: var(--c-warn-text); font-size: var(--type-overline-size); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: 0.04em; }
+
+.frame-props .fp-type { width: 100%; }
+.fp-typecard {
+  margin: var(--space-1) 0 var(--space-2); padding: var(--space-2); border: 1px solid var(--c-border); border-left-width: 3px;
+  border-radius: var(--radius-xs); background: var(--c-subtle); font-size: var(--type-label-size);
+}
+.fp-typecard p { margin: var(--space-1) 0 0; }
+.fp-typecard.fp-designed { border-left-color: var(--c-valid); }
+.fp-typecard.fp-checked, .fp-typecard.fp-flagged, .fp-typecard.fp-planned { border-left-color: var(--c-warn); }
+.fp-status { font-weight: var(--weight-semibold); margin-right: var(--space-2); }
+.fp-status-designed { color: var(--c-valid-text); }
+.fp-status-checked, .fp-status-flagged, .fp-status-planned { color: var(--c-warn-text); }
+.fp-source { color: var(--c-text-subtle); }
+.fp-warn { color: var(--c-warn-text); }
+.fp-h { margin: var(--space-3) 0 var(--space-1); font-size: var(--type-label-size); color: var(--c-text-muted); font-weight: var(--weight-semibold); }
+.fp-param dt { display: flex; flex-direction: column; }
+.fp-clause { color: var(--c-text-subtle); font-size: var(--type-overline-size); }
+.fp-param dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.fp-auto { display: inline-flex; align-items: center; gap: 2px; font-size: var(--type-caption-size); color: var(--c-text-muted); cursor: pointer; }
+.fp-varies { color: var(--c-text-subtle); font-style: italic; font-size: var(--type-caption-size); }
+.fp-later { flex-basis: 100%; color: var(--c-warn-text); font-size: var(--type-overline-size); }
+.fp-lock { display: flex; align-items: center; gap: var(--space-1); margin: var(--space-2) 0; font-size: var(--type-label-size); cursor: pointer; }
+.fp-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-2) 0; }
+.fp-good { color: var(--c-valid-text); }
+.fp-bad { color: var(--c-error-text); }
+.fp-issues { margin-top: var(--space-2); }
+
+.fd-box { width: min(560px, calc(100vw - 32px)); }
+.fd-list { margin: 0; display: grid; gap: var(--space-2); }
+.fd-row { display: grid; grid-template-columns: 90px 1fr; gap: var(--space-2); align-items: start; }
+.fd-row dt { font-weight: var(--weight-semibold); padding-top: 3px; }
+.fd-row dd { margin: 0; display: grid; gap: 2px; }
+.fd-row select { width: 100%; height: 26px; }
+.fd-sum { font-size: var(--type-caption-size); }
+.fd-actions { display: flex; justify-content: flex-end; margin-top: var(--space-3); }

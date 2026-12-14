@@ -34,6 +34,13 @@ def _design_dir(mu, D, d, fck, fy, main=True):
     return a_req, max(a_req, a_min), bars
 
 
+def _need(need_t: dict, level: str, p, D: float):
+    """A failing panel asks its level for a thicker slab, unless the user fixed its thickness: then it stays
+    failed and is reported."""
+    if p.t is None:
+        need_t[level] = max(need_t.get(level, 0), D + 25)
+
+
 def design_slabs(model, slab_t: dict) -> tuple[list, dict]:
     basis = model.project.basis
     fck, fy = basis.fck_slab, basis.fy
@@ -86,7 +93,7 @@ def design_slabs(model, slab_t: dict) -> tuple[list, dict]:
                             "checks": checks, "status": status, "x0": p.x0, "y0": p.y0, "x1": p.x1, "y1": p.y1,
                             "edge": p.edge})
                 if not ok:
-                    need_t[level] = max(need_t.get(level, 0), D + 25)
+                    _need(need_t, level, p, D)
                 continue
             lx, ly = p.lx * 1000, p.ly * 1000
             short_is_x = (p.x1 - p.x0) <= (p.y1 - p.y0)
@@ -126,14 +133,14 @@ def design_slabs(model, slab_t: dict) -> tuple[list, dict]:
             checks.append({"ok": bool(ok), "text": f"lx/d {act:.1f} <= {allow:.1f} (IS 456 cl 23.2.1, {support})"})
             if not ok:
                 status = "fail"
-                need_t[level] = max(need_t.get(level, 0), D + 25)
+                _need(need_t, level, p, D)
             vu = w * lx / 2 * 1000
             tv = vu / (1000 * dx)
             tc = is456.slab_shear_k(D) * is456.tau_c(100 * ast_x / (1000 * dx), fck)
             checks.append({"ok": tv <= tc, "text": f"shear {tv:.2f} <= k tau_c {tc:.2f} N/mm2 (cl 40.2.1.1)"})
             if tv > tc:
                 status = "fail"
-                need_t[level] = max(need_t.get(level, 0), D + 25)
+                _need(need_t, level, p, D)
             for side in "SNWE":
                 mc = cant_m.get((p.id, side))
                 if mc:

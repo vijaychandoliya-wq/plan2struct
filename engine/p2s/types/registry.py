@@ -7,10 +7,15 @@ the same entries as the types arrive. Status says how far a type has got:
     designed  the engine sizes it and checks it against the code
     checked   the engine checks a size the user gives, but does not size it
     flagged   selectable and drawn, its loads are carried, and it is reported "not designed"
-    planned   listed so the UI can show what is coming; not selectable yet
+    planned   the engine cannot design it yet (see `phase`)
 
 `phase` names the phase of docs/plan-member-types-and-plan-editor.md in which a type moves to its
-target status. Only "designed" types can be used today.
+target status. Any type can be given to a member in the structure editor and is drawn; a design run
+carries a member whose type is not designed as the designed type of its family, and reports it as
+not designed. Project defaults take designed types only.
+
+`rules` name compatibility rules (RULES), checked by the editor as the user picks and again by the
+engine (p2s.frame.check).
 """
 from __future__ import annotations
 
@@ -52,6 +57,7 @@ class MemberType:
     analysis: str = "frame"                  # frame | releases | springs | plate | none
     designer: str = ""                       # "module:function", designs every member of the family
     summary: str = ""
+    rules: tuple[str, ...] = ()              # keys of RULES
 
     def designer_fn(self):
         if not self.designer:
@@ -74,6 +80,17 @@ class Shape:
     phase: str = ""
 
 
+RULES = {
+    "one_column": {"text": "An isolated footing stands under one column", "clause": ""},
+    "two_or_more_columns": {"text": "A combined footing needs two or more columns", "clause": ""},
+    "two_columns": {"text": "A strap footing joins exactly two columns", "clause": ""},
+    "all_columns": {"text": "A raft takes every column of the building", "clause": ""},
+    "pile_data": {"text": "Piles need the capacity per pile or the soil layers (site pile data, phase G)", "clause": "IS 2911"},
+    "circle": {"text": "Helical ties need a circular column", "clause": "IS 456 cl 39.4"},
+    "no_beams_inside": {"text": "A flat slab rests on columns: no beams on its edges inside the building", "clause": "IS 456 cl 31"},
+}
+
+
 def _p(name, label, unit, **kw) -> Param:
     return Param(name, label, unit, **kw)
 
@@ -89,36 +106,36 @@ TYPES: tuple[MemberType, ...] = (
     # ------------------------------------------------------------------ footings
     MemberType("fdn.isolated.pad", "footing", "Isolated pad", "Isolated", status="designed", params=_PAD,
                codes=("IS 456:2000 cl 34",), designer="p2s.design.footings:design_footings",
-               summary="One flat pad under one column; fixed base at the top of the footing"),
+               summary="One flat pad under one column; fixed base at the top of the footing", rules=("one_column",)),
     MemberType("fdn.isolated.sloped", "footing", "Isolated, sloped", "Isolated", phase="D",
-               codes=("IS 456:2000 cl 34.1.1, 34.1.2",), summary="Pad with sloped top; edge at least 150 mm"),
+               codes=("IS 456:2000 cl 34.1.1, 34.1.2",), summary="Pad with sloped top; edge at least 150 mm", rules=("one_column",)),
     MemberType("fdn.isolated.stepped", "footing", "Isolated, stepped", "Isolated", phase="D",
-               codes=("IS 456:2000 cl 34.1.1",), summary="Pad in two or three steps"),
+               codes=("IS 456:2000 cl 34.1.1",), summary="Pad in two or three steps", rules=("one_column",)),
     MemberType("fdn.combined.rect", "footing", "Combined, rectangular", "Combined", phase="D",
-               codes=("IS 456:2000 cl 34",), summary="One footing under two or more columns"),
+               codes=("IS 456:2000 cl 34",), summary="One footing under two or more columns", rules=("two_or_more_columns",)),
     MemberType("fdn.combined.trapezoidal", "footing", "Combined, trapezoidal", "Combined", phase="D",
-               codes=("IS 456:2000 cl 34",), summary="Combined footing shaped so pressure is uniform"),
+               codes=("IS 456:2000 cl 34",), summary="Combined footing shaped so pressure is uniform", rules=("two_or_more_columns",)),
     MemberType("fdn.strap", "footing", "Strap (cantilever)", "Combined", phase="D",
-               codes=("IS 456:2000 cl 34, cl 22-23, cl 40",), summary="Two pads joined by a strap beam, for a column on the plot line"),
+               codes=("IS 456:2000 cl 34, cl 22-23, cl 40",), summary="Two pads joined by a strap beam, for a column on the plot line", rules=("two_columns",)),
     MemberType("fdn.strip.wall", "footing", "Strip under a wall", "Strip", phase="D",
                codes=("IS 456:2000 cl 34.2.3.2", "IS 1904:1986 cl 7.2"), summary="Continuous strip under a load-bearing wall"),
     MemberType("fdn.strip.column", "footing", "Strip under a column line", "Strip", phase="G", analysis="springs",
-               codes=("IS 456:2000 cl 34",), summary="Continuous footing under closely spaced columns, on springs"),
+               codes=("IS 456:2000 cl 34",), summary="Continuous footing under closely spaced columns, on springs", rules=("two_or_more_columns",)),
     MemberType("fdn.raft.flat", "footing", "Raft, flat plate", "Raft", phase="G", analysis="springs",
-               codes=("IS 2950 (Part 1):1981", "IS 1904:1986"), summary="Slab under the whole building"),
+               codes=("IS 2950 (Part 1):1981", "IS 1904:1986"), summary="Slab under the whole building", rules=("all_columns",)),
     MemberType("fdn.raft.beam_slab", "footing", "Raft, beam and slab", "Raft", phase="G", analysis="springs",
-               codes=("IS 2950 (Part 1):1981",), summary="Raft stiffened with beams on the column lines"),
+               codes=("IS 2950 (Part 1):1981",), summary="Raft stiffened with beams on the column lines", rules=("all_columns",)),
     MemberType("fdn.pile.cap", "footing", "Piles and pile cap", "Deep", phase="G", analysis="springs",
                params=(_p("pile", "Pile type", "-", default="bored", choices=("bored", "driven_precast", "under_reamed"),
                           status="planned", phase="G"),),
-               codes=("IS 2911 (Part 1/Sec 2):2010", "IS 456:2000 cl 34"), summary="Pile group with a cap"),
+               codes=("IS 2911 (Part 1/Sec 2):2010", "IS 456:2000 cl 34"), summary="Pile group with a cap", rules=("pile_data",)),
     # ------------------------------------------------------------------ columns
     MemberType("col.rc.tied", "column", "RC, tied", "Reinforced concrete", status="designed", shapes=("rect",),
                params=(_p("b", "Size along X", "m", min=0.23, max=0.75), _p("d", "Size along Y", "m", min=0.23, max=0.75)),
                codes=("IS 456:2000 cl 25, 26.5.3, 39", "IS 13920:2016 cl 7"), designer="p2s.design.columns:design_columns",
                summary="Rectangular RC column with lateral ties; biaxial check, slenderness, confinement"),
     MemberType("col.rc.helical", "column", "RC, helical (spiral)", "Reinforced concrete", phase="E", shapes=("circle",),
-               codes=("IS 456:2000 cl 39.4, 26.5.3.2(d)", "IS 13920:2016 cl 7.6"), summary="Circular column with a helix; 1.05 x strength"),
+               codes=("IS 456:2000 cl 39.4, 26.5.3.2(d)", "IS 13920:2016 cl 7.6"), summary="Circular column with a helix; 1.05 x strength", rules=("circle",)),
     MemberType("col.steel", "column", "Steel", "Steel and composite", target="checked", phase="I",
                codes=("IS 800:2007 cl 7, 9.3",), summary="IS 808 rolled section"),
     MemberType("col.composite", "column", "Composite", "Steel and composite", phase="I",
@@ -134,8 +151,10 @@ TYPES: tuple[MemberType, ...] = (
     # ------------------------------------------------------------------ beams
     MemberType("beam.rc", "beam", "RC", "Reinforced concrete", status="designed", shapes=("rect",),
                params=(_p("b", "Width", "m", min=0.2, max=0.40), _p("D", "Depth", "m", min=0.3, max=0.75),
-                       _p("ends", "End conditions", "-", default="auto", choices=("auto", "pinned", "free"),
-                          help="auto = rigid frame joint", status="planned", phase="F"),
+                       _p("end_a", "Start end", "-", default="auto", choices=("auto", "pinned", "free"),
+                          help="auto = rigid frame joint; free = cantilever tip", status="planned", phase="F"),
+                       _p("end_b", "Far end", "-", default="auto", choices=("auto", "pinned", "free"),
+                          help="auto = rigid frame joint; free = cantilever tip", status="planned", phase="F"),
                        _p("flange", "Flange action", "-", default="auto", choices=("auto", "none", "T", "L"),
                           clause="IS 456 cl 23.1.2", status="planned", phase="F"),
                        _p("role", "Role", "-", default="floor", choices=("floor", "plinth", "lintel", "tie", "spandrel"),
@@ -162,9 +181,9 @@ TYPES: tuple[MemberType, ...] = (
     MemberType("slab.two_way", "slab", "RC, two-way (forced)", "Beam-supported", phase="F",
                codes=("IS 456:2000 Annex D",), summary="Annex D with edge conditions set by the user"),
     MemberType("slab.flat_plate", "slab", "Flat plate", "Column-supported", phase="G",
-               codes=("IS 456:2000 cl 31",), summary="Uniform slab on columns; punching governs"),
+               codes=("IS 456:2000 cl 31",), summary="Uniform slab on columns; punching governs", rules=("no_beams_inside",)),
     MemberType("slab.flat_slab", "slab", "Flat slab (drops, column heads)", "Column-supported", phase="G",
-               codes=("IS 456:2000 cl 31",), summary="Direct design or equivalent frame; drop panels"),
+               codes=("IS 456:2000 cl 31",), summary="Direct design or equivalent frame; drop panels", rules=("no_beams_inside",)),
     MemberType("slab.ribbed", "slab", "Ribbed (one-way joist)", "Ribbed", phase="G",
                codes=("IS 456:2000 cl 30",), summary="T-ribs with topping"),
     MemberType("slab.waffle", "slab", "Waffle (grid)", "Ribbed", phase="G",
@@ -198,7 +217,7 @@ DEFAULTS = {"footing": "auto", "column": "col.rc.tied", "beam": "beam.rc", "slab
 
 def catalog() -> dict:
     return {"schema": CATALOG_SCHEMA, "families": list(FAMILIES), "statuses": list(STATUSES),
-            "defaults": dict(DEFAULTS),
+            "defaults": dict(DEFAULTS), "rules": RULES,
             "types": [t.to_json() for t in TYPES],
             "shapes": [asdict(s) for s in SHAPES]}
 

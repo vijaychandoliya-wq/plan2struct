@@ -1,6 +1,6 @@
 # Stambh3D: member types and a draw-from-scratch plan editor
 
-**Plan v1, 10 Dec 2026.** Status: proposal, not started. Branch at time of writing: `viewer-cad-workspace` (57aaf13).
+**Plan v1, 10 Dec 2026.** Status: phases A, B and C built (see section 12). Branch at time of writing: `viewer-cad-workspace` (57aaf13).
 
 This plan covers two features:
 
@@ -887,6 +887,13 @@ With two developers, tier 1 (A–F) is done in about **17 weeks (4 months)** and
 - every type in the catalog can be picked and is drawn, including *planned* ones with the right badge;
 - fixed parameters survive a design run untouched;
 - a locked column survives Regenerate.
+
+**Result (10 Dec 2026), branch `phase-c-frame-mode`.** Engine: `p2s/frame.py` (`frame`, `scheme_from_structure`, `check`) and `POST /api/frame`, `/api/check`, `/api/projects/{id}/frame|check|design?revision=`; a design with check errors is refused with the list. Viewer: the Frame workspace (`viewer/src/frame/`), with the same checks run in the browser from the catalogue so they work without a server. All three acceptance points are tested (`engine/tests/test_frame.py`, `viewer/src/frame/structure.test.ts`) and were run through in the browser. Choices made on the way:
+
+- The family sizes (column `b`, `d`; beam `b`, `D`; slab `t`; footing `Bx`, `By`, `D`) can be fixed on a member of any type; their limits come from the family's designed type.
+- A member whose type is not designed comes back with status `flagged`, which counts as failing in the summary.
+- Moving a column drags the ends of its beams. A beam that is no longer along X or Y is reported (only X and Y beams are analysed until phase E).
+- Regenerate drops regenerated members that clash with locked ones, reconnects regenerated beams to a locked column that replaced one of theirs, and so gives back the same frame when the plan has not changed. Members the user erased without locking anything come back, because the document keeps no record of erasures.
 
 ### Phase D: Footings, tier 1 (4–5 wk, engine track)
 

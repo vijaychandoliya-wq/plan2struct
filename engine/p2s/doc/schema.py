@@ -1,9 +1,11 @@
-"""The project@2 JSON Schema and the viewer's TypeScript types, both generated from the pydantic models.
+"""The project@2 JSON Schema and the viewer's TypeScript types, both generated from the pydantic models,
+and the member type catalogue the viewer bundles for when it has no server.
 
-    python -m p2s schema           write both files
-    python -m p2s schema --check   exit 1 if either is out of date (run in the tests)
+    python -m p2s schema           write the three files
+    python -m p2s schema --check   exit 1 if any is out of date (run in the tests)
 
-The models in models.py are the source of truth; never edit the generated files by hand.
+The models in models.py and the registry in p2s/types are the source of truth; never edit the generated
+files by hand.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SCHEMA_FILE = HERE / "project-2.schema.json"
 TS_FILE = ROOT / "viewer" / "src" / "draft" / "model.ts"
+CATALOG_FILE = ROOT / "viewer" / "src" / "frame" / "catalog.json"
 
 
 def json_schema() -> dict:
@@ -95,17 +98,28 @@ def schema_text() -> str:
     return json.dumps(json_schema(), indent=2) + "\n"
 
 
+def catalog_text() -> str:
+    from ..types import catalog
+    return json.dumps(catalog(), indent=1) + "\n"
+
+
+def _files() -> tuple[tuple[Path, str], ...]:
+    return ((SCHEMA_FILE, schema_text()), (TS_FILE, typescript()), (CATALOG_FILE, catalog_text()))
+
+
 def write() -> list[Path]:
-    SCHEMA_FILE.write_text(schema_text())
-    TS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    TS_FILE.write_text(typescript())
-    return [SCHEMA_FILE, TS_FILE]
+    out = []
+    for path, text in _files():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        out.append(path)
+    return out
 
 
 def stale() -> list[Path]:
     """Generated files that do not match the models."""
     out = []
-    for path, text in ((SCHEMA_FILE, schema_text()), (TS_FILE, typescript())):
+    for path, text in _files():
         if not path.is_file() or path.read_text() != text:
             out.append(path)
     return out

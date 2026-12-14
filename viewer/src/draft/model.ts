@@ -5,6 +5,57 @@
 
 export const PROJECT_SCHEMA = "plan2struct/project@2";
 
+/** A beam span between two points, along X or along Y. */
+export interface BeamSpec {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** width, m; the design starts here and may grow it unless params fixes it */
+  b: number;
+  /** overall depth, m */
+  D: number;
+  /** floor: repeated at every floor and roof level; plinth: at the plinth only */
+  group?: "floor" | "plinth";
+  /** member type key from /api/catalog, or 'default' for the project default of the family */
+  type?: string;
+  /** parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine */
+  params?: Record<string, number | string>;
+  /** kept as it is when the structure is regenerated */
+  locked?: boolean;
+}
+
+/** A column from the foundation to the top of the building. */
+export interface ColumnSpec {
+  x: number;
+  y: number;
+  /** size along X, m (a circle's diameter); the design starts here and may grow it unless params fixes it */
+  b: number;
+  /** size along Y, m; equal to b for a circle */
+  d: number;
+  shape?: "rect" | "circle";
+  /** member type key from /api/catalog, or 'default' for the project default of the family */
+  type?: string;
+  /** parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine */
+  params?: Record<string, number | string>;
+  /** kept as it is when the structure is regenerated */
+  locked?: boolean;
+  /** why it is there */
+  note?: string;
+}
+
+/** The foundation under one or more columns. */
+export interface FootingSpec {
+  /** column ids */
+  columns: string[];
+  /** member type key from /api/catalog, or 'default' for the project default of the family */
+  type?: string;
+  /** parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine */
+  params?: Record<string, number | string>;
+  /** kept as it is when the structure is regenerated */
+  locked?: boolean;
+}
+
 /** A structural level. The foundation level below the plinth is added by the engine (basis.foundation_depth). */
 export interface LevelSpec {
   name: string;
@@ -57,6 +108,38 @@ export interface SiteSpec {
   plot?: [number, number][] | null;
 }
 
+/** A rectangular slab panel, repeated at every floor and roof level. */
+export interface SlabSpec {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** stair and lift panels are wells: their loads go on the beams around them */
+  kind?: "slab" | "stair" | "lift" | "cantilever";
+  /** cantilever: the side of the building it projects from */
+  edge?: "N" | "S" | "E" | "W" | null;
+  /** the room it covers, for schedules */
+  label?: string;
+  /** member type key from /api/catalog, or 'default' for the project default of the family */
+  type?: string;
+  /** parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine */
+  params?: Record<string, number | string>;
+  /** kept as it is when the structure is regenerated */
+  locked?: boolean;
+}
+
+/** The structural scheme: what the engine framed, with the user's edits. Ids are the member marks (C4, B12, PB3, S2, F4). A column with no footing listed gets the project's default footing. */
+export interface StructureDoc {
+  /** auto: as framed; auto+edits: framed, then edited; manual: drawn by hand */
+  source?: "auto" | "auto+edits" | "manual";
+  /** fingerprint of the architecture it was framed from, set by the editor to tell when walls changed since */
+  arch?: string;
+  columns?: Record<string, ColumnSpec>;
+  beams?: Record<string, BeamSpec>;
+  slabs?: Record<string, SlabSpec>;
+  footings?: Record<string, FootingSpec>;
+}
+
 export interface TankSpec {
   /** x0, y0, x1, y1, m */
   rect: [number, number, number, number];
@@ -99,6 +182,6 @@ export interface ProjectDoc {
   structure_sheet?: string | null;
   parapet_height?: number;
   tank?: TankSpec | null;
-  /** the edited structural scheme; null = generate it (editing arrives in phase C) */
-  structure?: null;
+  /** the structural scheme; null: the engine frames it from the structure sheet at every design run */
+  structure?: StructureDoc | null;
 }

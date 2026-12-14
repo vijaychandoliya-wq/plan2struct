@@ -5,8 +5,10 @@ import type { SchedKind } from '../views/SchedulesView';
 import { LAYERS, type Aids, type LayerKey, type Tab, type ViewPreset } from './types';
 import { STYLES } from '../draft/kernel/openings';
 import { ZONE_KINDS, type ToolId } from '../draft/tools';
+import type { FrameToolId } from '../frame/useFrame';
+import { CATALOG } from '../frame/catalog';
 
-export type Workspace = 'draft' | 'results';
+export type Workspace = 'draft' | 'frame' | 'results';
 
 /** What the draft workspace offers the command line. */
 export interface DraftCommands {
@@ -38,6 +40,32 @@ export interface DraftCommands {
   selectAll(): string;
 }
 
+/** What the Frame workspace offers the command line. */
+export interface FrameCommands {
+  running: boolean;
+  prompt: string;
+  start(tool: FrameToolId, args: string[]): string[];
+  input(line: string): CommandResult | null;
+  enter(): CommandResult | null;
+  cancel(): boolean;
+  autoframe(): string;
+  design(): string;
+  erase(): string;
+  rotate(): string;
+  lock(args: string[], on: boolean): string;
+  type(args: string[]): string;
+  set(args: string[]): string;
+  shape(args: string[]): string;
+  ends(args: string[]): string;
+  defaults(args: string[]): string;
+  select(args: string[]): string;
+  footing(args: string[]): string;
+  check(): string[];
+  colorBy(mode: 'type' | 'plain'): string;
+  nextIssue(step: 1 | -1): string;
+  selectAll(): string;
+}
+
 /** What the command line can drive. App supplies it; every handler returns its message. */
 export interface CommandContext {
   levels: Level[];
@@ -62,6 +90,7 @@ export interface CommandContext {
   workspace: Workspace;
   setWorkspace(w: Workspace): string;
   draft: DraftCommands;
+  frame: FrameCommands;
   /** the line to repeat when Enter is pressed on an empty command line */
   lastCommand?: string;
 }
@@ -244,10 +273,15 @@ export const COMMANDS: CommandSpec[] = [
     },
   },
   {
-    name: 'COLOR', alias: ['COLOUR', 'COL'], usage: 'COLOR UTIL|STATUS', help: 'Colour members by utilisation or status',
-    args: () => ['UTIL', 'STATUS'],
+    name: 'COLOR', alias: ['COLOUR', 'COL'], usage: 'COLOR UTIL|STATUS|TYPE|PLAIN', help: 'Colour members by utilisation or status (Results), or by type (Frame)',
+    args: (ctx) => (ctx.workspace === 'frame' ? ['TYPE', 'PLAIN'] : ['UTIL', 'STATUS']),
     run: ([w], ctx) => {
       const v = norm(w ?? '');
+      if (ctx.workspace === 'frame') {
+        if (v.startsWith('t')) return ctx.frame.colorBy('type');
+        if (v.startsWith('p') || v.startsWith('n')) return ctx.frame.colorBy('plain');
+        return 'Usage: COLOR TYPE|PLAIN';
+      }
       if (v.startsWith('u')) { ctx.setColorMode('util'); return 'Colour by utilisation'; }
       if (v.startsWith('s')) { ctx.setColorMode('status'); return 'Colour by status'; }
       return 'Usage: COLOR UTIL|STATUS';
@@ -292,7 +326,28 @@ export const COMMANDS: CommandSpec[] = [
 /* ---------------- draft workspace ---------------- */
 
 function tool(name: string, alias: string[], id: ToolId, usage: string, help: string, args?: CommandSpec['args']): CommandSpec {
-  return { name, alias, usage, help, args, run: (a, ctx) => ctx.draft.start(id, a) };
+  return {
+    name, alias, usage, help, args,
+    run: (a, ctx) => {
+      if (ctx.workspace !== 'frame') return ctx.draft.start(id, a);
+      // the modify verbs that also make sense on the structure
+      if (id === 'move') return ctx.frame.start('move', a);
+      if (id === 'rotate') return ctx.frame.rotate();
+      if (id === 'erase') return ctx.frame.erase();
+      return `${name} draws the plan: DRAW switches to the Draw workspace.`;
+    },
+  };
+}
+
+/** Run a Frame command, switching to the Frame workspace first if needed. */
+function inFrame(ctx: CommandContext, fn: () => string | string[]): string[] {
+  const pre = ctx.workspace === 'frame' ? [] : [ctx.setWorkspace('frame')];
+  const r = fn();
+  return [...pre, ...(Array.isArray(r) ? r : [r])];
+}
+
+function frameTool(name: string, alias: string[], id: FrameToolId, usage: string, help: string, args?: CommandSpec['args']): CommandSpec {
+  return { name, alias, usage, help, args, run: (a, ctx) => inFrame(ctx, () => ctx.frame.start(id, a)) };
 }
 
 const STYLE_TAGS = (kind: string) => Object.keys(STYLES).filter((k) => STYLES[k].kind === kind);
@@ -301,6 +356,10 @@ COMMANDS.push(
   {
     name: 'DRAW', alias: ['DRAFT', 'DF', 'EDIT'], usage: 'DRAW', help: 'Draw or edit the plan (Draw workspace)',
     run: (_, ctx) => ctx.setWorkspace('draft'),
+  },
+  {
+    name: 'FRAME', alias: ['FR', 'STRUCTURE'], usage: 'FRAME', help: 'Edit the structure and member types (Frame workspace)',
+    run: (_, ctx) => ctx.setWorkspace('frame'),
   },
   {
     name: 'RESULTS', alias: ['RES'], usage: 'RESULTS', help: 'Review design results (Results workspace)',
@@ -327,6 +386,7 @@ COMMANDS.push(
     name: 'SELECT', alias: ['SEL'], usage: 'SELECT [ALL]', help: 'End the running tool; SELECT ALL picks the whole sheet',
     args: () => ['ALL'],
     run: (args, ctx) => {
+      if (ctx.workspace === 'frame') return ctx.frame.select(args);
       if (ctx.workspace !== 'draft') return args.length ? ctx.find(args.join(' ')) : 'Usage: SELECT <member id>';
       if (args[0] && norm(args[0]) === 'all') return ctx.draft.selectAll();
       ctx.draft.cancel();
@@ -351,7 +411,7 @@ COMMANDS.push(
       return v > 0 && v <= 90 ? ctx.draft.polar(v) : 'Usage: POLAR [15|30|45|90|OFF]';
     },
   },
-  { name: 'CHECK', alias: ['CK'], usage: 'CHECK', help: 'List what stops the plan from being framed', run: (_, ctx) => ctx.draft.check() },
+  { name: 'CHECK', alias: ['CK'], usage: 'CHECK', help: 'Check the plan (Draw) or the structure and its types (Frame)', run: (_, ctx) => (ctx.workspace === 'frame' ? ctx.frame.check() : ctx.draft.check()) },
   {
     name: 'SHEET', alias: ['SH'], usage: 'SHEET [name]', help: 'Draw on another sheet, or list them', args: (ctx) => ctx.draft.sheets,
     run: (args, ctx) => ctx.draft.sheet(args.length ? args.join(' ') : null),
@@ -389,6 +449,62 @@ COMMANDS.push(
   },
 );
 
+/* ---------------- frame workspace ---------------- */
+
+COMMANDS.push(
+  {
+    name: 'AUTOFRAME', alias: ['AF'], usage: 'AUTOFRAME', help: 'Frame the plan: columns, beams, slabs and footings (needs the server)',
+    run: (_, ctx) => inFrame(ctx, () => ctx.frame.autoframe()),
+  },
+  {
+    name: 'REGEN', alias: ['REGENERATE', 'RG'], usage: 'REGEN', help: 'Frame the plan again, keeping locked members',
+    run: (_, ctx) => inFrame(ctx, () => ctx.frame.autoframe()),
+  },
+  frameTool('COLUMN', ['CN'], 'column', 'COLUMN', 'Place columns'),
+  frameTool('BEAM', ['BM'], 'beam', 'BEAM [PLINTH]', 'Draw beams along X or Y, point to point', () => ['PLINTH']),
+  frameTool('SLAB', ['SB'], 'slab', 'SLAB', 'Draw a slab panel from two corners'),
+  {
+    name: 'TYPE', alias: ['TY'], usage: 'TYPE [members] <type|DEFAULT>', help: 'Give members a type, e.g. TYPE C4 col.rc.helical',
+    args: () => ['DEFAULT', ...CATALOG.types.map((t) => t.key)],
+    run: (a, ctx) => inFrame(ctx, () => ctx.frame.type(a)),
+  },
+  {
+    name: 'SET', alias: [], usage: 'SET [members] <param> <value|AUTO>', help: 'Fix a parameter, or hand it back to the engine (AUTO)',
+    run: (a, ctx) => inFrame(ctx, () => ctx.frame.set(a)),
+  },
+  {
+    name: 'SHAPE', alias: [], usage: 'SHAPE [columns] CIRCLE [D] | RECT [b [d]]', help: 'Column shape and size',
+    args: () => ['CIRCLE', 'RECT'],
+    run: (a, ctx) => inFrame(ctx, () => ctx.frame.shape(a)),
+  },
+  {
+    name: 'ENDS', alias: [], usage: 'ENDS [beams] <start> [far]', help: 'Beam end conditions: AUTO (rigid), PINNED or FREE',
+    run: (a, ctx) => inFrame(ctx, () => ctx.frame.ends(a)),
+  },
+  {
+    name: 'LOCK', alias: ['LK'], usage: 'LOCK [members]', help: 'Keep members as they are when the structure is regenerated',
+    run: (a, ctx) => inFrame(ctx, () => ctx.frame.lock(a, true)),
+  },
+  {
+    name: 'UNLOCK', alias: ['ULK'], usage: 'UNLOCK [members]', help: 'Let Regenerate replace members',
+    run: (a, ctx) => inFrame(ctx, () => ctx.frame.lock(a, false)),
+  },
+  {
+    name: 'FOOTING', alias: ['FT'], usage: 'FOOTING COMBINE|SPLIT', help: 'One footing under the selected columns, or split a shared one',
+    args: () => ['COMBINE', 'SPLIT'],
+    run: (a, ctx) => inFrame(ctx, () => ctx.frame.footing(a)),
+  },
+  {
+    name: 'DEFAULTS', alias: ['DEF'], usage: 'DEFAULTS [family type|AUTO]', help: 'Project default type per member family',
+    args: () => ['FOOTING', 'COLUMN', 'BEAM', 'SLAB'],
+    run: (a, ctx) => inFrame(ctx, () => ctx.frame.defaults(a)),
+  },
+  {
+    name: 'DESIGN', alias: ['DS', 'RUN'], usage: 'DESIGN', help: 'Save, then design this revision on the server and show the results',
+    run: (_, ctx) => ctx.frame.design(),
+  },
+);
+
 function findCommand(word: string): CommandSpec | null {
   const w = word.toUpperCase();
   const exact = COMMANDS.find((c) => c.name === w || c.alias.includes(w));
@@ -405,6 +521,10 @@ export interface CommandResult {
 export function execute(line: string, ctx: CommandContext): CommandResult {
   if (ctx.workspace === 'draft' && ctx.draft.running) {
     const r = ctx.draft.input(line);
+    if (r) return r;
+  }
+  if (ctx.workspace === 'frame' && ctx.frame.running) {
+    const r = ctx.frame.input(line);
     if (r) return r;
   }
   const [head, ...args] = line.trim().split(/\s+/);

@@ -12,6 +12,8 @@ Stambh3D reads the architect's DXF plans of a building. It then works out a colu
 
 > **Name.** The product is Stambh3D. The code keeps its first identifiers so existing files and scripts still work: the Python package and CLI are `p2s`, the Rust crates are `p2s-*`, and file schemas are `plan2struct/…@N`.
 
+**New here? Read the [user guide](docs/user-guide.md):** how to draw a plan, frame it, pick member types, design, and read the results, with every command.
+
 ## What Phase 0 does
 
 | Stage | What happens | Code |
@@ -80,6 +82,12 @@ it as `project.p2s.json`, and it runs on its own, with no DXF:
 and the viewer's types are generated from the same models (`python -m p2s schema`). The document's
 `defaults` pick a member type per family (footing, column, beam, slab) or `auto`; `GET /api/catalog`
 lists every type, designed or planned. See `docs/plan-member-types-and-plan-editor.md`.
+
+The document can also carry the **structure** itself (`structure`: columns, beams, slab panels and
+footings, each with a type and the parameters the user fixed). `POST /api/frame` frames a plan into one,
+`POST /api/check` checks it, and a design run then uses it as it is: sizes set to `auto` are sized by
+the engine, fixed ones are only checked. Regenerating keeps every member marked `locked`. In the viewer
+this is the **Frame** workspace, between Draw and Results.
 
 ## Outputs
 

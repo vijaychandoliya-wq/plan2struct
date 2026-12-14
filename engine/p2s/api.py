@@ -19,9 +19,10 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .doc import SCHEMA as PROJECT_SCHEMA
 from .doc import ProjectDoc
+from .frame import check, frame
 from .outputs import write_all
-from .pipeline import run
-from .projects import MAX_DOC, Conflict, Invalid, NotFound, ProjectStore
+from .pipeline import StructureProblems, run
+from .projects import MAX_DOC, Conflict, Invalid, NotFound, ProjectStore, check_doc
 from .setup_project import build_config, inspect_sheets
 from .types import catalog
 from .underlay import dxf_underlay
@@ -88,6 +89,8 @@ def _design(input_dir: Path, job_id: str):
     with _lock:
         try:
             job = run(str(input_dir), log=log.append)
+        except StructureProblems as exc:
+            raise HTTPException(400, {"message": str(exc), "errors": exc.notes}) from exc
         except (KeyError, ValueError, FileNotFoundError, OSError) as exc:
             raise HTTPException(400, f"could not read the project: {exc}") from exc
         man = write_all(job, str(out))
@@ -286,6 +289,54 @@ def project_revisions(pid: str):
 @app.get("/api/projects/{pid}/revisions/{rev}")
 def project_revision(pid: str, rev: int):
     return JSONResponse(_project_call(_projects().get, pid, rev))
+
+
+def _as_doc(raw: object) -> ProjectDoc:
+    return ProjectDoc.model_validate(_project_call(check_doc, raw))
+
+
+def _framed(doc: ProjectDoc) -> dict:
+    try:
+        st, notes = frame(doc)
+    except ValueError as exc:
+        raise HTTPException(400, f"could not frame the structure: {exc}") from exc
+    return {"structure": st.model_dump(mode="json"), "notes": notes}
+
+
+def _checked(doc: ProjectDoc) -> dict:
+    notes = check(doc)
+    return {"notes": notes, "errors": sum(n["severity"] == "error" for n in notes),
+            "warnings": sum(n["severity"] == "warning" for n in notes)}
+
+
+@app.post("/api/frame")
+async def frame_doc(request: Request):
+    """Frame the structure sheet of a project@2 document (saved or not) without designing: columns, beams,
+    slabs and footings as a StructureDoc. Locked members of the document's structure are kept."""
+    return _framed(_as_doc(await _doc_body(request)))
+
+
+@app.post("/api/check")
+async def check_structure(request: Request):
+    """Member types, parameters and geometry of a document's structure, without designing. Notes with
+    severity "error" would stop a design run."""
+    return _checked(_as_doc(await _doc_body(request)))
+
+
+@app.post("/api/projects/{pid}/frame")
+def project_frame(pid: str, revision: int | None = None):
+    return _framed(_as_doc(_project_call(_projects().get, pid, revision)))
+
+
+@app.post("/api/projects/{pid}/check")
+def project_check(pid: str, revision: int | None = None):
+    return _checked(_as_doc(_project_call(_projects().get, pid, revision)))
+
+
+@app.post("/api/projects/{pid}/design")
+def project_design(pid: str, revision: int | None = None):
+    """Design a saved revision (the latest by default): the job, as /api/run returns it."""
+    return project_run(pid, revision)
 
 
 @app.post("/api/projects/{pid}/run")

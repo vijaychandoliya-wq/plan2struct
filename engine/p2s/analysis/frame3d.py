@@ -21,6 +21,7 @@ design.columns use the IS 456 kernels in p2s_core.is456 (the same numbers to rou
 """
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 
@@ -119,6 +120,12 @@ def rect_section(b: float, d: float) -> Section:
     a_, c_ = max(b, d), min(b, d)
     beta = 1 / 3 - 0.21 * (c_ / a_) * (1 - (c_ / a_) ** 4 / 12)
     return Section(b * d, b * d ** 3 / 12, d * b ** 3 / 12, beta * a_ * c_ ** 3)
+
+
+def circle_section(D: float) -> Section:
+    """Solid circle of diameter D: J is the polar moment."""
+    i = math.pi * D ** 4 / 64
+    return Section(math.pi * D * D / 4, i, i, 2 * i)
 
 
 class Frame:

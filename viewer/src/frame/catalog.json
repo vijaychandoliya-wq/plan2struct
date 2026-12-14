@@ -1,0 +1,989 @@
+{
+ "schema": "plan2struct/catalog@1",
+ "families": [
+  "footing",
+  "column",
+  "beam",
+  "slab"
+ ],
+ "statuses": [
+  "designed",
+  "checked",
+  "flagged",
+  "planned"
+ ],
+ "defaults": {
+  "footing": "auto",
+  "column": "col.rc.tied",
+  "beam": "beam.rc",
+  "slab": "auto"
+ },
+ "rules": {
+  "one_column": {
+   "text": "An isolated footing stands under one column",
+   "clause": ""
+  },
+  "two_or_more_columns": {
+   "text": "A combined footing needs two or more columns",
+   "clause": ""
+  },
+  "two_columns": {
+   "text": "A strap footing joins exactly two columns",
+   "clause": ""
+  },
+  "all_columns": {
+   "text": "A raft takes every column of the building",
+   "clause": ""
+  },
+  "pile_data": {
+   "text": "Piles need the capacity per pile or the soil layers (site pile data, phase G)",
+   "clause": "IS 2911"
+  },
+  "circle": {
+   "text": "Helical ties need a circular column",
+   "clause": "IS 456 cl 39.4"
+  },
+  "no_beams_inside": {
+   "text": "A flat slab rests on columns: no beams on its edges inside the building",
+   "clause": "IS 456 cl 31"
+  }
+ },
+ "types": [
+  {
+   "key": "fdn.isolated.pad",
+   "family": "footing",
+   "label": "Isolated pad",
+   "group": "Isolated",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "Bx",
+     "label": "Width along X",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.6,
+     "max": 3.0,
+     "choices": [],
+     "help": "plan size from the safe bearing capacity",
+     "clause": "IS 456 cl 34.1",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "By",
+     "label": "Width along Y",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.6,
+     "max": 3.0,
+     "choices": [],
+     "help": "",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "D",
+     "label": "Depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": null,
+     "choices": [],
+     "help": "from one-way shear, punching and bending",
+     "clause": "IS 456 cl 34.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34"
+   ],
+   "analysis": "frame",
+   "summary": "One flat pad under one column; fixed base at the top of the footing",
+   "rules": [
+    "one_column"
+   ]
+  },
+  {
+   "key": "fdn.isolated.sloped",
+   "family": "footing",
+   "label": "Isolated, sloped",
+   "group": "Isolated",
+   "status": "planned",
+   "target": "designed",
+   "phase": "D",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34.1.1, 34.1.2"
+   ],
+   "analysis": "frame",
+   "summary": "Pad with sloped top; edge at least 150 mm",
+   "rules": [
+    "one_column"
+   ]
+  },
+  {
+   "key": "fdn.isolated.stepped",
+   "family": "footing",
+   "label": "Isolated, stepped",
+   "group": "Isolated",
+   "status": "planned",
+   "target": "designed",
+   "phase": "D",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34.1.1"
+   ],
+   "analysis": "frame",
+   "summary": "Pad in two or three steps",
+   "rules": [
+    "one_column"
+   ]
+  },
+  {
+   "key": "fdn.combined.rect",
+   "family": "footing",
+   "label": "Combined, rectangular",
+   "group": "Combined",
+   "status": "planned",
+   "target": "designed",
+   "phase": "D",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34"
+   ],
+   "analysis": "frame",
+   "summary": "One footing under two or more columns",
+   "rules": [
+    "two_or_more_columns"
+   ]
+  },
+  {
+   "key": "fdn.combined.trapezoidal",
+   "family": "footing",
+   "label": "Combined, trapezoidal",
+   "group": "Combined",
+   "status": "planned",
+   "target": "designed",
+   "phase": "D",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34"
+   ],
+   "analysis": "frame",
+   "summary": "Combined footing shaped so pressure is uniform",
+   "rules": [
+    "two_or_more_columns"
+   ]
+  },
+  {
+   "key": "fdn.strap",
+   "family": "footing",
+   "label": "Strap (cantilever)",
+   "group": "Combined",
+   "status": "planned",
+   "target": "designed",
+   "phase": "D",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34, cl 22-23, cl 40"
+   ],
+   "analysis": "frame",
+   "summary": "Two pads joined by a strap beam, for a column on the plot line",
+   "rules": [
+    "two_columns"
+   ]
+  },
+  {
+   "key": "fdn.strip.wall",
+   "family": "footing",
+   "label": "Strip under a wall",
+   "group": "Strip",
+   "status": "planned",
+   "target": "designed",
+   "phase": "D",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34.2.3.2",
+    "IS 1904:1986 cl 7.2"
+   ],
+   "analysis": "frame",
+   "summary": "Continuous strip under a load-bearing wall",
+   "rules": []
+  },
+  {
+   "key": "fdn.strip.column",
+   "family": "footing",
+   "label": "Strip under a column line",
+   "group": "Strip",
+   "status": "planned",
+   "target": "designed",
+   "phase": "G",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34"
+   ],
+   "analysis": "springs",
+   "summary": "Continuous footing under closely spaced columns, on springs",
+   "rules": [
+    "two_or_more_columns"
+   ]
+  },
+  {
+   "key": "fdn.raft.flat",
+   "family": "footing",
+   "label": "Raft, flat plate",
+   "group": "Raft",
+   "status": "planned",
+   "target": "designed",
+   "phase": "G",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 2950 (Part 1):1981",
+    "IS 1904:1986"
+   ],
+   "analysis": "springs",
+   "summary": "Slab under the whole building",
+   "rules": [
+    "all_columns"
+   ]
+  },
+  {
+   "key": "fdn.raft.beam_slab",
+   "family": "footing",
+   "label": "Raft, beam and slab",
+   "group": "Raft",
+   "status": "planned",
+   "target": "designed",
+   "phase": "G",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 2950 (Part 1):1981"
+   ],
+   "analysis": "springs",
+   "summary": "Raft stiffened with beams on the column lines",
+   "rules": [
+    "all_columns"
+   ]
+  },
+  {
+   "key": "fdn.pile.cap",
+   "family": "footing",
+   "label": "Piles and pile cap",
+   "group": "Deep",
+   "status": "planned",
+   "target": "designed",
+   "phase": "G",
+   "params": [
+    {
+     "name": "pile",
+     "label": "Pile type",
+     "unit": "-",
+     "default": "bored",
+     "min": null,
+     "max": null,
+     "choices": [
+      "bored",
+      "driven_precast",
+      "under_reamed"
+     ],
+     "help": "",
+     "clause": "",
+     "status": "planned",
+     "phase": "G"
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 2911 (Part 1/Sec 2):2010",
+    "IS 456:2000 cl 34"
+   ],
+   "analysis": "springs",
+   "summary": "Pile group with a cap",
+   "rules": [
+    "pile_data"
+   ]
+  },
+  {
+   "key": "col.rc.tied",
+   "family": "column",
+   "label": "RC, tied",
+   "group": "Reinforced concrete",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "b",
+     "label": "Size along X",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.23,
+     "max": 0.75,
+     "choices": [],
+     "help": "",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "d",
+     "label": "Size along Y",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.23,
+     "max": 0.75,
+     "choices": [],
+     "help": "",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [
+    "rect"
+   ],
+   "codes": [
+    "IS 456:2000 cl 25, 26.5.3, 39",
+    "IS 13920:2016 cl 7"
+   ],
+   "analysis": "frame",
+   "summary": "Rectangular RC column with lateral ties; biaxial check, slenderness, confinement",
+   "rules": []
+  },
+  {
+   "key": "col.rc.helical",
+   "family": "column",
+   "label": "RC, helical (spiral)",
+   "group": "Reinforced concrete",
+   "status": "planned",
+   "target": "designed",
+   "phase": "E",
+   "params": [],
+   "shapes": [
+    "circle"
+   ],
+   "codes": [
+    "IS 456:2000 cl 39.4, 26.5.3.2(d)",
+    "IS 13920:2016 cl 7.6"
+   ],
+   "analysis": "frame",
+   "summary": "Circular column with a helix; 1.05 x strength",
+   "rules": [
+    "circle"
+   ]
+  },
+  {
+   "key": "col.steel",
+   "family": "column",
+   "label": "Steel",
+   "group": "Steel and composite",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 800:2007 cl 7, 9.3"
+   ],
+   "analysis": "frame",
+   "summary": "IS 808 rolled section",
+   "rules": []
+  },
+  {
+   "key": "col.composite",
+   "family": "column",
+   "label": "Composite",
+   "group": "Steel and composite",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 11384:2022"
+   ],
+   "analysis": "frame",
+   "summary": "Encased section or concrete-filled tube",
+   "rules": []
+  },
+  {
+   "key": "col.precast",
+   "family": "column",
+   "label": "Precast RC",
+   "group": "Precast and prestressed",
+   "status": "planned",
+   "target": "flagged",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 15916:2010"
+   ],
+   "analysis": "releases",
+   "summary": "Pinned ends by default; handling and erection cases",
+   "rules": []
+  },
+  {
+   "key": "col.prestressed",
+   "family": "column",
+   "label": "Prestressed",
+   "group": "Precast and prestressed",
+   "status": "planned",
+   "target": "flagged",
+   "phase": "",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 1343:2012"
+   ],
+   "analysis": "frame",
+   "summary": "Rare in buildings; specialist design",
+   "rules": []
+  },
+  {
+   "key": "col.masonry",
+   "family": "column",
+   "label": "Masonry",
+   "group": "Masonry and timber",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 1905"
+   ],
+   "analysis": "releases",
+   "summary": "Brick or block pier, gravity only",
+   "rules": []
+  },
+  {
+   "key": "col.timber",
+   "family": "column",
+   "label": "Timber",
+   "group": "Masonry and timber",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 883"
+   ],
+   "analysis": "releases",
+   "summary": "Pin-ended timber post",
+   "rules": []
+  },
+  {
+   "key": "beam.rc",
+   "family": "beam",
+   "label": "RC",
+   "group": "Reinforced concrete",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "b",
+     "label": "Width",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.2,
+     "max": 0.4,
+     "choices": [],
+     "help": "",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "D",
+     "label": "Depth",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.3,
+     "max": 0.75,
+     "choices": [],
+     "help": "",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "end_a",
+     "label": "Start end",
+     "unit": "-",
+     "default": "auto",
+     "min": null,
+     "max": null,
+     "choices": [
+      "auto",
+      "pinned",
+      "free"
+     ],
+     "help": "auto = rigid frame joint; free = cantilever tip",
+     "clause": "",
+     "status": "planned",
+     "phase": "F"
+    },
+    {
+     "name": "end_b",
+     "label": "Far end",
+     "unit": "-",
+     "default": "auto",
+     "min": null,
+     "max": null,
+     "choices": [
+      "auto",
+      "pinned",
+      "free"
+     ],
+     "help": "auto = rigid frame joint; free = cantilever tip",
+     "clause": "",
+     "status": "planned",
+     "phase": "F"
+    },
+    {
+     "name": "flange",
+     "label": "Flange action",
+     "unit": "-",
+     "default": "auto",
+     "min": null,
+     "max": null,
+     "choices": [
+      "auto",
+      "none",
+      "T",
+      "L"
+     ],
+     "help": "",
+     "clause": "IS 456 cl 23.1.2",
+     "status": "planned",
+     "phase": "F"
+    },
+    {
+     "name": "role",
+     "label": "Role",
+     "unit": "-",
+     "default": "floor",
+     "min": null,
+     "max": null,
+     "choices": [
+      "floor",
+      "plinth",
+      "lintel",
+      "tie",
+      "spandrel"
+     ],
+     "help": "",
+     "clause": "",
+     "status": "planned",
+     "phase": "F"
+    }
+   ],
+   "shapes": [
+    "rect"
+   ],
+   "codes": [
+    "IS 456:2000 cl 22-26, 40, 41",
+    "IS 13920:2016 cl 6"
+   ],
+   "analysis": "frame",
+   "summary": "Rectangular RC frame beam; flexure, shear, torsion, capacity-design shear",
+   "rules": []
+  },
+  {
+   "key": "beam.steel",
+   "family": "beam",
+   "label": "Steel",
+   "group": "Steel and composite",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 800:2007 cl 8, 9.2"
+   ],
+   "analysis": "releases",
+   "summary": "I/H, channel or box section",
+   "rules": []
+  },
+  {
+   "key": "beam.psc",
+   "family": "beam",
+   "label": "Post-tensioned",
+   "group": "Precast and prestressed",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 1343:2012"
+   ],
+   "analysis": "frame",
+   "summary": "Tendon profile, staged analysis",
+   "rules": []
+  },
+  {
+   "key": "beam.composite",
+   "family": "beam",
+   "label": "Composite",
+   "group": "Steel and composite",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 11384:2022"
+   ],
+   "analysis": "frame",
+   "summary": "Steel beam acting with the slab",
+   "rules": []
+  },
+  {
+   "key": "beam.timber",
+   "family": "beam",
+   "label": "Timber",
+   "group": "Masonry and timber",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 883"
+   ],
+   "analysis": "releases",
+   "summary": "Simply supported timber beam",
+   "rules": []
+  },
+  {
+   "key": "slab.auto",
+   "family": "slab",
+   "label": "RC, one- or two-way",
+   "group": "Beam-supported",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 100,
+     "max": 300,
+     "choices": [],
+     "help": "one thickness per floor level",
+     "clause": "IS 456 cl 23.2.1",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 24, Annex D"
+   ],
+   "analysis": "frame",
+   "summary": "Two-way by Annex D when ly/lx <= 2, otherwise one-way",
+   "rules": []
+  },
+  {
+   "key": "slab.cantilever",
+   "family": "slab",
+   "label": "RC cantilever",
+   "group": "Beam-supported",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 100,
+     "max": 300,
+     "choices": [],
+     "help": "one thickness per floor level",
+     "clause": "IS 456 cl 23.2.1",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 23.2.1"
+   ],
+   "analysis": "frame",
+   "summary": "Balcony or projection, balanced by the back-span",
+   "rules": []
+  },
+  {
+   "key": "slab.one_way",
+   "family": "slab",
+   "label": "RC, one-way (forced)",
+   "group": "Beam-supported",
+   "status": "planned",
+   "target": "designed",
+   "phase": "F",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 24.2"
+   ],
+   "analysis": "frame",
+   "summary": "Spans one way whatever the ratio; continuous with pattern loads",
+   "rules": []
+  },
+  {
+   "key": "slab.two_way",
+   "family": "slab",
+   "label": "RC, two-way (forced)",
+   "group": "Beam-supported",
+   "status": "planned",
+   "target": "designed",
+   "phase": "F",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 Annex D"
+   ],
+   "analysis": "frame",
+   "summary": "Annex D with edge conditions set by the user",
+   "rules": []
+  },
+  {
+   "key": "slab.flat_plate",
+   "family": "slab",
+   "label": "Flat plate",
+   "group": "Column-supported",
+   "status": "planned",
+   "target": "designed",
+   "phase": "G",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 31"
+   ],
+   "analysis": "frame",
+   "summary": "Uniform slab on columns; punching governs",
+   "rules": [
+    "no_beams_inside"
+   ]
+  },
+  {
+   "key": "slab.flat_slab",
+   "family": "slab",
+   "label": "Flat slab (drops, column heads)",
+   "group": "Column-supported",
+   "status": "planned",
+   "target": "designed",
+   "phase": "G",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 31"
+   ],
+   "analysis": "frame",
+   "summary": "Direct design or equivalent frame; drop panels",
+   "rules": [
+    "no_beams_inside"
+   ]
+  },
+  {
+   "key": "slab.ribbed",
+   "family": "slab",
+   "label": "Ribbed (one-way joist)",
+   "group": "Ribbed",
+   "status": "planned",
+   "target": "designed",
+   "phase": "G",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 30"
+   ],
+   "analysis": "frame",
+   "summary": "T-ribs with topping",
+   "rules": []
+  },
+  {
+   "key": "slab.waffle",
+   "family": "slab",
+   "label": "Waffle (grid)",
+   "group": "Ribbed",
+   "status": "planned",
+   "target": "designed",
+   "phase": "G",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 30, 31.6"
+   ],
+   "analysis": "frame",
+   "summary": "Two-way ribs with solid heads",
+   "rules": []
+  },
+  {
+   "key": "slab.voided",
+   "family": "slab",
+   "label": "Voided (bubble deck)",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 30.1"
+   ],
+   "analysis": "frame",
+   "summary": "Needs the void former's vendor data",
+   "rules": []
+  },
+  {
+   "key": "slab.hollow_core",
+   "family": "slab",
+   "label": "Hollow-core planks",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 15916:2010"
+   ],
+   "analysis": "frame",
+   "summary": "From vendor capacity tables",
+   "rules": []
+  },
+  {
+   "key": "slab.precast",
+   "family": "slab",
+   "label": "Precast",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 15916:2010"
+   ],
+   "analysis": "frame",
+   "summary": "Precast units with topping",
+   "rules": []
+  },
+  {
+   "key": "slab.composite_deck",
+   "family": "slab",
+   "label": "Composite deck",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 11384:2022"
+   ],
+   "analysis": "frame",
+   "summary": "Steel deck with concrete topping",
+   "rules": []
+  },
+  {
+   "key": "slab.pt",
+   "family": "slab",
+   "label": "Post-tensioned",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 1343:2012"
+   ],
+   "analysis": "frame",
+   "summary": "Load balancing with tendons",
+   "rules": []
+  }
+ ],
+ "shapes": [
+  {
+   "key": "rect",
+   "label": "Rectangle",
+   "families": [
+    "column",
+    "beam"
+   ],
+   "status": "designed",
+   "phase": ""
+  },
+  {
+   "key": "circle",
+   "label": "Circle",
+   "families": [
+    "column"
+   ],
+   "status": "planned",
+   "phase": "E"
+  },
+  {
+   "key": "L",
+   "label": "L-shape",
+   "families": [
+    "column"
+   ],
+   "status": "planned",
+   "phase": "E"
+  },
+  {
+   "key": "T",
+   "label": "T-shape",
+   "families": [
+    "column"
+   ],
+   "status": "planned",
+   "phase": "E"
+  },
+  {
+   "key": "flanged",
+   "label": "T or L flanged beam",
+   "families": [
+    "beam"
+   ],
+   "status": "planned",
+   "phase": "F"
+  },
+  {
+   "key": "steel",
+   "label": "Rolled steel section",
+   "families": [
+    "column",
+    "beam"
+   ],
+   "status": "planned",
+   "phase": "I"
+  }
+ ]
+}

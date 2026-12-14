@@ -63,12 +63,15 @@ def design_footings(model, res) -> tuple[list, list]:
     for n, sl in res.layout.react.items():
         c = node_col[n]
         b, dc = c.b, c.d
+        ref = model.scheme.footings.get(c.id, {})
+        fixed = ref.get("fixed", {})          # sizes the user fixed: never grown, reported failing if short
         serv = _service(res, sl)
         # R: reactions on the structure; column load on the footing = Rz, moments = Rmx, Rmy
         P0 = serv[0][1][2]
         A = 1.10 * P0 / basis.sbc
-        Bx = max(ceil_to(math.sqrt(A) + (b - dc) / 2, 0.1), b + 0.6)
-        By = max(ceil_to(math.sqrt(A) - (b - dc) / 2, 0.1), dc + 0.6)
+        Bx = fixed.get("Bx", max(ceil_to(math.sqrt(A) + (b - dc) / 2, 0.1), b + 0.6))
+        By = fixed.get("By", max(ceil_to(math.sqrt(A) - (b - dc) / 2, 0.1), dc + 0.6))
+        grow = [k for k in ("Bx", "By") if k not in fixed]
         uplift = False   # column in tension under a seismic combination: no pad size holds it
         unsized = False  # bearing or eccentricity not met even at MAX_PAD
         for _ in range(60):
@@ -94,12 +97,15 @@ def design_footings(model, res) -> tuple[list, list]:
                 worst = max(worst, qmax / (basis.sbc * inc))
                 if qmax > basis.sbc * inc or bad:
                     ok = False
-            if ok:
+            if ok or not grow:
                 break
-            if max(Bx, By) + 0.1 > MAX_PAD + 1e-9:                # the next step would pass MAX_PAD: stop and report
+            if max(Bx if k == "Bx" else By for k in grow) + 0.1 > MAX_PAD + 1e-9:   # the next step would pass MAX_PAD
                 unsized = True
                 break
-            Bx, By = round(Bx + 0.1, 2), round(By + 0.1, 2)
+            if "Bx" in grow:
+                Bx = round(Bx + 0.1, 2)
+            if "By" in grow:
+                By = round(By + 0.1, 2)
         # factored net upward pressure (uniform, at the maximum)
         qu = 0.0
         Pu = 0.0
@@ -109,9 +115,9 @@ def design_footings(model, res) -> tuple[list, list]:
             qu = max(qu, qmax)
             Pu = max(Pu, P)
         ax, ay = (Bx - b) / 2, (By - dc) / 2
-        D = basis.footing_thickness_min * 1000
+        D = fixed.get("D", basis.footing_thickness_min * 1000)
         checks = []
-        for _ in range(40):
+        for _ in range(1 if "D" in fixed else 40):
             d = D - cover - 12
             dm = d / 1000
             # punching at d/2 from the column faces
@@ -132,7 +138,7 @@ def design_footings(model, res) -> tuple[list, list]:
             tvy = vy / (Bx * 1000 * (d - 12))
             tcx = is456.tau_c(100 * ast_x / (By * 1000 * d), fck)
             tcy = is456.tau_c(100 * ast_y / (Bx * 1000 * (d - 12)), fck)
-            if tp <= tpc and tvx <= tcx and tvy <= tcy and mlim_ok:
+            if tp <= tpc and tvx <= tcx and tvy <= tcy and mlim_ok or "D" in fixed:
                 break
             D += 50
         bx_bars = slab_bars(ast_x / By, 200, dias=(10, 12, 16))
@@ -158,7 +164,10 @@ def design_footings(model, res) -> tuple[list, list]:
         if unsized:
             checks.append({"ok": False, "text": f"bearing or eccentricity not met within a {MAX_PAD:.1f} m pad: "
                                                 "combined or raft footing required (not designed in Phase 0)"})
-        out.append({"id": "F" + c.id[1:], "column": c.id, "x": c.x, "y": c.y, "Bx": Bx, "By": By, "D": D,
+        if "D" in fixed and not mlim_ok:
+            checks.append({"ok": False, "text": "bending at the column faces exceeds the singly reinforced limit at the "
+                                                "fixed depth (cl 34.2.3)"})
+        out.append({"id": ref.get("id") or "F" + c.id[1:], "column": c.id, "x": c.x, "y": c.y, "Bx": Bx, "By": By, "D": D,
                     "P_service": P0, "Pu": Pu, "qu": qu, "ast_x": ast_x, "ast_y": ast_y,
                     "bars_x": f"{bx_bars[0]} @ {bx_bars[1]:.0f}" if bx_bars else "-",
                     "bars_y": f"{by_bars[0]} @ {by_bars[1]:.0f}" if by_bars else "-",
@@ -204,6 +213,12 @@ def design_footings(model, res) -> tuple[list, list]:
     return out, notes
 
 
+def _mark_order(mark: str):
+    """F2 before F10; marks the user typed sort after the numbered ones."""
+    tail = mark[1:]
+    return (0, int(tail), mark) if tail.isdigit() else (1, 0, mark)
+
+
 def _groups(out):
     ids = {f["id"]: f for f in out}
     seen, groups = set(), []
@@ -218,5 +233,5 @@ def _groups(out):
             seen.add(k)
             grp.append(k)
             stack += ids[k]["combined_with"]
-        groups.append(sorted(grp, key=lambda s: int(s[1:])))
+        groups.append(sorted(grp, key=_mark_order))
     return groups

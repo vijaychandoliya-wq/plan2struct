@@ -148,6 +148,109 @@ def make_basis(overrides: dict) -> DesignBasis:
 BASIS_FIELDS = tuple(f.name for f in fields(DesignBasis))
 
 
+Params = dict[str, float | str]
+PARAMS_HELP = ("parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is "
+               "not listed, or is 'auto', is sized by the engine")
+TYPE_HELP = "member type key from /api/catalog, or 'default' for the project default of the family"
+
+
+class ColumnSpec(_Model):
+    """A column from the foundation to the top of the building."""
+    x: float
+    y: float
+    b: float = Field(gt=0, le=2.0, description="size along X, m (a circle's diameter); the design starts here "
+                                               "and may grow it unless params fixes it")
+    d: float = Field(gt=0, le=2.0, description="size along Y, m; equal to b for a circle")
+    shape: Literal["rect", "circle"] = "rect"
+    type: str = Field("default", description=TYPE_HELP)
+    params: Params = Field(default_factory=dict, description=PARAMS_HELP)
+    locked: bool = Field(False, description="kept as it is when the structure is regenerated")
+    note: str = Field("", description="why it is there")
+
+
+class BeamSpec(_Model):
+    """A beam span between two points, along X or along Y."""
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    b: float = Field(gt=0, le=1.0, description="width, m; the design starts here and may grow it unless params fixes it")
+    D: float = Field(gt=0, le=2.0, description="overall depth, m")
+    group: Literal["floor", "plinth"] = Field("floor", description="floor: repeated at every floor and roof level; "
+                                                                   "plinth: at the plinth only")
+    type: str = Field("default", description=TYPE_HELP)
+    params: Params = Field(default_factory=dict, description=PARAMS_HELP)
+    locked: bool = Field(False, description="kept as it is when the structure is regenerated")
+
+    @model_validator(mode="after")
+    def _length(self):
+        if math.hypot(self.x2 - self.x1, self.y2 - self.y1) < 1e-6:
+            raise ValueError("beam has zero length")
+        return self
+
+
+class SlabSpec(_Model):
+    """A rectangular slab panel, repeated at every floor and roof level."""
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    kind: Literal["slab", "stair", "lift", "cantilever"] = Field(
+        "slab", description="stair and lift panels are wells: their loads go on the beams around them")
+    edge: Literal["N", "S", "E", "W"] | None = Field(
+        None, description="cantilever: the side of the building it projects from")
+    label: str = Field("", description="the room it covers, for schedules")
+    type: str = Field("default", description=TYPE_HELP)
+    params: Params = Field(default_factory=dict, description=PARAMS_HELP)
+    locked: bool = Field(False, description="kept as it is when the structure is regenerated")
+
+    @model_validator(mode="after")
+    def _rect(self):
+        if self.x1 <= self.x0 or self.y1 <= self.y0:
+            raise ValueError("slab needs x1 > x0 and y1 > y0")
+        if self.kind == "cantilever" and self.edge is None:
+            raise ValueError("a cantilever slab needs the edge it projects from")
+        return self
+
+
+class FootingSpec(_Model):
+    """The foundation under one or more columns."""
+    columns: list[str] = Field(min_length=1, description="column ids")
+    type: str = Field("default", description=TYPE_HELP)
+    params: Params = Field(default_factory=dict, description=PARAMS_HELP)
+    locked: bool = Field(False, description="kept as it is when the structure is regenerated")
+
+
+class StructureDoc(_Model):
+    """The structural scheme: what the engine framed, with the user's edits. Ids are the member marks
+    (C4, B12, PB3, S2, F4). A column with no footing listed gets the project's default footing."""
+    source: Literal["auto", "auto+edits", "manual"] = Field("auto", description="auto: as framed; auto+edits: "
+                                                                                "framed, then edited; manual: drawn by hand")
+    arch: str = Field("", description="fingerprint of the architecture it was framed from, set by the editor to "
+                                      "tell when walls changed since")
+    columns: dict[str, ColumnSpec] = Field(default_factory=dict)
+    beams: dict[str, BeamSpec] = Field(default_factory=dict)
+    slabs: dict[str, SlabSpec] = Field(default_factory=dict)
+    footings: dict[str, FootingSpec] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _refs(self):
+        seen = {}
+        for fid, f in self.footings.items():
+            for c in f.columns:
+                if c not in self.columns:
+                    raise ValueError(f"footing {fid}: unknown column {c!r}")
+                if c in seen:
+                    raise ValueError(f"column {c} is under two footings, {seen[c]} and {fid}")
+                seen[c] = fid
+        for group in (self.columns, self.beams, self.slabs, self.footings):
+            for mid, m in group.items():
+                for k, v in m.params.items():
+                    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+                        raise ValueError(f"{mid}.params.{k}: expected a number, a choice or 'auto'")
+        return self
+
+
 class ProjectDoc(_Model):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -165,7 +268,8 @@ class ProjectDoc(_Model):
     structure_sheet: str | None = Field(None, description="sheet whose walls set out the columns; default: the first")
     parapet_height: float = Field(1.0, ge=0)
     tank: TankSpec | None = None
-    structure: None = Field(None, description="the edited structural scheme; null = generate it (editing arrives in phase C)")
+    structure: StructureDoc | None = Field(None, description="the structural scheme; null: the engine frames it "
+                                                             "from the structure sheet at every design run")
 
     @model_validator(mode="after")
     def _consistent(self):

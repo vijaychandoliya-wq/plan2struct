@@ -110,9 +110,11 @@ class Column:
     id: str
     x: float
     y: float
-    b: float                  # size along global X, m
+    b: float                  # size along global X, m (a circle's diameter)
     d: float                  # size along global Y, m
     reason: str = ""
+    shape: str = "rect"       # rect | circle
+    fixed: tuple = ()         # sizes the user fixed ("b", "d"): design never changes them
 
 
 @dataclass
@@ -129,6 +131,7 @@ class Beam:
     note: str = ""
     line: str = ""            # continuous beam line this span belongs to
     overrides: dict = field(default_factory=dict)   # level name -> (b, D) where a level differs
+    fixed: tuple = ()         # sizes the user fixed ("b", "D"): design never changes them
 
     def size(self, level: str | None = None) -> tuple[float, float]:
         return self.overrides.get(level, (self.b, self.D))
@@ -154,6 +157,7 @@ class Panel:
     label: str = ""
     support_beam: Optional[str] = None                         # cantilevers only
     edge: Optional[str] = None                                 # cantilever free-edge side
+    t: Optional[float] = None                                  # thickness the user fixed, m; else the level's
 
     @property
     def lx(self) -> float:
@@ -172,6 +176,7 @@ class Scheme:
     grids_x: list[tuple[str, float]]
     grids_y: list[tuple[str, float]]
     notes: list[dict] = field(default_factory=list)   # {"severity","code","message","where"}
+    footings: dict = field(default_factory=dict)      # column id -> {"id": footing mark, "fixed": {Bx, By (m), D (mm)}}
 
 
 @dataclass

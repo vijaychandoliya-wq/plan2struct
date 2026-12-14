@@ -27,6 +27,8 @@ interface Props {
     warns: number;
     next: () => void;
   };
+  /** Frame workspace: the check model's counts, in place of the design status */
+  frame?: { errors: number; warnings: number; framed: boolean; next: () => void };
 }
 
 const NEXT_THEME: Record<ThemePreference, ThemePreference> = { light: 'dark', dark: 'system', system: 'light' };
@@ -42,7 +44,7 @@ function Toggle({ label, icon, on, onClick, title }: { label: string; icon: Icon
 }
 
 /** Bottom bar: cursor coordinates, drafting aids, scale, design status, palettes and theme. */
-export function StatusBar({ view, out, aids, setAid, layers, setLayers, summary, driftOk, nextIssue, palettes, togglePalette, draft }: Props) {
+export function StatusBar({ view, out, aids, setAid, layers, setLayers, summary, driftOk, nextIssue, palettes, togglePalette, draft, frame }: Props) {
   const { preference, setPreference } = useTheme();
   const canvas = view === 'plan' || view === '3d';
 
@@ -66,7 +68,7 @@ export function StatusBar({ view, out, aids, setAid, layers, setLayers, summary,
           <Toggle label="ORTHO" icon="ortho" on={draft.ortho} onClick={draft.toggleOrtho} title="Keep walls on the X and Y axes (F8)" />
           <Toggle label={draft.polar ? `POLAR ${draft.polar}°` : 'POLAR'} icon="polar" on={draft.polar > 0} onClick={draft.togglePolar} title="Polar tracking (F10)" />
         </>
-      ) : (
+      ) : frame ? null : (
         <Toggle label="LABELS" icon="labels" on={layers.labels} onClick={() => setLayers(['labels'], 'toggle')} title="Annotation layer S-ANNO" />
       )}
       <span className="sb-sep" aria-hidden="true" />
@@ -88,7 +90,22 @@ export function StatusBar({ view, out, aids, setAid, layers, setLayers, summary,
           <span className="sb-sep" aria-hidden="true" />
         </>
       )}
-      {!draft && summary && (
+      {frame && (
+        <>
+          {!frame.framed ? (
+            <span className="sb-status" title="AUTOFRAME frames the plan">no structure yet</span>
+          ) : frame.errors > 0 ? (
+            <button type="button" className="sb-status sb-fail" onClick={frame.next} title="Go to the next problem (NEXT)">✗ {frame.errors} to fix</button>
+          ) : (
+            <span className="sb-status sb-ok" title="Nothing stops a design run">✓ ready to design</span>
+          )}
+          {frame.warnings > 0 && (
+            <button type="button" className="sb-status sb-warn" onClick={frame.next} title="Go to the next warning (NEXT)">! {frame.warnings} warnings</button>
+          )}
+          <span className="sb-sep" aria-hidden="true" />
+        </>
+      )}
+      {!draft && !frame && summary && (
         <>
           {summary.fail > 0 ? (
             <button type="button" className="sb-status sb-fail" onClick={() => nextIssue(1)} title="Go to the next failing member (NEXT)">

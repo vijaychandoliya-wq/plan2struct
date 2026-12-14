@@ -8,7 +8,7 @@ export class ApiError extends Error {
  *  server, a static copy of the viewer) answers with HTML or an error page, which is reported as
  *  "no server" rather than as a parse error. */
 export async function apiJson<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const noServer = 'this copy of Stambh3D has no server behind it, and SAVE, PROJECTS and DXF underlays need one. '
+  const noServer = 'this copy of Stambh3D has no server behind it, and SAVE, PROJECTS, DXF underlays, AUTOFRAME and DESIGN need one. '
     + 'EXPORT downloads the project instead. For the full app, run `p2s serve` and open http://127.0.0.1:8765/viewer/';
   let r: Response;
   try {

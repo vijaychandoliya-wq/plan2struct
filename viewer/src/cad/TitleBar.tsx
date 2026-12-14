@@ -8,9 +8,9 @@ interface Props {
   source: string;
   openFile: () => void;
   runHelp: () => void;
-  workspace: 'draft' | 'results';
-  setWorkspace: (w: 'draft' | 'results') => void;
-  /** the project being drawn, in the Draft workspace */
+  workspace: 'draft' | 'frame' | 'results';
+  setWorkspace: (w: 'draft' | 'frame' | 'results') => void;
+  /** the project being drawn, in the Draw and Frame workspaces */
   draftName: string;
   dirty: boolean;
   undo?: () => void;
@@ -24,7 +24,7 @@ function fileName(src: string): string {
 
 /** Top strip: application menu, quick-access buttons, the drawing's title and the DRAFT notice. */
 export function TitleBar({ data, source, openFile, runHelp, workspace, setWorkspace, draftName, dirty, undo, redo }: Props) {
-  const draft = workspace === 'draft';
+  const draft = workspace !== 'results';
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -102,10 +102,13 @@ export function TitleBar({ data, source, openFile, runHelp, workspace, setWorksp
         </button>
       </div>
       <div className="ws-switch" role="radiogroup" aria-label="Workspace">
-        <button type="button" role="radio" aria-checked={draft} className={draft ? 'on' : ''} onClick={() => setWorkspace('draft')} title="Draw or edit the plan (DRAW)">
+        <button type="button" role="radio" aria-checked={workspace === 'draft'} className={workspace === 'draft' ? 'on' : ''} onClick={() => setWorkspace('draft')} title="Draw or edit the plan (DRAW)">
           <Icon name="pencil" size={14} /> Draw
         </button>
-        <button type="button" role="radio" aria-checked={!draft} className={!draft ? 'on' : ''} onClick={() => setWorkspace('results')} title="Review the design results (RESULTS)">
+        <button type="button" role="radio" aria-checked={workspace === 'frame'} className={workspace === 'frame' ? 'on' : ''} onClick={() => setWorkspace('frame')} title="Frame the plan, edit members and pick their types (FRAME)">
+          <Icon name="column" size={14} /> Frame
+        </button>
+        <button type="button" role="radio" aria-checked={workspace === 'results'} className={workspace === 'results' ? 'on' : ''} onClick={() => setWorkspace('results')} title="Review the design results (RESULTS)">
           <Icon name="structure" size={14} /> Results
         </button>
       </div>

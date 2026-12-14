@@ -82,6 +82,12 @@ const I = {
   underlay: <path d="M3 4.5h14v11H3z M3 12.5l4-4 3.5 3.5 2-2 4.5 4.5 M13.5 7.5h.01" />,
   calibrate: <path d="M2.5 13.5l11-11 4 4-11 11z M6 10l1.5 1.5 M8.5 7.5l1.5 1.5 M11 5l1.5 1.5" />,
   save: <path d="M3.5 3.5h10.5l2.5 2.5v10.5h-13z M6.5 3.5v4h6v-4 M6 16.5v-5h8v5" />,
+  lock: <><path d="M5.5 9h9v8h-9z" /><path d="M7.5 9V6.5a2.5 2.5 0 0 1 5 0V9" /></>,
+  unlock: <><path d="M5.5 9h9v8h-9z" /><path d="M7.5 9V6.5a2.5 2.5 0 0 1 5 0" /></>,
+  autoframe: <path d="M3 17V6h11v11 M3 11.5h11 M8.5 6v11 M16.5 1.5v4 M14.5 3.5h4" />,
+  regen: <path d="M16 8.5A6.5 6.5 0 0 0 4.6 5.4 M4 2.5v3.5h3.5 M4 11.5a6.5 6.5 0 0 0 11.4 3.1 M16 17.5V14h-3.5" />,
+  typeTag: <><path d="M3 3h7l7 7-7 7-7-7z" /><circle cx="7" cy="7" r="1.3" /></>,
+  design: <path d="M5.5 3.5l11 6.5-11 6.5z" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof I;

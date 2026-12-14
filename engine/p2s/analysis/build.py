@@ -10,7 +10,7 @@ import numpy as np
 
 from ..codes import is456, is875, is1893
 from ..model import Beam, Panel, Project, Rect, Scheme
-from .frame3d import Diaphragm, Element, Frame, LoadCase, rect_section
+from .frame3d import Diaphragm, Element, Frame, LoadCase, circle_section, rect_section
 
 TOL = 0.01
 G_ACC = 9.81
@@ -45,6 +45,14 @@ def initial_slab_thickness(panels: list[Panel], fy: float) -> float:
     lx = max((p.lx for p in panels if p.kind == "slab"), default=3.0)
     ratio = 32 * (0.8 if fy >= 500 else 1.0)
     return max(0.125, math.ceil(lx / ratio / 0.025 - 1e-9) * 0.025)
+
+
+def column_area(c) -> float:
+    return math.pi * c.b * c.b / 4 if c.shape == "circle" else c.b * c.d
+
+
+def column_section(c):
+    return circle_section(c.b) if c.shape == "circle" else rect_section(c.b, c.d)
 
 
 def cantilever_thickness(projection: float, t_slab: float) -> float:
@@ -126,7 +134,7 @@ class _Builder:
                 n1 = m.node_at[(li, round(c.x, 3), round(c.y, 3))]
                 n2 = m.node_at[(li + 1, round(c.x, 3), round(c.y, 3))]
                 # local y = global X (width b), local z = global Y (depth d): Iy = b d^3/12, Iz = d b^3/12
-                sec = rect_section(c.b, c.d)
+                sec = column_section(c)
                 e = f.add(Element(n1, n2, Ec, Ec / 2.4, sec, "column", f"{lv.name}:{c.id}", 0.70))
                 m.col_el[f"{lv.name}:{c.id}"] = e
         for li, lv in enumerate(self.levels):
@@ -241,7 +249,7 @@ class _Builder:
                     dead, mode = b.stair_dead, "stair"
                 else:
                     finish = b.terrace_finish if lv.kind == "roof" else b.floor_finish
-                    dead = rcc * t_slab + finish
+                    dead = rcc * (t_slab if p.t is None else p.t) + finish
                     if occ == "toilet" and lv.kind != "roof":
                         dead += b.sunk_fill
                     dead += partition.get(p.id, 0.0) / area
@@ -254,7 +262,7 @@ class _Builder:
                 live = is875.IMPOSED.get(occ, 2.0)
                 m.panel_loads.append({"level": lv.name, "panel": p.id, "kind": p.kind, "occupancy": occ,
                                       "rooms": names, "dead": round(dead, 3), "live": live, "mode": mode,
-                                      "t": t_slab, "partition": round(partition.get(p.id, 0.0), 2)})
+                                      "t": t_slab if p.t is None else p.t, "partition": round(partition.get(p.id, 0.0), 2)})
                 if dead > 0:
                     ratio_ll_dl.append((live / dead, f"{lv.name}:{p.id}"))
                 for case, w in ((DL, dead), (LL, live)):
@@ -274,7 +282,7 @@ class _Builder:
         for li, lv in enumerate(self.levels[:-1]):
             for c in self.s.columns:
                 h = self.levels[li + 1].z - lv.z
-                w = rcc * c.b * c.d * h
+                w = rcc * column_area(c) * h
                 for lj in (li, li + 1):
                     n = m.node_at[(lj, round(c.x, 3), round(c.y, 3))]
                     DL.add_nodal(n, [0, 0, -w / 2, 0, 0, 0])
@@ -368,7 +376,7 @@ class _Builder:
         l = (p.y1 - p.y0) if horiz else (p.x1 - p.x0)
         coord = {"S": p.y1, "N": p.y0, "W": p.x1, "E": p.x0}[p.edge]
         g0, g1 = (p.x0, p.x1) if horiz else (p.y0, p.y1)
-        t_c = cantilever_thickness(l, t_slab)
+        t_c = cantilever_thickness(l, t_slab) if p.t is None else p.t
         dead = rcc * t_c + b.floor_finish
         live = is875.IMPOSED["balcony"]
         parapet = gw * 0.115 * 1.0

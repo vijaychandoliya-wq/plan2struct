@@ -1,0 +1,547 @@
+# Stambh3D user guide
+
+How to go from an architect's plan to a checked structural design, and how to do each thing along the way.
+
+Stambh3D turns a floor plan into a framed structure (columns, beams, slabs, footings), analyses it in 3D, and designs every member to the Indian Standards (IS 456, IS 13920, IS 1893, IS 875). **Every output is a draft.** A registered structural engineer must review it and sign it.
+
+## Contents
+
+1. [The workflow in one page](#1-the-workflow-in-one-page)
+2. [Install and start](#2-install-and-start)
+3. [Find your way around the screen](#3-find-your-way-around-the-screen)
+4. [The command line](#4-the-command-line)
+5. [Start a project](#5-start-a-project)
+6. [Draw the plan](#6-draw-the-plan)
+7. [Trace a DXF or an image](#7-trace-a-dxf-or-an-image)
+8. [Save, open and export](#8-save-open-and-export)
+9. [Frame the structure](#9-frame-the-structure)
+10. [Choose member types and set sizes](#10-choose-member-types-and-set-sizes)
+11. [Design and read the results](#11-design-and-read-the-results)
+12. [Use it without the viewer](#12-use-it-without-the-viewer)
+13. [Command reference](#13-command-reference)
+14. [Mouse and keyboard](#14-mouse-and-keyboard)
+15. [When something goes wrong](#15-when-something-goes-wrong)
+16. [What it does not do yet](#16-what-it-does-not-do-yet)
+
+---
+
+## 1. The workflow in one page
+
+The viewer has three **workspaces**. You switch between them with the **Draw | Frame | Results** buttons in the title bar, or by typing `DRAW`, `FRAME` or `RESULTS`.
+
+| Step | Workspace | What you do | Needs the server? |
+|---|---|---|---|
+| 1 | Draw | Start from a template or a blank sheet. Draw walls, doors, windows, rooms and zones, or trace a DXF. Set the levels. | No |
+| 2 | Frame | Press **Frame plan**. The engine places columns, beams, slab panels and footings. Edit them and pick their types. | Framing: yes. Editing: no |
+| 3 | Frame | Press **Design**. The project is saved, designed on the server, and the results open. | Yes |
+| 4 | Results | Check every member: utilisation, 3D, analysis, schedules, notes. Go back to Frame to change something, and design again. | No (once the results are loaded) |
+
+Your drawing and your structure live in one **project document** (`project.json`). Undo (`Ctrl+Z`) covers both the plan and the structure.
+
+## 2. Install and start
+
+You need Python 3.11 or newer, and Node.js to build the viewer.
+
+```bash
+cd plan2struct
+uv venv .venv && uv pip install --python .venv/bin/python -e "engine[dev]"
+cd viewer && npm install && npm run build && cd ..
+```
+
+Start the app:
+
+```bash
+.venv/bin/python -m p2s serve
+```
+
+Open **http://127.0.0.1:8765/viewer/** in your browser. Use `--port 9000` if 8765 is taken.
+
+**What needs the server.** Drawing, editing the structure, checking, and reading results all work in the browser alone. These need the server: `SAVE`, `PROJECTS`, DXF underlays, `AUTOFRAME` and `REGEN`, and `DESIGN`. If a command needs it and there is none, the command line says so and tells you what to do instead (for example, `EXPORT` downloads the project instead of `SAVE`).
+
+**Updating.** The server runs the code it started with. After you update Stambh3D, stop `p2s serve` and start it again, or the new features will not be there.
+
+## 3. Find your way around the screen
+
+```
+┌ title bar:  app menu · quick access · [Draw | Frame | Results] · project name · DRAFT notice ┐
+├ ribbon:     tabs, each with groups of buttons                                                ┤
+├──────────────┬───────────────────────────────────────────────┬──────────────────────────────┤
+│ left palette │              drawing area                     │ Properties                   │
+│ (levels or   │                                               │ (what you selected)          │
+│  layers)     │                                               │                              │
+├──────────────┴───────────────────────────────────────────────┴──────────────────────────────┤
+│ view tabs:  Draw plan · Draw 3D · Frame plan · Plan · 3D · Analysis · Schedules · Notes      │
+├ command line ─────────────────────────────────────────────────────────────────────────────────┤
+└ status bar: cursor X,Y · GRID · SNAP · XHAIR · scale · problems ... palettes · theme ─────────┘
+```
+
+- **Title bar.** The three workspace buttons are in the middle. The small icons at the left open a file, undo, redo and show the command list.
+- **Ribbon.** Tabs across the top, groups of buttons under them. Hover any button for what it does and the command it runs. Double-click a tab to hide or show the ribbon.
+- **Drawing area.** The plan or 3D model. The coordinate-system icon in the corner shows X (red) and Y (green).
+- **Properties** (right). Shows whatever is selected, and lets you change it. Toggle it with the **Properties** button in the status bar.
+- **View tabs** (bottom of the drawing area). **Draw plan** and **Draw 3D** belong to Draw; **Frame plan** is the Frame workspace; **Plan, 3D, Analysis, Schedules, Notes** belong to Results.
+- **Command line.** Type commands here. Every button also runs a command, so you can learn the typed form from the button's tooltip. The log above the input records what happened.
+- **Status bar.** Toggles for the drawing aids (`GRID`, `SNAP`, `XHAIR`, and in Draw `ORTHO`, `POLAR`), the problem counts, and the palette and theme buttons.
+- **Theme.** `THEME LIGHT`, `DARK` or `SYSTEM` for the interface. `BACKGROUND LIGHT` or `DARK` for the drawing area.
+
+## 4. The command line
+
+You do not have to use it, but it is the fastest way to do exact things.
+
+- **Start typing anywhere** on the drawing and the letters go to the command line.
+- **Commands have short aliases.** `WALL` is `W`, `COLUMN` is `CN`, `AUTOFRAME` is `AF`. `HELP` lists everything with its aliases. Suggestions appear as you type; `Tab` completes the first one.
+- **Enter** runs the line. On an empty line, **Enter** ends the running tool, or repeats the last command if none is running. **Esc** cancels the running tool, then clears the selection.
+- **Up and down arrows** step through your earlier commands.
+
+### Typing points and lengths
+
+While a drawing tool waits for a point you can click, or type:
+
+| You type | It means |
+|---|---|
+| `4.2,3.6` | The point x = 4.2 m, y = 3.6 m |
+| `@3,0` | 3 m right and 0 m up from the last point |
+| `@4<90` | 4 m long at 90° (up). Angles go anticlockwise from the +X direction |
+| `5.4` | 5.4 m from the last point, in the direction the cursor is pointing |
+| `4.2x3.6` | In `ROOMRECT`: the room's width and depth |
+
+All lengths are in metres, except wall thickness (`T 230`, in mm) and parameters whose unit is mm.
+
+## 5. Start a project
+
+### From a template
+
+Type `NEW`, or press **New** on the Draw ribbon. Pick one:
+
+| Template | What you get |
+|---|---|
+| Blank | One empty sheet, with a plinth, a first floor and a roof |
+| 1BHK house | 7.8 × 7.2 m: living, bedroom, kitchen, toilet, utility |
+| 2BHK house | 10.8 × 8.4 m: two bedrooms and a balcony |
+| 3BHK house | 12.0 × 10.2 m: three bedrooms |
+| Row of shops | 18 × 12 m, three 6 m shops, four storeys |
+| G+4 apartments (sample) | The bundled sample: a stilt parking floor and four floors of two 2BHK flats |
+
+`NEW` replaces what you have open, but `UNDO` brings the old project back.
+
+### Levels and sheets
+
+Open the **Levels & sheets** palette from the Draw ribbon. It holds the project's name, levels and sheets.
+
+- **Levels** are the plinth, the floors and the roof, from the bottom up. Each has a height `z` (m), a kind (`plinth`, `floor` or `roof`), and **Walls from**: the sheet whose walls stand on that level.
+- **Add storey** (`STOREY`) adds a 3 m floor under the roof.
+- **Sheets** are the different floor plans. A building where every floor is the same needs one sheet. A building with parking on the ground floor and flats above needs two. Make a new sheet with **Blank** or **Copy** (which starts from the sheet you are drawing). Switch the sheet you are drawing with the sheet list on the ribbon, or `SHEET name`.
+- **Structure sheet.** One sheet's walls are used to place the columns. Pick it with the radio button next to the sheet. It should be the sheet that shows the full set of structural walls, usually the typical floor.
+
+## 6. Draw the plan
+
+Switch to **Draw** (`DRAW`). Each tool below stays active until you press **Enter** or **Esc**.
+
+### Walls
+
+`WALL` (`W`). Click the first point, then each next point. Walls are drawn on their **centre-lines**.
+
+- Type `T 230` to set the thickness to 230 mm, or `T` alone to step through the presets (115, 150, 230, 300 mm). The ribbon also has a thickness list.
+- Type `C` to close the outline back to the first point. Type `U` to undo the last point.
+- **Which walls are structural?** Walls 200 mm or thicker place the columns where they meet. Thinner walls are partitions: the engine carries them on the slab as an equivalent load and notes each one, but they place no columns. Use 230 mm for the outer and main internal walls and 115 mm for partitions.
+
+### Rooms
+
+- `ROOMRECT` (`RR`): click a corner, then the opposite corner (or type `4.2x3.6`), then type the room's name. It draws the four walls and the name.
+- `ROOM` (`RM`): click inside a closed outline of walls, then type its name.
+
+**Room names matter.** The engine reads the name to choose the imposed load on the slab (IS 875 Part 2). It looks for these words anywhere in the name, case ignored:
+
+| Word in the name | Treated as | Load (kN/m²) |
+|---|---|---|
+| balcony, sit out | balcony | 3.0 |
+| toilet, bath, wc | toilet | 2.0 |
+| kitchen | kitchen | 2.0 |
+| lobby, passage, corridor | lobby | 3.0 |
+| stair | stair | 3.0 |
+| lift machine, machine room | lift machine room | 5.0 |
+| lift | lift | 0.0 |
+| shop | shop | 4.0 |
+| office | office | 2.5 |
+| terrace | roof | 1.5 |
+| parking, stilt | parking | 2.5 |
+| anything else (bedroom, living, dining…) | general room | 2.0 |
+
+A slab panel that holds several names takes the largest load. **A name the engine does not recognise is quietly treated as a general room, with no warning**, so check that a shop or office is called one.
+
+### Doors, windows and openings
+
+`DOOR` (`DR`), `WINDOW` (`WN`) and `OPENING` (`OP`). Click a wall to place one. Type a style before you click (`D1`, `D2`, `MD` for doors; `W1`, `W2`, `V1` for windows) or type a width in metres. The engine takes each opening out of the wall's weight.
+
+### Zones
+
+`ZONE` (`ZN`), followed by a kind: `BALCONY`, `STAIR`, `LIFT`, `PARKING`, `DRIVE` or `PLOT`. Click two corners, or type `P` to click the corners of a polygon and press Enter. Zones tell the engine about balconies (which become cantilever slabs), stair and lift wells, parking, and the plot boundary.
+
+### Edit what you drew
+
+Click something to select it; drag a box to select several. A box dragged **left to right** selects what is fully inside; a box dragged **right to left** selects whatever it touches. Hold **Shift** to add to the selection. The Properties palette shows what you selected and lets you change its numbers, names and kinds.
+
+| Command | What it does |
+|---|---|
+| `MOVE` (`M`), `COPY` (`CO`) | Pick a base point, then a second point, a length or `@dx,dy` |
+| `ROTATE` (`RO`) | Pick a base point, then an angle in degrees |
+| `MIRROR` (`MI`) | Pick two points for the mirror line |
+| `OFFSET` (`OF`) | Type a distance, pick a wall, pick the side |
+| `TRIM` (`TR`), `EXTEND` (`EX`) | Cut a wall back to another, or extend it |
+| `SPLIT` (`BR`), `JOIN` (`J`) | Split a wall at a point, or join two walls in line |
+| `ERASE` (`E`) | Erase the selection, or click things to erase. The `Delete` key does the same |
+| `UNDO` (`U`), `REDO` | `Ctrl+Z`, `Ctrl+Y` |
+
+### Aids
+
+| Aid | Key | What it does |
+|---|---|---|
+| `SNAP` | F3 | Snaps to endpoints, midpoints, intersections, perpendiculars, wall faces and the nearest point |
+| `GRID` | F7 | Shows a grid; points snap to it when nothing else is close |
+| `ORTHO` | F8 | Keeps new walls on the X and Y axes. Keep it on: the engine frames orthogonal plans only |
+| `POLAR` | F10 | Tracks angles in steps of 15, 30, 45 or 90 degrees |
+
+### See it in 3D
+
+**3D view** on the Draw ribbon (or `3D`) shows the walls and slabs you drew, live. `PLAN` goes back.
+
+### Check the plan
+
+`CHECK` lists what is wrong with the drawing. **Blocking** problems (overlapping walls, a wall with no length, an opening that runs past the end of its wall, a level that names a sheet that does not exist, no walls on the structure sheet) must be fixed before framing. The status bar shows **✓ ready to frame** when there are none; **NEXT** jumps to each problem.
+
+## 7. Trace a DXF or an image
+
+If you have the architect's plan, you do not need to redraw it.
+
+1. In Draw, press **Underlay** (`UNDERLAY`) and choose a `.dxf`, `.png`, `.jpg` or `.webp` file. DXF needs the server.
+2. **Scale it.** `CALIBRATE`: click two points a known distance apart on the underlay, then type that distance in metres. A DXF arrives in its own units (the command line shows them), so it is usually right already; calibrate it if the size looks wrong. An image is placed 20 m wide as a guess, so it always needs this.
+3. **Position it.** `ALIGN`: click a point on the underlay, then where that point should be. `UNDERLAY ROTATE 90` turns it. `UNDERLAY RESET` puts it back as it arrived.
+4. **Either trace it** with the wall tools, **or import it**. If the DXF has walls on the usual layers, the command line says how many walls, openings and room names it found. `IMPORT` puts them on the sheet for you to edit. `IMPORT !` replaces walls already there; `UNDO` brings them back.
+5. `UNDERLAY FADE 0.3` makes it fainter, `UNDERLAY OFF` hides it, `UNDERLAY REMOVE` takes it away. Underlays are kept in memory, not in `project.json`, so you attach them again after reopening a project.
+
+**DXF layers the importer reads:** walls on `A-WALL` (or `WALL`, `WALLS`) as pairs of parallel face lines, 90 to 400 mm apart; doors on `A-DOOR`; windows on `A-GLAZ`, `A-WIND` or `WINDOW`; room names as text on `A-ANNO-ROOM` (or `ROOM`, `ROOM-NAME`, `A-AREA-IDEN`); zones as closed rectangles on `A-BALC`, `A-STAIR`, `A-LIFT`, `A-PARK` or `A-PLOT`.
+
+## 8. Save, open and export
+
+| Command | What it does |
+|---|---|
+| `SAVE` (`Ctrl+S`) | Saves a **new revision** of the project on the server. The first save makes the project and gives it an id |
+| `SAVE NEW` (`Ctrl+Shift+S`) | Saves it as a new project, leaving the old one alone |
+| `PROJECTS` | Lists the projects saved on the server |
+| `PROJECTS id` or `PROJECTS id 2` | Opens a project (the latest revision, or revision 2). Add `!` to drop unsaved changes |
+| `EXPORT` | Downloads `project.json`. It works without a server, and holds the plan and the structure |
+| `OPEN` | Opens a `project.json` or a `results.json`. Dropping a file on the window does the same |
+
+- **Revisions.** Each `SAVE` keeps the older ones. A design run always belongs to one revision, so a result can be traced back to exactly what was designed.
+- **If two people save the same project,** the second `SAVE` is refused (a 409 message) rather than overwriting the first. Open the latest revision with `PROJECTS id`, redo your change, and save again.
+- The title bar shows a `●` after the file name when you have unsaved changes. The browser also keeps your draft between visits, but `SAVE` or `EXPORT` is the real backup.
+
+## 9. Frame the structure
+
+Switch to **Frame** (`FRAME`). The canvas shows the structural plan: the walls faintly underneath, and on top the grid bubbles (1, 2, 3 along X; A, B, C along Y), the columns, beams, slab panels and the footings.
+
+### Let the engine frame it
+
+Press **Frame plan** (`AUTOFRAME`, `AF`). The engine reads the structure sheet and places:
+
+- columns at the junctions of the structural walls, merged where two are closer than 0.6 m;
+- beams between the columns along X and Y, with plinth beams at the plinth level;
+- slab panels, with balconies as cantilever panels and stair and lift wells marked;
+- one footing under every column.
+
+Each member gets a mark: `C1…` (columns), `B1…` (floor beams), `PB1…` (plinth beams), `S1…` (slabs), `CS1…` (cantilever slabs), `F1…` (footings). The command line reports the counts and any notes.
+
+### What you see
+
+| Drawn as | Means |
+|---|---|
+| Filled rectangle or circle | A column, at its true size and shape |
+| Band between columns | A beam, as wide as it is. A dashed outline is a plinth beam |
+| Tinted rectangle with a pattern | A slab panel. A hatched balcony is a cantilever; a cross is a stair or lift well |
+| Dashed outline around a column | Its footing. The symbol follows the footing type |
+| A **PLANNED** badge (and, on a column, a cross through it) | The type is planned: drawn and loaded, but not designed yet |
+| Padlock | A locked member |
+| Red ✗ or orange ! marker | A problem the check found, at that place |
+
+The legend at the top right shows the **colour by type** key. `COLOR PLAIN` turns it off; `COLOR TYPE` turns it back on.
+
+### Select
+
+Click a member, or drag a box (left to right: inside; right to left: touching). **Shift** adds. By command:
+
+- `SELECT ALL`, or `Ctrl+A`;
+- `SELECT C4`, `SELECT B12 B13`: members by mark;
+- `SELECT COLUMNS`, `SELECT BEAMS`, `SELECT SLABS`, `SELECT FOOTINGS`: a whole family;
+- a filter after the family: `SELECT COLUMNS EDGE` (on the building edge), `INSIDE`, `LOCKED`, `AUTO`, `TYPE col.rc.tied`, and for beams `PLINTH` or `FLOOR`.
+
+### Add, move and delete
+
+| Command | How it works |
+|---|---|
+| `COLUMN` (`CN`) | Click where each column stands, or type `x,y`. It gets a footing and splits any beam it stands on. Closer than 0.6 m to another column is refused |
+| `BEAM` (`BM`) | Click the start, then each next point. Beams go along X **or** Y only. Type `P` to switch to plinth beams (or start with `BEAM PLINTH`). It splits where it meets columns and other beams |
+| `SLAB` (`SB`) | Click two opposite corners. Put them on column centres or beam ends |
+| `MOVE` | Select, then pick a base point and a target, or type `@dx,dy`. **Beam ends and slab corners on the moved columns follow.** |
+| `ROTATE` | Turns the selected columns a quarter turn (their `b` and `d` swap) |
+| `ERASE` or `Delete` | Erases the selection. Erasing a column removes its footing, and a combined footing keeps its remaining columns |
+
+Snaps work here too: column centres, beam ends, slab corners, wall junctions and grid crossings.
+
+### Lock what you want to keep
+
+Anything you add or change is **locked** automatically (a padlock appears). `LOCK` and `UNLOCK` change it by hand.
+
+**Regenerate** (`REGEN`) frames the plan again from the walls, and **keeps every locked member exactly as it is**. The engine places new members around them, drops any that would clash with a locked one (it tells you which), and gives new members marks that do not collide with yours. Use it after you change the walls.
+
+When the plan changes after framing, a yellow banner appears: *The plan changed since it was framed.* **Regenerate** frames again; **Keep** accepts the structure as it is.
+
+Two things to know: Regenerate brings back framed members you erased without locking anything (the document keeps no record of deletions), and moving a column off its grid line leaves its beams slanted (see [section 15](#15-when-something-goes-wrong)).
+
+### Footings under several columns
+
+Select two or more columns and press **One footing** (`FOOTING COMBINE`) to put one footing under them. This is what combined, strap and raft types need. `FOOTING SPLIT` gives each column its own again.
+
+### The check model
+
+The check runs all the time, in the browser, and the status bar and the **Frame plan** tab show the count. `CHECK` lists every problem; `NEXT` and `PREVIOUS` go to each one.
+
+- **Errors (✗)** stop a design run: a type that does not exist, a value out of range, a footing that breaks its type's rule, a beam that is not along X or Y, a beam that ends on the middle of another instead of joining it, a slab edge with no beam along it, two columns too close together.
+- **Warnings (!)** do not stop it: a planned type, a column that no beam frames.
+
+## 10. Choose member types and set sizes
+
+Select one or more members of **one family** and the **Properties** palette shows their type and parameters. (If you select across families, it asks you to keep one.)
+
+### Type
+
+The **Type** list is grouped (Isolated, Combined, Strip, Raft, Deep for footings, and so on). Each entry has a badge:
+
+- **Designed**: the engine sizes it and checks it to the code.
+- **Planned · phase X**: you can pick it, it is drawn, its load is carried through the analysis, and it is reported as not designed. The design counts it as a failing member, so it never slips through as a pass.
+
+An entry that the selected members cannot take is greyed out with the reason, for example "needs a circular column: set Shape to circle first".
+
+- **Project default** takes the type chosen in `DEFAULTS` (columns RC tied, beams RC, footings and slabs *auto*, which means the engine chooses and says why).
+- By command: `TYPE C4 col.rc.helical`, `TYPE footings default`, `TYPE B7 B8 beam.rc`. A unique start of the key works (`TYPE C4 col.rc.h`).
+
+### Parameters: Auto or fixed
+
+Every parameter is either **Auto** (the engine sizes it) or **fixed** (you set it; the engine only checks it and **never changes it**). Switch **Auto** off in Properties, type a value, and it is fixed. Where several members differ, the field shows **varies**; setting it sets all of them.
+
+By command:
+
+```
+SET F4 Bx 2.4        fix footing F4's width along X at 2.4 m
+SET F4 D 500         fix its depth at 500 mm
+SET C7 b auto        hand the width of column C7 back to the engine
+SET columns b 0.3    every column 300 mm wide
+```
+
+Sizes in metres; a number above 20 for a metre parameter is read as millimetres.
+
+**Sizes any member can fix, whatever its type** (limits are those of the family's designed type):
+
+| Family | Parameter | Unit | Range |
+|---|---|---|---|
+| Column | `b` size along X, `d` size along Y | m | 0.23 to 0.75 |
+| Beam | `b` width, `D` depth | m | 0.20 to 0.40, 0.30 to 0.75 |
+| Slab | `t` thickness (one per floor level) | mm | 100 to 300 |
+| Footing | `Bx`, `By` plan size | m | 0.6 to 3.0 |
+| Footing | `D` depth | mm | at least 300 |
+
+A column or beam's `b`, `d` or `D` is also what the engine starts from when the parameter is Auto, and it grows them as the design needs.
+
+**If a fixed size fails,** the design reports the member as failing with the reason (for example a footing that is too shallow for bending). It does not quietly resize it. Set the parameter back to Auto, or fix a bigger size.
+
+### Shape, ends and defaults
+
+- **Column shape.** `SHAPE C7 circle 0.45` makes C7 a circular column of 450 mm; `SHAPE C7 rect 0.3 0.45` makes it rectangular. A circular column is analysed as a circle; it is **designed** only from phase E, so it comes back marked as not designed. The **helical** column type needs a circular column.
+- **Beam ends.** `ENDS B12 pinned` pins the start; `ENDS B12 pinned free` pins the start and makes the far end a free cantilever tip; `ENDS B12 auto` is rigid. These are recorded and drawn, and are analysed from phase F: until then every beam stays rigid.
+- **Defaults.** `DEFAULTS` opens the dialog with a list per family. `DEFAULTS footing auto` hands footings back to the engine. A default can only be a type the engine designs.
+
+### The type catalogue
+
+| Family | Designed today | Planned (pickable, drawn, not designed yet) |
+|---|---|---|
+| **Footing** | Isolated pad | Sloped and stepped (D); combined rectangular, combined trapezoidal, strap (D); strip under a wall (D); strip under a column line, flat raft, beam-and-slab raft, piles and pile cap (G) |
+| **Column** | RC, tied (rectangular) | RC helical (E); steel, composite, precast, masonry, timber (I); prestressed |
+| **Beam** | RC rectangular | Steel, post-tensioned, composite, timber (I) |
+| **Slab** | RC one- or two-way (chosen from the panel shape); RC cantilever | One-way and two-way forced (F); flat plate, flat slab with drops (G); ribbed, waffle (G); voided, hollow-core, precast, composite deck, post-tensioned (I) |
+
+The letter is the build phase in the project plan (`docs/plan-member-types-and-plan-editor.md`, section 12). The list in the app is always current.
+
+**Rules between types.** Some types need a certain arrangement of columns. The type list greys them out with the reason, and the check reports them if you set them anyway:
+
+- an isolated footing stands under one column (use `FOOTING SPLIT`);
+- a combined or strip footing needs two or more columns;
+- a strap footing joins exactly two columns;
+- a raft takes every column of the building;
+- piles need site pile data;
+- a flat plate or flat slab has no beams on its edges inside the building.
+
+Footing types that join columns need `FOOTING COMBINE` first.
+
+## 11. Design and read the results
+
+### Run the design
+
+Press **Design** (`DESIGN`, `DS`), on the Structure or Check tab. It will refuse if the check has errors, and list them. Otherwise it:
+
+1. saves a new revision of the project (so the design is tied to it);
+2. designs it on the server: loads, 3D analysis, then every member, and repeats until the sizes settle (the sample G+4 takes four passes and a few seconds; eight passes is the limit unless you raise it, see [section 12](#12-use-it-without-the-viewer));
+3. opens the **Results** workspace with the answer.
+
+Designing a plan that was never framed also works: the engine frames it as it designs. You then get its own frame and cannot see it first, so framing in the Frame workspace is better.
+
+### Results workspace
+
+| View | What it shows |
+|---|---|
+| **Plan** | A level at a time (choose it in the ribbon, or `LEVEL First`, `LEVEL UP`, `LEVEL DOWN`). Members are coloured by **utilisation** (green fine, orange high) or **status** (`COLOR UTIL`, `COLOR STATUS`). Failing members show a red ✗; advisory checks an orange ! |
+| **3D** | The framed building. `VIEW ISO`, `TOP`, `FRONT`, `SIDE`. **Show levels up to** hides the upper floors. `MODE 1` animates the first vibration mode shape; `MODE OFF` stops it |
+| **Analysis** | Modal periods, seismic base shear, storey drifts, wind and loads, against the code limits |
+| **Schedules** | `SCHEDULE COLUMNS`, `BEAMS`, `SLABS`, `FOOTINGS` or `QUANTITIES`: every member with its size, steel and status |
+| **Notes** | What the engine assumed, warnings and known limitations. Read it |
+
+Click a member and the **Properties** palette shows its checks, its type, **why** it has that type, and each parameter marked **auto** or **fixed**. `FIND C6` selects a member by mark; `NEXT` and `PREVIOUS` go through every failing or advisory member. The status bar shows the totals.
+
+### Change something and run again
+
+Go back to **Frame** (the **Frame plan** tab, or `FRAME`). Fix the failing member (a larger size, another type, a moved column), press **Design**, and compare.
+
+### The other outputs
+
+A design run also writes a full-document report, schedules, a bar bending schedule, quantities and DXF drawings. They are in the server's `jobs/<id>/out/` folder, and also downloadable at `http://127.0.0.1:8765/api/jobs/<id>/files/<name>`. The `<id>` is in the line the command line prints after a design (`Loaded /api/jobs/<id>/files/results.json`).
+
+| File | Content |
+|---|---|
+| `report.html` | Design basis, loads, seismic and wind, member design tables, quantities, notes, sign-off block |
+| `results.json` | Everything as data, read by the viewer |
+| `project.p2s.json` | The project that was designed |
+| `schedule-*.csv`, `bbs.csv`, `boq.csv` | Schedules, bar bending schedule, bill of quantities |
+| `drawings/*.dxf` | S-101 column layout, S-102 foundation plan, S-103 plinth beams, S-104 onward framing plans |
+
+## 12. Use it without the viewer
+
+### From a project document
+
+```bash
+.venv/bin/python -m p2s run out/project.p2s.json --out out
+```
+
+Any `project.json` you exported from the viewer works. `--no-drawings` skips the DXF drawings. `--max-iter 12` allows more resizing passes. The exit code is 0 when every member passes and 2 when something fails.
+
+### From the architect's DXF
+
+Make a folder with `project.json` and one DXF per distinct floor plan, as in `samples/g4-residential/`:
+
+```bash
+.venv/bin/python -m p2s run samples/g4-residential --out out
+```
+
+`project.json` names the levels and which sheet stands on each, the structure sheet, the parapet and tank, and optionally a `basis` (seismic zone, soil type, safe bearing capacity, concrete grade, covers…). See the README for the units, layers and wall rules.
+
+### Other commands
+
+```bash
+.venv/bin/python -m p2s serve --port 8765     # the web app and API
+.venv/bin/python -m p2s schema --check        # are the generated schema and types current?
+```
+
+## 13. Command reference
+
+Type `HELP` for this list in the app. Aliases are in brackets.
+
+**Navigation and view**
+
+| Command | |
+|---|---|
+| `DRAW` (`DF`), `FRAME` (`FR`), `RESULTS` (`RES`) | Switch workspace |
+| `PLAN` (`PL`), `3D`, `VIEW ISO\|TOP\|FRONT\|SIDE` | Switch view; set the 3D camera |
+| `ZOOM E\|IN\|OUT\|factor` (`Z`) | Zoom; `E` fits everything |
+| `LEVEL [name\|UP\|DOWN]` (`LV`) | Set the plan level, or list levels |
+| `LAYER name ON\|OFF`, `COLOR UTIL\|STATUS\|TYPE\|PLAIN`, `MODE n\|OFF` | Results display |
+| `THEME LIGHT\|DARK\|SYSTEM`, `BACKGROUND DARK\|LIGHT` | Appearance |
+| `FIND id` (`F`), `NEXT` (`N`), `PREVIOUS`, `CLEAR` | Locate and step through members and problems |
+| `ANALYSIS`, `SCHEDULE …`, `NOTES` | Results reports |
+| `HELP` (`?`) | List commands |
+
+**Project and files**
+
+| Command | |
+|---|---|
+| `NEW [BLANK\|1BHK\|2BHK\|3BHK\|SHOPS\|G4]` | New project from a template |
+| `OPEN`, `EXPORT`, `SAVE [NEW]`, `PROJECTS [id [rev]] [!]` | Open, download, save, list |
+| `UNDO` (`U`), `REDO` | Undo and redo (plan and structure) |
+| `STOREY`, `SHEET [name]` | Add a floor; switch the sheet |
+
+**Draw**
+
+| Command | |
+|---|---|
+| `WALL [t]` (`W`), `ROOMRECT` (`RR`), `ROOM` (`RM`), `ZONE [kind]` (`ZN`) | Draw |
+| `DOOR`, `WINDOW`, `OPENING` (`DR`, `WN`, `OP`) | Place openings |
+| `MOVE`, `COPY`, `ROTATE`, `MIRROR`, `OFFSET`, `TRIM`, `EXTEND`, `SPLIT`, `JOIN`, `ERASE` | Modify |
+| `UNDERLAY`, `CALIBRATE`, `ALIGN`, `IMPORT [!]` | Trace a DXF or image |
+| `ORTHO`, `POLAR [deg\|OFF]`, `GRID`, `SNAP`, `CHECK` | Aids and checks |
+
+**Frame**
+
+| Command | |
+|---|---|
+| `AUTOFRAME` (`AF`), `REGEN` (`RG`) | Frame the plan; frame again keeping locked members |
+| `COLUMN` (`CN`), `BEAM [PLINTH]` (`BM`), `SLAB` (`SB`) | Draw members |
+| `MOVE`, `ROTATE`, `ERASE` | Modify the structure |
+| `SELECT [ALL\|marks\|FAMILY [filter]]` | Select |
+| `TYPE [members] type\|DEFAULT` (`TY`) | Give members a type |
+| `SET [members] param value\|AUTO` | Fix a parameter or hand it back |
+| `SHAPE [columns] CIRCLE [D]\|RECT [b [d]]`, `ENDS [beams] start [far]` | Column shape; beam ends |
+| `LOCK`, `UNLOCK` (`LK`, `ULK`), `FOOTING COMBINE\|SPLIT` (`FT`) | Locks and shared footings |
+| `DEFAULTS [family type\|AUTO]` (`DEF`), `CHECK`, `COLOR TYPE\|PLAIN` | Defaults, check, colours |
+| `DESIGN` (`DS`) | Save and design |
+
+## 14. Mouse and keyboard
+
+| Action | How |
+|---|---|
+| Pan | Hold the middle mouse button, or hold `Space` and drag |
+| Zoom | Mouse wheel, about the cursor. `ZOOM E` fits everything |
+| Select | Click. Box left to right = inside; right to left = touching. `Shift` adds |
+| End a tool | `Enter` or right-click |
+| Cancel a tool, then clear selection | `Esc` |
+| Erase | `Delete` or `Backspace` |
+| Undo, redo | `Ctrl+Z`, `Ctrl+Y` (`Cmd` on a Mac) |
+| Select all | `Ctrl+A` |
+| Save | `Ctrl+S`; `Ctrl+Shift+S` for a new project |
+| Snap, grid, ortho, polar | `F3`, `F7`, `F8`, `F10` |
+| Hide or show the ribbon | Double-click a ribbon tab |
+
+## 15. When something goes wrong
+
+| You see | Why, and what to do |
+|---|---|
+| *"…need a server: SAVE, PROJECTS, DXF underlays, AUTOFRAME and DESIGN"* | You opened the viewer without `p2s serve`. Start it and use its address (`/viewer/`), or use `EXPORT` to keep your work |
+| `AUTOFRAME` says *"only N walls were read"* or *"no columns could be placed"* | The structure sheet has too little wall. Check that its walls are at least 200 mm thick, that the right sheet is the structure sheet, and (for a DXF) that the drawing units are right |
+| *"Not designed: N problems to fix first"* | The check found errors. `CHECK` lists them; `NEXT` goes to each |
+| **A beam is "not along X or Y"** | You moved a column off its grid line, so its beams are slanted. Only X and Y beams are analysed. Move the column back, or `ERASE` the beam and draw new ones along X or Y |
+| **"…ends on the middle of B4: split B4 there"** | A beam ends on another beam, but they do not join. Draw a beam to meet it, or move the end onto a column |
+| **"its east edge has no beam along its whole length"** | A slab panel needs a beam on every edge to carry its load. Draw the beam, or delete the slab |
+| **"…is planned"** warnings | You picked a type the engine does not design yet. It is drawn and its load is carried, but the member is reported as not designed. Pick a designed type to get a design |
+| A member **fails** with a fixed size | A fixed size is only checked. Raise it, or set the parameter to Auto so the engine resizes it |
+| **Save refused (409)** | The project has a newer revision. `PROJECTS id` to open the latest, repeat your change, `SAVE` again |
+| **A beam or slab came back after Regenerate** | It was erased but not locked. Lock what you want kept before regenerating |
+| New buttons or commands are missing | You are running an old build: `npm run build` in `viewer/`, and restart `p2s serve` |
+| Result numbers look odd | Check **Notes**, which lists the engine's assumptions and limits. Then check your room names against the table in section 6: an unrecognised name is a general room at 2 kN/m² |
+
+## 16. What it does not do yet
+
+Know these before relying on a result.
+
+- **Draft only.** Code tables are transcribed for this prototype and marked `VERIFY` in `engine/p2s/codes/`. Check them against licensed BIS copies. Nothing here replaces an engineer's review and signature.
+- **Orthogonal plans.** Walls and beams must run along X or Y. Angled walls can be drawn but are not framed, and a beam not along X or Y stops a design run.
+- **Planned types are not designed.** Footings other than the isolated pad, columns other than rectangular RC, beams other than RC, and slabs other than the standard RC and cantilever are pickable and drawn, but carried as not designed. Each shows its phase in the badge.
+- **Beam end releases** (`ENDS`) and beam roles and flanges are recorded now and analysed from phase F.
+- **No soil report input** yet for rafts and piles. They arrive with phase G.
+- **Fixed sizes are not grown.** The engine never enlarges a fixed size, so a fixed member can fail where an Auto one would have been enlarged. That is intended: fixed means "check this".
+- **Undo is per session.** `UNDO` works until you reload the page. Revisions on the server are your longer history.
+- The details of what each type will do, and when, are in `docs/plan-member-types-and-plan-editor.md`.

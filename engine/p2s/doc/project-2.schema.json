@@ -2,6 +2,214 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "plan2struct/project@2",
   "$defs": {
+    "BeamSpec": {
+      "additionalProperties": false,
+      "description": "A beam span between two points, along X or along Y.",
+      "properties": {
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "x2": {
+          "title": "X2",
+          "type": "number"
+        },
+        "y2": {
+          "title": "Y2",
+          "type": "number"
+        },
+        "b": {
+          "description": "width, m; the design starts here and may grow it unless params fixes it",
+          "exclusiveMinimum": 0,
+          "maximum": 1.0,
+          "title": "B",
+          "type": "number"
+        },
+        "D": {
+          "description": "overall depth, m",
+          "exclusiveMinimum": 0,
+          "maximum": 2.0,
+          "title": "D",
+          "type": "number"
+        },
+        "group": {
+          "default": "floor",
+          "description": "floor: repeated at every floor and roof level; plinth: at the plinth only",
+          "enum": [
+            "floor",
+            "plinth"
+          ],
+          "title": "Group",
+          "type": "string"
+        },
+        "type": {
+          "default": "default",
+          "description": "member type key from /api/catalog, or 'default' for the project default of the family",
+          "title": "Type",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine",
+          "title": "Params",
+          "type": "object"
+        },
+        "locked": {
+          "default": false,
+          "description": "kept as it is when the structure is regenerated",
+          "title": "Locked",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "b",
+        "D"
+      ],
+      "title": "BeamSpec",
+      "type": "object"
+    },
+    "ColumnSpec": {
+      "additionalProperties": false,
+      "description": "A column from the foundation to the top of the building.",
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "b": {
+          "description": "size along X, m (a circle's diameter); the design starts here and may grow it unless params fixes it",
+          "exclusiveMinimum": 0,
+          "maximum": 2.0,
+          "title": "B",
+          "type": "number"
+        },
+        "d": {
+          "description": "size along Y, m; equal to b for a circle",
+          "exclusiveMinimum": 0,
+          "maximum": 2.0,
+          "title": "D",
+          "type": "number"
+        },
+        "shape": {
+          "default": "rect",
+          "enum": [
+            "rect",
+            "circle"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "type": {
+          "default": "default",
+          "description": "member type key from /api/catalog, or 'default' for the project default of the family",
+          "title": "Type",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine",
+          "title": "Params",
+          "type": "object"
+        },
+        "locked": {
+          "default": false,
+          "description": "kept as it is when the structure is regenerated",
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "note": {
+          "default": "",
+          "description": "why it is there",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "b",
+        "d"
+      ],
+      "title": "ColumnSpec",
+      "type": "object"
+    },
+    "FootingSpec": {
+      "additionalProperties": false,
+      "description": "The foundation under one or more columns.",
+      "properties": {
+        "columns": {
+          "description": "column ids",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "type": {
+          "default": "default",
+          "description": "member type key from /api/catalog, or 'default' for the project default of the family",
+          "title": "Type",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine",
+          "title": "Params",
+          "type": "object"
+        },
+        "locked": {
+          "default": false,
+          "description": "kept as it is when the structure is regenerated",
+          "title": "Locked",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "columns"
+      ],
+      "title": "FootingSpec",
+      "type": "object"
+    },
     "LevelSpec": {
       "additionalProperties": false,
       "description": "A structural level. The foundation level below the plinth is added by the engine\n(basis.foundation_depth).",
@@ -235,6 +443,153 @@
       "title": "SiteSpec",
       "type": "object"
     },
+    "SlabSpec": {
+      "additionalProperties": false,
+      "description": "A rectangular slab panel, repeated at every floor and roof level.",
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "kind": {
+          "default": "slab",
+          "description": "stair and lift panels are wells: their loads go on the beams around them",
+          "enum": [
+            "slab",
+            "stair",
+            "lift",
+            "cantilever"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "edge": {
+          "anyOf": [
+            {
+              "enum": [
+                "N",
+                "S",
+                "E",
+                "W"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "cantilever: the side of the building it projects from",
+          "title": "Edge"
+        },
+        "label": {
+          "default": "",
+          "description": "the room it covers, for schedules",
+          "title": "Label",
+          "type": "string"
+        },
+        "type": {
+          "default": "default",
+          "description": "member type key from /api/catalog, or 'default' for the project default of the family",
+          "title": "Type",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine",
+          "title": "Params",
+          "type": "object"
+        },
+        "locked": {
+          "default": false,
+          "description": "kept as it is when the structure is regenerated",
+          "title": "Locked",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "SlabSpec",
+      "type": "object"
+    },
+    "StructureDoc": {
+      "additionalProperties": false,
+      "description": "The structural scheme: what the engine framed, with the user's edits. Ids are the member marks\n(C4, B12, PB3, S2, F4). A column with no footing listed gets the project's default footing.",
+      "properties": {
+        "source": {
+          "default": "auto",
+          "description": "auto: as framed; auto+edits: framed, then edited; manual: drawn by hand",
+          "enum": [
+            "auto",
+            "auto+edits",
+            "manual"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "arch": {
+          "default": "",
+          "description": "fingerprint of the architecture it was framed from, set by the editor to tell when walls changed since",
+          "title": "Arch",
+          "type": "string"
+        },
+        "columns": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ColumnSpec"
+          },
+          "title": "Columns",
+          "type": "object"
+        },
+        "beams": {
+          "additionalProperties": {
+            "$ref": "#/$defs/BeamSpec"
+          },
+          "title": "Beams",
+          "type": "object"
+        },
+        "slabs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SlabSpec"
+          },
+          "title": "Slabs",
+          "type": "object"
+        },
+        "footings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FootingSpec"
+          },
+          "title": "Footings",
+          "type": "object"
+        }
+      },
+      "title": "StructureDoc",
+      "type": "object"
+    },
     "TankSpec": {
       "additionalProperties": false,
       "properties": {
@@ -457,10 +812,16 @@
       "default": null
     },
     "structure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StructureDoc"
+        },
+        {
+          "type": "null"
+        }
+      ],
       "default": null,
-      "description": "the edited structural scheme; null = generate it (editing arrives in phase C)",
-      "title": "Structure",
-      "type": "null"
+      "description": "the structural scheme; null: the engine frames it from the structure sheet at every design run"
     }
   },
   "required": [

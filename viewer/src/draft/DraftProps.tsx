@@ -20,7 +20,7 @@ const f2 = (v: number) => v.toFixed(2);
 const f3 = (v: number) => v.toFixed(3);
 
 /** A number field that commits on Enter or blur and shows the stored value otherwise. */
-function NumField({ value, onCommit, step = 0.01, min, max, label, unit = 'm' }: {
+export function NumField({ value, onCommit, step = 0.01, min, max, label, unit = 'm' }: {
   value: number; onCommit: (v: number) => void; step?: number; min?: number; max?: number; label: string; unit?: string;
 }) {
   const [text, setText] = useState(String(+value.toFixed(4)));
@@ -63,7 +63,7 @@ function TextField({ value, onCommit, label }: { value: string; onCommit: (v: st
   );
 }
 
-const Row = ({ k, children }: { k: string; children: ReactNode }) => (
+export const Row = ({ k, children }: { k: string; children: ReactNode }) => (
   <div className="kv-row"><dt>{k}</dt><dd>{children}</dd></div>
 );
 

@@ -11,8 +11,9 @@ from . import types
 from .analysis.build import build_model
 from .analysis.run import analyse
 from .design.common import combos
+from .frame import MIN_STRUCTURE_WALL, check, errors, floors, generate_checked, scheme_from_structure  # noqa: F401
 from .project import load
-from .scheme import MAIN_WALL_T, generate, preliminary_column_sizes
+from .scheme import preliminary_column_sizes
 
 LIMITATIONS = [
     "Floors are rigid diaphragms; the plinth level is not.",
@@ -28,8 +29,6 @@ LIMITATIONS = [
     "Deflection is checked by span/depth ratios (IS 456 cl 23.2.1), not by calculation.",
     "Code tables were transcribed for this prototype and are marked VERIFY; they must be checked against licensed BIS copies.",
 ]
-
-MIN_STRUCTURE_WALL = 10.0  # m of wall on the structure sheet below which the drawing is not read correctly
 
 MAX_BEAM_D = 0.75
 DEEPEN_UP_TO = 0.60        # then widen
@@ -54,6 +53,7 @@ class Job:
     seconds: float = 0.0
     doc: object = None                                  # the project document (p2s.doc.ProjectDoc)
     types: dict = field(default_factory=dict)           # family -> types.Assignment
+    member_types: dict = field(default_factory=dict)    # "family:mark" -> types.Assignment, for members the user typed
 
 
 def _open_storey(project) -> dict | None:
@@ -80,24 +80,64 @@ def _amplify_open_storey(model, res, info, factor):
                 res.vec[k][lay.beam[e]] *= factor
 
 
+class StructureProblems(ValueError):
+    """The document's structure has errors that stop a design run (p2s.frame.check)."""
+
+    def __init__(self, notes: list[dict]):
+        self.notes = notes
+        head = "; ".join(n["message"] for n in notes[:12]) + ("; ..." if len(notes) > 12 else "")
+        super().__init__(f"the structure has {len(notes)} problem{'s' if len(notes) != 1 else ''} to fix before a "
+                         f"design run: {head}")
+
+
+def _flag_types(doc, scheme, families, beams, cols, slabs, footings) -> dict:
+    """Types the user gave members. A member whose type is not designed was sized by its family's designed
+    type: its rows are marked flagged and say so."""
+    st = doc.structure
+    if st is None:
+        return {}
+    out = {}
+
+    def mark(family, mid, spec_type, rows, kind="slab"):
+        a = types.for_member(family, spec_type, families, kind)
+        if a is None or a.source != "user":
+            return
+        out[f"{family}:{mid}"] = a
+        row = types.not_designed(a, types.for_panel(kind, families) if family == "slab" else families[family])
+        if row:
+            for r in rows:
+                r["status"] = "flagged"
+                r["checks"].append(dict(row))
+
+    for cid, c in st.columns.items():
+        mark("column", cid, c.type, [d for d in cols.values() if d["id"] == cid])
+    for bid, b in st.beams.items():
+        mark("beam", bid, b.type, [d for d in beams.values() if d["id"] == bid])
+    for sid, s in st.slabs.items():
+        mark("slab", sid, s.type, [d for d in slabs if d["id"] == sid], s.kind)
+    by_col = {f["column"]: f for f in footings}
+    for fid, f in st.footings.items():
+        for cid in f.columns:
+            if cid in by_col:
+                mark("footing", by_col[cid]["id"], f.type, [by_col[cid]])
+    return out
+
+
 def run(folder, max_iter: int = 8, log=print) -> Job:
     t0 = time.time()
     doc, project = load(folder)
     family_types = types.resolve(doc.defaults)
     design = types.designers(family_types)
-    plan = project.plans[project.structure_sheet]
-    total = sum(w.length for w in plan.walls)
-    if total < MIN_STRUCTURE_WALL:
-        raise ValueError(f"{project.structure_sheet}: only {len(plan.walls)} walls ({total:.1f} m) were read, "
-                         "too little to frame a building. Check the drawing units in project.json, and that "
-                         "walls are on layer A-WALL or Walls.")
-    scheme = generate(project)
-    if not scheme.columns:
-        raise ValueError(f"{project.structure_sheet}: no columns could be placed. Only walls at least "
-                         f"{MAIN_WALL_T * 1000:.0f} mm thick are treated as structural, and those do not form a "
-                         "grid of wall junctions in this drawing. Check the drawing units and wall thicknesses.")
-    floors = sum(1 for lv in project.levels if lv.kind in ("floor", "roof"))
-    preliminary_column_sizes(scheme, project, floors)
+    if doc.structure is None:
+        scheme = generate_checked(project)
+    else:
+        found = check(doc)
+        bad = errors(found)
+        if bad:
+            raise StructureProblems(bad)
+        scheme = scheme_from_structure(doc, project)
+        scheme.notes += found
+    preliminary_column_sizes(scheme, project, floors(project))
     open_storey = _open_storey(project)
     slab_t = None
     history = []
@@ -132,10 +172,14 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
             bm = beams_by_id[bid]
             ob, oD = bm.size(lvl)
             nb, nD = max(ob, round(t["b"], 3)), max(oD, round(t["D"], 3))
+            if "b" in bm.fixed:                 # a size the user fixed is never changed; the member may stay failed
+                nb = ob
+            if "D" in bm.fixed:
+                nD = oD
             if nb == ob and nD == oD:
-                if oD < MAX_BEAM_D - 1e-9:
+                if oD < MAX_BEAM_D - 1e-9 and "D" not in bm.fixed:
                     nD = round(oD + 0.05, 3)
-                elif ob < MAX_BEAM_B - 1e-9:
+                elif ob < MAX_BEAM_B - 1e-9 and "b" not in bm.fixed:
                     nb = round(ob + 0.05, 3)
                 else:
                     continue
@@ -150,10 +194,18 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
         for cd in cols.values():
             if cd["resize"] and cd["id"] not in grown:
                 c = cols_by_id[cd["id"]]
-                if c.b <= c.d and c.b < MAX_COL - 1e-9:
+                can_b = "b" not in c.fixed and c.b < MAX_COL - 1e-9
+                can_d = "d" not in c.fixed and c.d < MAX_COL - 1e-9
+                if c.shape == "circle":
+                    if not can_b:
+                        continue
+                    c.b = c.d = round(c.b + 0.05, 3)
+                elif c.b <= c.d and can_b:
                     c.b = round(c.b + 0.05, 3)
-                elif c.d < MAX_COL - 1e-9:
+                elif can_d:
                     c.d = round(c.d + 0.05, 3)
+                elif can_b:                      # d is fixed: b grows past it
+                    c.b = round(c.b + 0.05, 3)
                 else:
                     continue
                 grown.add(cd["id"])
@@ -184,7 +236,8 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
     if history[-1]["changes"]:
         notes.append({"severity": "warning", "code": "ITER",
                       "message": f"sizes were still changing after {max_iter} iterations; rerun or resize manually"})
+    member_types = _flag_types(doc, scheme, family_types, beams, cols, slabs, footings)
     job = Job(project, scheme, model, res, beams, cols, scwb, slabs, footings, notes, history, open_storey,
-              doc=doc, types=family_types)
+              doc=doc, types=family_types, member_types=member_types)
     job.seconds = time.time() - t0
     return job

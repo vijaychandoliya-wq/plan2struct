@@ -169,6 +169,32 @@ export function useDraftWorkspace({ print, view }: Options) {
       .catch((e: Error) => print([e.message], 'err'));
   }, [cancelTool, editDoc, print]);
 
+  /** Save to the server: a new revision of the project, or (asNew, or never saved) a new project.
+   *  Resolves with where it went; rejects with a message already printed. */
+  const saveNow = useCallback((asNew: boolean): Promise<{ id: string; revision: number }> => {
+    const sent = store.doc;
+    const known = server.current;
+    const target = asNew || !sent.id ? null : known?.id === sent.id ? known : { id: sent.id, revision: sent.revision ?? 0 };
+    const body = { ...sent, id: target?.id ?? null, revision: target?.revision ?? 0 };
+    return apiJson<{ id: string; revision: number }>(target ? `/api/projects/${target.id}` : '/api/projects', target ? 'PUT' : 'POST', body)
+      .then((r) => {
+        server.current = { id: r.id, revision: r.revision };
+        store.stamp(r.id, r.revision, sent);
+        print([`Saved ${sent.name} as revision ${r.revision} (project ${r.id}).`], 'out');
+        return r;
+      })
+      .catch((e: ApiError) => {
+        if (e.status === 409 && target) {
+          const latest = (e.detail as { latest?: number }).latest;
+          print([
+            `Not saved: someone saved revision ${latest} after you opened revision ${target.revision}.`,
+            `PROJECTS ${target.id} ! opens theirs (dropping your changes); SAVE NEW keeps yours as a new project.`,
+          ], 'err');
+        } else print([`Not saved: ${e.message}`], 'err');
+        throw e;
+      });
+  }, [store, print]);
+
   const commands: DraftCommands = {
     running: !!tools.tool,
     prompt: tools.prompt,
@@ -227,25 +253,10 @@ export function useDraftWorkspace({ print, view }: Options) {
       return `Saved ${slug(doc.name)}.project.json. Run it with: p2s run ${slug(doc.name)}.project.json`;
     },
     saveDoc: (asNew) => {
-      const sent = store.doc;
       const known = server.current;
+      const sent = store.doc;
       const target = asNew || !sent.id ? null : known?.id === sent.id ? known : { id: sent.id, revision: sent.revision ?? 0 };
-      const body = { ...sent, id: target?.id ?? null, revision: target?.revision ?? 0 };
-      apiJson<{ id: string; revision: number }>(target ? `/api/projects/${target.id}` : '/api/projects', target ? 'PUT' : 'POST', body)
-        .then((r) => {
-          server.current = { id: r.id, revision: r.revision };
-          store.stamp(r.id, r.revision, sent);
-          print([`Saved ${sent.name} as revision ${r.revision} (project ${r.id}).`], 'out');
-        })
-        .catch((e: ApiError) => {
-          if (e.status === 409 && target) {
-            const latest = (e.detail as { latest?: number }).latest;
-            print([
-              `Not saved: someone saved revision ${latest} after you opened revision ${target.revision}.`,
-              `PROJECTS ${target.id} ! opens theirs (dropping your changes); SAVE NEW keeps yours as a new project.`,
-            ], 'err');
-          } else print([`Not saved: ${e.message}`], 'err');
-        });
+      saveNow(asNew).catch(() => undefined);
       return target ? `Saving revision ${target.revision + 1}…` : 'Saving as a new project…';
     },
     projects: (id, rev, discard) => {
@@ -375,7 +386,7 @@ export function useDraftWorkspace({ print, view }: Options) {
   };
 
   return {
-    picker, setPicker, loadTemplate,
+    picker, setPicker, loadTemplate, saveNow,
     underlay: underlays[store.sheetName] as Underlay | undefined,
     store, tools, daids, setDaids, check, sheetCheck, sheetIssues, blocks, warns, commands, loadDoc, showIssue, nextIssue,
     /** changes when the view should fit the drawing again */
