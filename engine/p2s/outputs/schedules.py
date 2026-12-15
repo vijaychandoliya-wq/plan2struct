@@ -98,6 +98,9 @@ def _footing_size(f) -> str:
                 f"strap {s['b'] * 1000:.0f} x {s['D']:.0f}")
     if t == "fdn.combined.trapezoidal" and d:
         return f"trapezoid {d['length'] * 1000:.0f} long, {d['B0'] * 1000:.0f} to {d['B1'] * 1000:.0f} wide x {f['D']:.0f}"
+    if t == "fdn.pile.cap" and d.get("piles"):
+        pg = d["piles"]
+        return f"cap {f['Bx'] * 1000:.0f} x {f['By'] * 1000:.0f} x {f['D']:.0f}; {pg['n']} bored piles {pg['D']:.0f} mm x {pg['L']:.1f} m"
     return f"{f['Bx'] * 1000:.0f} x {f['By'] * 1000:.0f} x {f['D']:.0f}"
 
 

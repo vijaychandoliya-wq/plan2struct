@@ -105,6 +105,8 @@ def base_springs(basis, footings, col_xy: dict) -> dict:
     a strip footing between its columns is not in it, and the coupling of kz with the rotations is left out."""
     out: dict = {}
     for f in footings:
+        if f.get("type") == "fdn.pile.cap":        # the piles carry the load, not the soil under the cap: the base stays fixed (pile-head springs: not modelled)
+            continue
         ids = [c for c in (f.get("columns") or [f["column"]]) if c in col_xy]
         if not ids:
             continue

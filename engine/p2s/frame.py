@@ -400,7 +400,7 @@ def _beam_intervals(beams, axis: str, coord: float, group: str = "floor"):
     return out
 
 
-def _rule(key: str, mid: str, m, st: StructureDoc) -> str | None:
+def _rule(key: str, mid: str, m, st: StructureDoc, basis: dict | None = None) -> str | None:
     """Why the member breaks the rule, or None."""
     if key in ("one_column", "two_or_more_columns", "two_columns"):
         n = len(m.columns)
@@ -410,7 +410,10 @@ def _rule(key: str, mid: str, m, st: StructureDoc) -> str | None:
         missing = [c for c in st.columns if c not in m.columns]
         return None if not missing else f"{mid} leaves out {', '.join(missing[:6])}{', ...' if len(missing) > 6 else ''}"
     if key == "pile_data":
-        return "the project has no pile data yet"
+        b = basis or {}
+        if b.get("pile_layers") or float(b.get("pile_capacity") or 0) > 0:
+            return None
+        return f"{mid} has no pile data: the design basis needs pile_layers or pile_capacity"
     if key == "circle":
         return None if m.shape == "circle" else f"{mid} is {m.shape}"
     if key == "no_beams_inside":
@@ -466,7 +469,7 @@ def _check_params(mid: str, family: str, t, params: dict, notes):
                   "use it yet", mid)
 
 
-def _check_types(st: StructureDoc, families, notes):
+def _check_types(st: StructureDoc, families, notes, basis: dict | None = None):
     for family, group in (("column", st.columns), ("beam", st.beams), ("slab", st.slabs), ("footing", st.footings)):
         for mid, m in group.items():
             t, user = _member_type(family, m, families)
@@ -485,7 +488,7 @@ def _check_types(st: StructureDoc, families, notes):
                     _err(notes, "TYPE-SHAPE", f"{mid}: {t.label} takes {' or '.join(t.shapes)} columns; this one is "
                          f"{m.shape}", mid)
                 for key in t.rules:
-                    why = _rule(key, mid, m, st)
+                    why = _rule(key, mid, m, st, basis)
                     if why:
                         _err(notes, "TYPE-RULE", f"{RULES[key]['text']}: {why}", mid)
             _check_params(mid, family, t, m.params, notes)
@@ -626,7 +629,7 @@ def check(doc: ProjectDoc) -> list[dict]:
             return [{"severity": "error", "code": "FRM-NONE", "message": f"the structure could not be framed: {exc}",
                      "where": ""}]
     notes: list[dict] = []
-    _check_types(st, resolve(doc.defaults), notes)
+    _check_types(st, resolve(doc.defaults), notes, doc.basis)
     _check_geometry(st, notes)
     return notes
 

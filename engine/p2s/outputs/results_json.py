@@ -217,13 +217,17 @@ CONVENTIONS = {
     "geometry3d": "absolute coordinates in m; prism profiles and boxes are plan polygons, z0/z1 and z_top are levels in m, depth and t in m; "
                   "a footing's box may carry parts (further boxes: the second pad of a strap footing, and the strap beam with role strap)",
     "footings": "one record per footing, under one or more columns: columns lists them, column is the first, id is the footing mark (a group takes the mark of its spec, "
-                "or the lowest mark of the footings the engine joined); type is fdn.isolated.pad | fdn.combined.rect | fdn.combined.trapezoidal | fdn.strap, with type_source and type_reason saying who chose it and why. "
+                "or the lowest mark of the footings the engine joined); type is fdn.isolated.pad | fdn.combined.rect | fdn.combined.trapezoidal | fdn.strap | fdn.strip.column | fdn.raft.flat | fdn.pile.cap, with type_source and type_reason saying who chose it and why. "
                 "x, y is the centroid of the soil-bearing shape and Bx, By its bounding box in m; outlines are closed plan polygons [[x, y], ...] (one for a pad, a combined or a trapezoidal footing, two for a strap footing: exterior pad first); "
                 "strap is null or {x1, y1, x2, y2, b, D} with the centre-line between the column centres, b in m and D in mm; "
                 "pressure {q_max, q_min, uniform, combo} is the soil pressure under DL+LL in kN/m2 including 10 % for footing and backfill (uniform: the load resultant is on the centroid, so q_max = q_min); "
                 "reactions: strap {R1, R2, e, l, P1, P2} with R1 = P1 l / (l - e) and R2 = P1 + P2 - R1 in kN (e: eccentricity of the exterior column from its pad centroid, l: column spacing), combined: the service load of each column; "
                 "bars is {x, y} for a pad and also the structured detail for combined and strap footings; quantities {plan_area, concrete, formwork, pcc_area, excavation_area} in m2 and m3, absent for a pad "
-                "(compute it from Bx, By, D); status ok | fail | combine (overlap, plot line, uplift, or not sized: a bigger footing is needed) | flagged",
+                "(compute it from Bx, By, D); status ok | fail | combine (overlap, plot line, uplift, or not sized: a bigger footing is needed) | flagged; "
+                "a pile cap (fdn.pile.cap) has no soil pressure: detail.piles {type, n, D mm, L m, spacing m, layout [{x, y, D, R_service, R_min}], capacity {Qb, Qs, Qu, Qsafe, Tsafe in kN, tip_ok, method}, "
+                "lateral {factor T or R, stiffness m, zf m, H_allow kN, behaviour, head}, shaft {n, dia, p, links}, concrete m3, length m} and detail.cap {d, lower, steel, bars, shear, punch, pile_punch}; "
+                "reactions.piles lists each pile's service load under DL+LL (R_service the larger over the signs of the moments, R_min the smaller) and quantities add pile_concrete, pile_length and piles; "
+                "its shape is {kind pilecap, outline, piles [{x, y, D}]} and its 3D parts include one prism per pile (role pile)",
 }
 
 
@@ -259,6 +263,10 @@ def _footings(job):
             ax = f["detail"]["axis"]
             r["shape"] = {"kind": "strip", "outline": outlines[0], "length": f["detail"]["length"], "B": f["detail"]["B0"], "D": f["D"]}
             r["params"] = _params(fixed, B=f["detail"]["B0"], D=f["D"], proj=f["detail"]["proj"])
+        elif kind == "fdn.pile.cap":
+            pg = f["detail"]["piles"]
+            r["shape"] = {"kind": "pilecap", "outline": outlines[0], "Bx": f["Bx"], "By": f["By"], "D": f["D"], "piles": [{"x": p["x"], "y": p["y"], "D": p["D"]} for p in pg["layout"]]}
+            r["params"] = _params(fixed, pile=pg["type"], Dp=pg["D"], L=pg["L"], n=pg["n"], D=f["D"])
         elif kind == "fdn.raft.flat":
             r["shape"] = {"kind": "raft", "outline": outlines[0], "Bx": f["Bx"], "By": f["By"], "D": f["D"]}
             r["params"] = _params(fixed, D=f["D"], proj=f["detail"]["raft"]["projection"], method=f["detail"]["raft"]["method"])
@@ -272,6 +280,10 @@ def _footings(job):
                                "columns": len(r["columns"])}
         g = {"kind": "box", "z_top": top, "depth": f["D"] / 1000, "profile": outlines[0]}
         parts = [{"kind": "box", "z_top": top, "depth": f["D"] / 1000, "profile": o} for o in outlines[1:]]
+        if kind == "fdn.pile.cap":                 # the pile shafts below the cap, as prisms of a 16-sided profile
+            pg = f["detail"]["piles"]
+            parts += [{"kind": "box", "z_top": top - f["D"] / 1000, "depth": pg["L"], "profile": _circle(p["x"], p["y"], pg["D"] / 1000, 16), "role": "pile"}
+                      for p in pg["layout"]]
         if strap:
             parts.append({"kind": "box", "z_top": top, "depth": strap["D"] / 1000, "profile": _strap_box(strap), "role": "strap"})
         if parts:

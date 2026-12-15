@@ -99,6 +99,10 @@ export interface DesignBasis {
   soil_kind?: 'granular' | 'cohesive' | (string & {});
   /** phase G1: analyse the building on soil springs under the columns, from the footing sizes, instead of fixed bases */
   soil_springs?: boolean;
+  /** phase G3: the soil profile for bored piles, top down from the pile cut-off level (design basis; absent = none given) */
+  pile_layers?: PileLayer[];
+  /** phase G3: safe load of a tested pile, kN (IS 2911 Part 4); 0 or absent = the static formula on pile_layers */
+  pile_capacity?: number;
   fck_beam: number;
   fck_column: number;
   fck_slab: number;
@@ -558,6 +562,69 @@ export interface RaftDetail {
   rigidity: { spacing: number; limit: number; lambda: number; rigid: boolean };
 }
 
+/** One layer of the pile soil profile (design basis pile_layers). */
+export interface PileLayer {
+  /** thickness, m */
+  t: number;
+  kind: 'granular' | 'cohesive' | (string & {});
+  /** undrained shear strength cu, kPa (cohesive) */
+  c?: number;
+  /** friction angle, degrees (granular) */
+  phi?: number;
+  /** effective unit weight, kN/m³ */
+  gamma: number;
+  /** SPT N, when given (IS 2911 Annex B-4 and Table 3) */
+  N?: number;
+  /** Annex C: horizontal subgrade modulus overrides, kN/m³ */
+  nh?: number;
+  k1?: number;
+  K?: number;
+  silt?: boolean;
+  dry?: boolean;
+}
+
+/** One pile of a pile cap: plan position, diameter (mm) and the service reaction under DL+LL (the larger and smaller over the signs of the moments). */
+export interface PileRow {
+  x: number;
+  y: number;
+  D: number;
+  R_service?: number;
+  R_min?: number;
+}
+
+/** The piles of a fdn.pile.cap footing (phase G3): detail.piles. Loads in kN, lengths in m, diameters in mm. */
+export interface PileDetail {
+  type: string;
+  n: number;
+  D: number;
+  L: number;
+  spacing: number;
+  head: 'fixed' | 'free' | (string & {});
+  layout: PileRow[];
+  /** "static formula" (IS 2911 Annex B on the soil profile) or "load test" */
+  method: string;
+  capacity: { Qb: number; Qs: number; Qu: number; Qsafe: number; Tsafe: number; W?: number; tip_ok?: boolean; tip_why?: string; tip_basis?: string; fos?: number; tested?: boolean };
+  /** the worst pile load over the combinations, and its utilisation against the safe load (raised 25 % for wind and earthquake) */
+  loads: { R_max: number; R_min: number; case: string; util: number };
+  lateral: { head: string; ok: boolean; why: string; H_allow?: number; zf?: number; stiffness?: number; factor?: string; behaviour?: string; y_per_kN?: number } | null;
+  shaft: { n: number; dia: number; asc: number; p: number; util: number; links: { dia: number; pitch: number } };
+  concrete: number;
+  length: number;
+  fck: number;
+}
+
+/** The cap of a fdn.pile.cap footing (phase G3): detail.cap. d in mm, steel areas in mm², forces in kN and kN·m. */
+export interface PileCapDetail {
+  d: { x: number; y: number };
+  lower: 'x' | 'y';
+  steel: Record<'x' | 'y', { d: number; b: number; Mu: number; T: number; a_bend: number; a_tie: number; a_min: number; ast: number; governs: string }>;
+  bars: Record<'x' | 'y', { dia: number; n: number; spacing: number }>;
+  shear: Record<'x' | 'y', { V: number; tau: number; tau_c: number; pt: number }>;
+  punch: { tau: number; tau_c: number; Vp: number; b0: number };
+  pile_punch: { tau: number; tau_c: number; R: number; b0: number };
+  top: { dia: number; spacing: number };
+}
+
 /** The soil side of a strip footing, a beam on Winkler springs (phase G2): detail.soil of a fdn.strip.column footing. */
 export interface StripSoil {
   /** kN/m³ at the strip's width, and the plate value it came from (assumed when derived from the SBC) */
@@ -607,7 +674,7 @@ export interface Footing extends Typed {
   /** Strap footing: R1, R2 (kN), e and l (m). Combined footing: the load each column delivers. */
   reactions?: Record<string, unknown>;
   /** Design detail by type: combined and strap footings carry their bars here, a raft carries `raft`. */
-  detail?: { raft?: RaftDetail; method?: string; soil?: StripSoil; length?: number; B0?: number; proj?: number; [extra: string]: unknown };
+  detail?: { raft?: RaftDetail; piles?: PileDetail; cap?: PileCapDetail; method?: string; soil?: StripSoil; length?: number; B0?: number; proj?: number; [extra: string]: unknown };
 }
 
 export interface ScwbJoint {

@@ -255,6 +255,10 @@ export function View3D(props: Props) {
         continue;
       }
       for (const poly of f.outlines) addPrism(poly, zf - D, zf, info);
+      for (const p of f.detail?.piles?.layout ?? []) {                  // the piles of a pile cap, below the cap
+        const r = p.D / 2000, ring: [number, number][] = Array.from({ length: 16 }, (_, k) => [p.x + r * Math.cos((2 * Math.PI * k) / 16), p.y + r * Math.sin((2 * Math.PI * k) / 16)]);
+        addPrism(ring, zf - D - f.detail!.piles!.L, zf - D, info);
+      }
       if (f.strap) {
         // the strap beam rides on top of the pads, kept off the soil: its top is level with the pads' top
         const s = f.strap, SD = s.D / 1000, L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);

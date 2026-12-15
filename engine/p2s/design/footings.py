@@ -8,7 +8,7 @@ are not grown past MAX_PAD for the same reason.
 
 Footings whose type is left to the engine ("auto") are then arranged by the rules of plan section 6.1
 (rule 1, a strip under a load-bearing masonry wall, is skipped: the model has no such wall; piles are
-never chosen), each decision carrying its reason:
+never chosen by the engine), each decision carrying its reason:
 
   - a pad that crosses the plot line and has an interior column within 6 m on the same line becomes a
     strap footing with it; with no such column, a combined footing with the nearest column on a line
@@ -21,7 +21,8 @@ never chosen), each decision carrying its reason:
 
 A footing type the user chose is kept: an isolated pad stays one and is flagged when it overlaps a
 neighbour or crosses the plot line; a combined or strap type is designed for the columns the user gave
-it (design/combined.py; a strip footing and a raft are beams and plates on springs). Types that are still planned are sized as pads and flagged by the pipeline."""
+it (design/combined.py; a strip footing and a raft are beams and plates on springs); a pile cap is designed under its own
+column from the pile data of the design basis (design/pilecap.py). Types that are still planned are sized as pads and flagged by the pipeline."""
 from __future__ import annotations
 
 import math
@@ -30,6 +31,7 @@ import numpy as np
 
 from ..codes import is456
 from . import combined as cb
+from . import pilecap as pc
 from . import raft as rf
 from .common import BAR_AREA, ceil_to, floor_to, slab_bars
 
@@ -381,7 +383,28 @@ class _Arrange:
             return "y"
         return None
 
+    def pile_caps(self):
+        """A column whose footing type is fdn.pile.cap: piles and a cap under it, from the pile data of the basis."""
+        for u in list(self.units):
+            cid = u["cols"][0]
+            ref = self.refs.get(cid, {})
+            if ref.get("type") != "fdn.pile.cap" or len(u["cols"]) != 1:
+                continue
+            rec = pc.design_pile_cap(self.basis, self.loads[cid], ref.get("fixed", {}), self.plot, ref["id"], "")
+            if _failed(rec):                # no pile data, or no group fits: flagged like a planned type, the pad for reference
+                u["final"] = True
+                r = u["rec"]
+                r["status"] = "flagged"
+                r["checks"].append({"ok": False, "warn": True,
+                                    "text": f"pile cap under {cid} not designed: {rec['failed']}; its load is carried; "
+                                            "the figures shown are for an isolated pad, for reference"})
+                self.notes.append({"severity": "warning", "code": "FDN-PILE", "message": f"{ref['id']}: pile cap under {cid} not designed: {rec['failed']}",
+                                   "where": cid})
+                continue
+            self.replace([u], rec, eligible=False)
+
     def run(self):
+        self.pile_caps()
         self.user_groups()
         for _ in range(8):
             if not (self.rule_plot() | self.rule_overlap_or_lift()):
@@ -586,9 +609,10 @@ class _Arrange:
                 cause = f"; {why}" if why else ("" if u["eligible"] else "; give these columns a combined footing type, or a raft (fdn.raft.flat)")
                 f["checks"].append({"ok": False, "text": "overlaps or comes within 150 mm of " + ", ".join(f["combined_with"])
                                     + ": combined or raft footing required" + cause})
-            if cross and f["type"] == "fdn.isolated.pad":
+            if cross and f["type"] in ("fdn.isolated.pad", "fdn.pile.cap"):
                 f["status"] = "flagged" if f["status"] == "flagged" else "combine"
-                f["checks"].append({"ok": False, "text": "crosses the plot line: strap or eccentric footing required"
+                f["checks"].append({"ok": False, "text": ("crosses the plot line: strap or eccentric footing required" if f["type"] == "fdn.isolated.pad" else
+                                                          "the pile cap crosses the plot line: fewer or smaller piles, or tie it to a neighbour")
                                     + (f"; {why}" if why and not f["combined_with"] else "")})
             if (f["uplift"] or f["unsized"]):
                 f["status"] = "combine"
@@ -605,7 +629,7 @@ class _Arrange:
                           "message": f"footings {', '.join(g)} overlap: design a combined footing or raft for this group",
                           "where": ", ".join(g)})
         total = sum((f["quantities"]["plan_area"] if f.get("quantities") else f["Bx"] * f["By"]) for f in recs
-                    if f.get("type") != "fdn.raft.flat")
+                    if f.get("type") not in ("fdn.raft.flat", "fdn.pile.cap"))
         xs = [c.x for c in self.model.scheme.columns]
         ys = [c.y for c in self.model.scheme.columns]
         plan_area = (max(xs) - min(xs)) * (max(ys) - min(ys))
@@ -616,7 +640,7 @@ class _Arrange:
         if basis.sbc < 100:
             notes.append({"severity": "warning", "code": "FDN-PILES",
                           "message": f"SBC {basis.sbc:.0f} kN/m2 is below 100: too low for shallow footings, consider piles "
-                                     "(never chosen automatically; piles come with phase G)"})
+                                     "(never chosen automatically: set a footing's type to fdn.pile.cap, with pile_layers or pile_capacity in the design basis)"})
 
 
 def _arrange(model, pads, loads):

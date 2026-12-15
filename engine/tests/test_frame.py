@@ -133,7 +133,6 @@ CASES = {
     "PARAM-RANGE": lambda st: st["columns"]["C1"].update(params={"b": 0.1}),
     "PARAM-VALUE": lambda st: st["columns"]["C1"].update(params={"b": "wide"}),
     "PARAM-CHOICE": lambda st: st["beams"]["B1"].update(params={"end_a": "fixed"}),
-    "PARAM-PLANNED": lambda st: st["footings"]["F1"].update(type="fdn.pile.cap", params={"pile": "bored"}),
     "ROLE-GROUP": lambda st: st["beams"]["B1"].update(params={"role": "plinth"}),
     "GEO-SKEW": lambda st: st["beams"]["B1"].update(y2=11.5),
     "GEO-CLOSE": lambda st: st["columns"].update(C99={"x": 0.2, "y": 12.0, "b": 0.3, "d": 0.3}),
@@ -176,6 +175,17 @@ def test_check_reports(framed, code):
     got = _codes(framed, CASES[code])
     assert code in got, got
     assert got[code] == ("warning" if code in WARNINGS else "error")
+
+
+def test_a_param_still_planned_warns_that_the_engine_ignores_it(framed, monkeypatch):
+    """Every parameter of the shipped types is designed since phase G3, so the warning is checked on one made planned here."""
+    from dataclasses import replace
+    from p2s.types import REGISTRY
+    t = REGISTRY["fdn.pile.cap"]
+    planned = replace(t, params=tuple(replace(p, status="planned", phase="X") if p.name == "pile" else p for p in t.params))
+    monkeypatch.setitem(REGISTRY, "fdn.pile.cap", planned)
+    got = _codes(framed, lambda st: st["footings"]["F1"].update(type="fdn.pile.cap", params={"pile": "bored"}))
+    assert got.get("PARAM-PLANNED") == "warning", got
 
 
 RULE_CASES = {

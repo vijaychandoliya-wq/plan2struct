@@ -36,7 +36,8 @@ describe('catalog', () => {
     }
     expect(badge(typeInfo('col.rc.tied')!)).toBe('Designed');
     expect(badge(typeInfo('col.rc.helical')!)).toBe('Designed');          // designed since phase E
-    expect(badge(typeInfo('fdn.pile.cap')!)).toBe('Planned · phase G');
+    expect(badge(typeInfo('fdn.pile.cap')!)).toBe('Designed');            // designed since phase G3
+    expect(badge(typeInfo('fdn.raft.beam_slab')!)).toBe('Planned · phase G');
   });
 
   it('resolves default and auto types as the engine does', () => {
@@ -167,6 +168,7 @@ describe('check model', () => {
     expect(names('fdn.raft.flat')).toEqual(['D', 'method', 'proj']);  // designed (phases G1, G2): thickness, the rigid or flexible method and the projection
     expect(names('fdn.strip.column')).toEqual(['B', 'D', 'proj']);    // designed (phase G2): a beam on springs of its own width, depth and projection
     expect(names('fdn.raft.beam_slab')).toEqual(['Bx', 'By', 'D']);   // planned: the family sizes, for reference
+    expect(names('fdn.pile.cap')).toEqual(['pile', 'Dp', 'L', 'n', 'D']); // designed (phase G3): pile type, diameter, length, number and the cap depth
   });
 
   it('takes the family sizes on any type, as the engine does', () => {

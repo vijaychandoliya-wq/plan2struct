@@ -475,8 +475,9 @@ def test_catalogue_marks_the_three_types_designed_with_their_params():
         assert {p.name for p in t.params} == params
     assert {p.name for p in REGISTRY["fdn.strip.column"].params} == {"B", "D", "proj"}
     assert REGISTRY["fdn.strip.column"].status == "designed"
-    for key in ("fdn.isolated.sloped", "fdn.isolated.stepped", "fdn.strip.wall", "fdn.pile.cap"):
+    for key in ("fdn.isolated.sloped", "fdn.isolated.stepped", "fdn.strip.wall"):
         assert REGISTRY[key].status == "planned"
+    assert REGISTRY["fdn.pile.cap"].status == "designed"            # phase G3: tests/test_pilecap.py
 
 
 def test_a_family_default_cannot_be_a_type_that_needs_several_columns():

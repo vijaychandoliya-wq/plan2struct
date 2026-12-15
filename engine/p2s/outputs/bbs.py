@@ -10,7 +10,9 @@ Conventions used (stated in the report; the detailer should confirm them):
   the roof beam; hoops continue through the joint at the confining spacing;
 - slabs: bottom bars beam-centre to beam-centre; top bars 0.3 lx at continuous edges, half the mid-span
   steel over 0.1 lx at discontinuous edges, torsion mesh lx/5 at discontinuous corners (IS 456 Annex D);
-- footings: bars cover to cover with 90 deg legs of max(12d, 150 mm).
+- footings: bars cover to cover with 90 deg legs of max(12d, 150 mm);
+- pile caps: 60 mm cover; each pile has its longitudinal bars (pile length plus the cap depth less cover), 8 mm circular links at 150 mm
+  (135 deg hooks) and 16 mm stiffener rings at 1.5 m (IS 2911 6.11).
 """
 from __future__ import annotations
 
@@ -367,6 +369,9 @@ def footings(bbs: BBS, job):
         if kind == "fdn.raft.flat" and ((f.get("detail") or {}).get("raft") or {}).get("bars"):
             _raft_footing(bbs, f, c, fck)
             continue
+        if kind == "fdn.pile.cap" and (f.get("detail") or {}).get("piles"):
+            _pile_cap(bbs, f, fck)
+            continue
         if kind != "fdn.isolated.pad" and (f.get("bars") or {}).get("detail"):
             _combined_footing(bbs, f, c, fck)
             continue
@@ -379,6 +384,36 @@ def footings(bbs: BBS, job):
             n = math.floor((across * 1000 - 2 * c) / sp) + 1
             bbs.add("Footing", member, "Foundation", f"bottom mesh bars along {axis.upper()}", "U, two 90° bends",
                     dia, n, span - 2 * c + 2 * leg - 2 * 2 * dia, fck, laps_ok=False)
+
+
+def _pile_cap(bbs, f, fck):
+    """A pile cap: bottom bars each way (cover 60 mm, 90 deg legs), a nominal top mesh, and per pile the longitudinal bars
+    (full length plus the run into the cap), 8 mm circular links at 150 mm and 16 mm stiffener rings at 1.5 m (IS 2911 6.11)."""
+    member, d = f["id"], f["detail"]
+    cap, pg = d["cap"], d["piles"]
+    c = 60.0
+    for axis, across, span in (("x", f["By"], f["Bx"]), ("y", f["Bx"], f["By"])):
+        b = (cap.get("bars") or {}).get(axis)
+        if b:
+            leg = max(12 * b["dia"], 150.0)
+            bbs.add("Footing", member, "Foundation", f"cap bottom bars along {axis.upper()} ({b['n']}-{b['dia']})", "U, two 90° bends",
+                    b["dia"], b["n"], span * 1000 - 2 * c + 2 * leg - 2 * 2 * b["dia"], fck, laps_ok=False)
+        t = cap["top"]
+        n = math.floor((across * 1000 - 2 * c) / t["spacing"]) + 1
+        bbs.add("Footing", member, "Foundation", f"cap top mesh along {axis.upper()} ({t['dia']} @ {t['spacing']:.0f}, nominal)", "straight",
+                t["dia"], n, span * 1000 - 2 * c, fck, laps_ok=False)
+    sh, L, Dp, k = pg["shaft"], pg["L"] * 1000, pg["D"], pg["n"]
+    if not sh.get("n"):
+        return
+    pfck = pg.get("fck", fck)
+    bbs.add("Pile", member, "Foundation", f"pile bars ({sh['n']}-{sh['dia']} per pile, {k} piles)", "straight", sh["dia"], sh["n"] * k,
+            L + f["D"] - 60, pfck, laps_ok=True)
+    lk = sh["links"]
+    ring = math.pi * (Dp - 2 * (50 - lk["dia"])) + 2 * hook(lk["dia"])
+    bbs.add("Pile", member, "Foundation", f"pile links {lk['dia']} mm circular @ {lk['pitch']}", "closed circular link, 135° hooks", lk["dia"],
+            (math.floor(L / lk["pitch"]) + 1) * k, ring, pfck, laps_ok=False)
+    bbs.add("Pile", member, "Foundation", "pile stiffener rings 16 mm @ 1500", "circular ring", 16, (math.floor(L / 1500.0) + 1) * k,
+            math.pi * (Dp - 2 * 58) + 300, pfck, laps_ok=False)
 
 
 def _raft_footing(bbs, f, c, fck):

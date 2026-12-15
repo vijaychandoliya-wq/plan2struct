@@ -30,9 +30,14 @@ def build(job, bbs) -> dict:
     # footings, PCC, excavation
     exc = pcc = 0.0
     foot_conc = 0.0
+    piling = defaultdict(float)    # bored pile diameter (mm) -> length (m)
     for f in job.footings:
         D = f["D"] / 1000
         q = f.get("quantities")
+        if q and q.get("piles"):       # the piles of a pile cap: concrete and length by diameter
+            pg = f["detail"]["piles"]
+            conc[("Piles", _grade(pg.get("fck", basis.fck_footing)))] += q["pile_concrete"]
+            piling[pg["D"]] += q["pile_length"]
         if q:       # combined, trapezoidal and strap footings: from their own plan shapes
             conc[("Footings", _grade(basis.fck_footing))] += q["concrete"]
             form["Footings (sides)"] += q["formwork"]
@@ -89,12 +94,15 @@ def build(job, bbs) -> dict:
     add("Earthwork", "Excavation for footings in ordinary soil", "m3", exc,
         "depth from plinth level; adjust for natural ground level")
     add("Concrete", "PCC M10 (1:3:6) below footings, 100 mm", "m3", pcc)
-    for (item, grade), v in sorted(conc.items(), key=lambda kv: ["Footings", "Columns", "Plinth beams",
+    for (item, grade), v in sorted(conc.items(), key=lambda kv: ["Footings", "Piles", "Columns", "Plinth beams",
                                                                "Floor beams (below slab)", "Floor and roof slabs",
                                                                "Balcony cantilever slabs"].index(kv[0][0])):
         add("Concrete", f"RCC {grade} in {item.lower()}", "m3", v)
     steel_types = bbs.by_type()
-    for typ in ("Footing", "Column", "Beam", "Slab"):
+    for dia, length in sorted(piling.items()):
+        add("Piling", f"Bored cast in-situ piles, {dia:.0f} mm diameter: boring, concreting and cut-off", "m", length,
+            "length below the pile cap; the concrete is in the RCC items")
+    for typ in ("Footing", "Pile", "Column", "Beam", "Slab"):
         if typ in steel_types:
             kg = sum(steel_types[typ].values())
             add("Reinforcement", f"Fe{basis.fy:.0f}D TMT bars in {typ.lower()}s", "kg", kg,

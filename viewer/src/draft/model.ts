@@ -171,7 +171,7 @@ export interface ProjectDoc {
   name: string;
   revision?: number;
   units?: "m";
-  /** overrides of the design basis: zone, soil, importance, response_reduction, frame_type, basic_wind_speed, terrain, force_coefficient, sbc, sbc_seismic_increase, ks, soil_kind, soil_springs, fck_beam, fck_column, fck_slab, fck_footing, fy, exposure, cover_slab, cover_beam, cover_column, cover_footing, floor_finish, terrace_finish, sunk_fill, sunk_density, stair_dead, wall_material, open_storey_factor, max_span, foundation_depth, footing_thickness_min, min_column, joint_shear */
+  /** overrides of the design basis: zone, soil, importance, response_reduction, frame_type, basic_wind_speed, terrain, force_coefficient, sbc, sbc_seismic_increase, ks, soil_kind, soil_springs, pile_layers, pile_capacity, fck_beam, fck_column, fck_slab, fck_footing, fy, exposure, cover_slab, cover_beam, cover_column, cover_footing, floor_finish, terrace_finish, sunk_fill, sunk_density, stair_dead, wall_material, open_storey_factor, max_span, foundation_depth, footing_thickness_min, min_column, joint_shear */
   basis?: Record<string, unknown>;
   /** member type per family, or 'auto'; see /api/catalog */
   defaults?: Record<string, string>;

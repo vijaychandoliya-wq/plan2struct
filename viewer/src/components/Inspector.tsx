@@ -498,6 +498,30 @@ function stripRows(f: Footing): [ReactNode, ReactNode][] {
   ];
 }
 
+/** A pile cap: the piles (number, size, length, spacing), their safe load and worst load, the lateral check, the shaft steel and the cap's steel and shear. */
+function pileRows(f: Footing): [ReactNode, ReactNode][] {
+  const p = f.detail?.piles, c = f.detail?.cap;
+  if (!p || !c) return [];
+  const cap = p.capacity;
+  const bars = (a: 'x' | 'y') => `${c.bars[a].n} - ${c.bars[a].dia} mm (${fmtInt(c.bars[a].spacing)} c/c)`;
+  const lat = p.lateral;
+  return [
+    ['Piles', `${p.n} bored cast in-situ, ${fmtInt(p.D)} mm × ${fmt(p.L, 1)} m, ${fmt(p.spacing, 2)} m apart (${p.head}-head)`],
+    ['Safe load of a pile', p.method === 'load test'
+      ? `${fmt(cap.Qsafe, 0)} kN (load test)`
+      : `${fmt(cap.Qsafe, 0)} kN = Qu ${fmt(cap.Qu, 0)} / ${fmt(cap.fos ?? 2.5, 1)} (tip ${fmt(cap.Qb, 0)}, shaft ${fmt(cap.Qs, 0)} kN); pull-out ${fmt(cap.Tsafe, 0)} kN`],
+    ['Worst pile load', `${fmt(p.loads.R_max, 0)} kN (${p.loads.case}) = ${fmt(p.loads.util * 100, 0)} % of the safe load; smallest ${fmt(p.loads.R_min, 0)} kN`],
+    ...(lat ? ([['Lateral (IS 2911 Annex C)', lat.ok
+      ? `${fmt(lat.H_allow ?? 0, 0)} kN a pile for 5 mm at the head; depth to fixity ${fmt(lat.zf ?? 0, 1)} m, ${lat.behaviour ?? ''} pile`
+      : lat.why]] as [ReactNode, ReactNode][]) : []),
+    ['Pile shaft', `${p.shaft.n} - ${p.shaft.dia} mm (${fmt(p.shaft.p * 100, 2)} %), ${p.shaft.links.dia} mm links at ${p.shaft.links.pitch} mm, M${p.fck}`],
+    ['Cap steel, bottom', `along X ${bars('x')}; along Y ${bars('y')}; ${c.top.dia} mm at ${c.top.spacing} mm on top`],
+    ['Cap governs by', `X: ${c.steel.x.governs}, Y: ${c.steel.y.governs}`],
+    ['Cap shear and punching', `shear ${fmt(Math.max(c.shear.x.tau, c.shear.y.tau), 2)}, punching ${fmt(c.punch.tau, 2)} at the column and ${fmt(c.pile_punch.tau, 2)} at the worst pile, N/mm²`],
+    ['Pile concrete, length', `${fmt(p.concrete, 2)} m³, ${fmt(p.length, 1)} m in all`],
+  ];
+}
+
 function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) => void }) {
   return (
     <>
@@ -522,6 +546,7 @@ function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) =>
             ...footingReactionRows(f),
             ...raftRows(f),
             ...stripRows(f),
+            ...pileRows(f),
             ...(f.pressure
               ? ([['Soil pressure (DL+LL)', f.pressure.uniform
                   ? `${fmt(f.pressure.q_max, 1)} kN/m², uniform`
@@ -531,7 +556,7 @@ function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) =>
             ['Bars along Y', f.bars_y],
             ['P service', `${fmt(f.P_service, 1)} kN`],
             ['Pu', `${fmt(f.Pu, 1)} kN`],
-            ['qu (net factored)', `${fmt(f.qu, 1)} kN/m²`],
+            ...(f.detail?.piles ? [] : ([['qu (net factored)', `${fmt(f.qu, 1)} kN/m²`]] as [ReactNode, ReactNode][])),
             ['Combined with', f.combined_with?.length ? f.combined_with.join(', ') : '–'],
           ]}
         />

@@ -85,7 +85,7 @@ RULES = {
     "two_or_more_columns": {"text": "A combined footing needs two or more columns", "clause": ""},
     "two_columns": {"text": "A strap footing joins exactly two columns", "clause": ""},
     "all_columns": {"text": "A raft takes every column of the building", "clause": ""},
-    "pile_data": {"text": "Piles need the capacity per pile or the soil layers (site pile data, phase G)", "clause": "IS 2911"},
+    "pile_data": {"text": "Piles need the soil profile (basis pile_layers) or a tested capacity per pile (basis pile_capacity)", "clause": "IS 2911"},
     "circle": {"text": "Helical ties need a circular column", "clause": "IS 456 cl 39.4"},
     "no_beams_inside": {"text": "A flat slab rests on columns: no beams on its edges inside the building", "clause": "IS 456 cl 31"},
 }
@@ -122,6 +122,14 @@ _STRIP = (
     _p("D", "Depth", "mm", min=300, max=2000, help="from the beam's shear, flexure and punching, with the forces of the beam on springs (they change with the depth)",
        clause="IS 456 cl 34.2, 40"),
     _p("proj", "Projection beyond the end columns", "m", min=0.15, max=3.0, help="how far the strip runs past the faces of its outer columns", clause="IS 456 cl 34.1.2"),
+)
+_PILE = (
+    _p("pile", "Pile type", "-", default="bored", choices=("bored",), help="bored cast in-situ (IS 2911 Part 1 Sec 2); driven and under-reamed piles are planned"),
+    _p("Dp", "Pile diameter", "mm", min=300, max=1200, help="auto: the cheapest of 400 to 1200 mm that carries the load", clause="IS 2911 6.6"),
+    _p("L", "Pile length", "m", min=3.0, max=45.0, help="below the cap; auto: from the soil profile, 6 to 40 m. Needed when the capacity is a load-test value",
+       clause="IS 2911 Annex B"),
+    _p("n", "Number of piles", "-", min=2, max=6, help="auto: 2 to 6, the fewest that pass", clause="IS 2911 6.7"),
+    _p("D", "Cap depth", "mm", min=375, help="from shear, punching and bending; at least 300 mm above the pile tops", clause="IS 456 cl 34.1.2, 34.2"),
 )
 _RAFT = (
     _p("D", "Thickness", "mm", min=300, max=2000, help="from punching, one-way shear and bending; the engine grows it in 50 mm steps up to 1.5 m",
@@ -179,10 +187,13 @@ TYPES: tuple[MemberType, ...] = (
                        "settlement against IS 1904. A flexible raft (plate on springs) is not designed yet", rules=("all_columns",)),
     MemberType("fdn.raft.beam_slab", "footing", "Raft, beam and slab", "Raft", phase="G", analysis="springs",
                codes=("IS 2950 (Part 1):1981",), summary="Raft stiffened with beams on the column lines", rules=("all_columns",)),
-    MemberType("fdn.pile.cap", "footing", "Piles and pile cap", "Deep", phase="G", analysis="springs",
-               params=(_p("pile", "Pile type", "-", default="bored", choices=("bored", "driven_precast", "under_reamed"),
-                          status="planned", phase="G"),),
-               codes=("IS 2911 (Part 1/Sec 2):2010", "IS 456:2000 cl 34"), summary="Pile group with a cap", rules=("pile_data",)),
+    MemberType("fdn.pile.cap", "footing", "Piles and pile cap", "Deep", status="designed", phase="G", analysis="springs",
+               params=_PILE, codes=("IS 2911 (Part 1/Sec 2):2010 Annex B, C, 6.5 to 6.12", "IS 456:2000 cl 34, 31.6"),
+               designer="p2s.design.footings:design_footings",
+               summary="Two to six bored cast in-situ piles under one column with a rigid cap: capacity from the soil profile by the static formula "
+                       "(or a load test), lateral load by Annex C, pile steel, and the cap by IS 456 cl 34 with a truss-model tie check. "
+                       "Never chosen by the engine; needs the pile data of the design basis",
+               rules=("pile_data", "one_column")),
     # ------------------------------------------------------------------ columns
     MemberType("col.rc.tied", "column", "RC, tied", "Reinforced concrete", status="designed", shapes=("rect", "circle"),
                params=(_p("b", "Size along X (diameter of a circle)", "m", min=0.23, max=0.90,

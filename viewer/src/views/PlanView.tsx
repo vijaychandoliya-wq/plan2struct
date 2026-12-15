@@ -587,6 +587,7 @@ export function PlanView(props: Props) {
                       `${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m, D ${fmtInt(f.D)} mm`,
                       `bars ${f.bars_x} / ${f.bars_y}`,
                       ...(f.strap ? [`strap ${fmtInt(f.strap.b * 1000)} × ${fmtInt(f.strap.D)} mm${r?.R1 !== undefined ? `, R1 ${fmt(r.R1, 0)} kN, R2 ${fmt(r.R2, 0)} kN` : ''}`] : []),
+                      ...(f.detail?.piles ? [`${f.detail.piles.n} piles ${fmtInt(f.detail.piles.D)} mm × ${fmt(f.detail.piles.L, 1)} m, worst ${fmt(f.detail.piles.loads.R_max, 0)} of ${fmt(f.detail.piles.capacity.Qsafe, 0)} kN`] : []),
                       ...(f.pressure ? [`pressure ${fmt(f.pressure.q_min, 0)} to ${fmt(f.pressure.q_max, 0)} kN/m²${f.pressure.uniform ? ' (uniform)' : ''}`] : []),
                       `status: ${f.status}`,
                     ].join('\n');
@@ -596,6 +597,9 @@ export function PlanView(props: Props) {
                         <title>{tip}</title>
                         {outline.map((poly, i) => (
                           <path key={i} d={ring(poly)} fill={fill} fillOpacity={0.45} stroke={edge} strokeWidth={(selected ? 2.5 : 1) * px} />
+                        ))}
+                        {(f.detail?.piles?.layout ?? []).map((p, i) => (
+                          <circle key={`pile${i}`} cx={p.x} cy={Y(p.y)} r={p.D / 2000} fill="none" stroke={edge} strokeWidth={1 * px} strokeDasharray={`${3 * px} ${2 * px}`} />
                         ))}
                         {f.strap && (
                           <path d={ring(strapCorners(f.strap))} fill={fill} fillOpacity={0.25} stroke={edge}

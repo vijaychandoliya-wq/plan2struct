@@ -36,7 +36,7 @@
    "clause": ""
   },
   "pile_data": {
-   "text": "Piles need the capacity per pile or the soil layers (site pile data, phase G)",
+   "text": "Piles need the soil profile (basis pile_layers) or a tested capacity per pile (basis pile_capacity)",
    "clause": "IS 2911"
   },
   "circle": {
@@ -467,7 +467,7 @@
    "family": "footing",
    "label": "Piles and pile cap",
    "group": "Deep",
-   "status": "planned",
+   "status": "designed",
    "target": "designed",
    "phase": "G",
    "params": [
@@ -479,25 +479,76 @@
      "min": null,
      "max": null,
      "choices": [
-      "bored",
-      "driven_precast",
-      "under_reamed"
+      "bored"
      ],
-     "help": "",
+     "help": "bored cast in-situ (IS 2911 Part 1 Sec 2); driven and under-reamed piles are planned",
      "clause": "",
-     "status": "planned",
-     "phase": "G"
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "Dp",
+     "label": "Pile diameter",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 1200,
+     "choices": [],
+     "help": "auto: the cheapest of 400 to 1200 mm that carries the load",
+     "clause": "IS 2911 6.6",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "L",
+     "label": "Pile length",
+     "unit": "m",
+     "default": "auto",
+     "min": 3.0,
+     "max": 45.0,
+     "choices": [],
+     "help": "below the cap; auto: from the soil profile, 6 to 40 m. Needed when the capacity is a load-test value",
+     "clause": "IS 2911 Annex B",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "n",
+     "label": "Number of piles",
+     "unit": "-",
+     "default": "auto",
+     "min": 2,
+     "max": 6,
+     "choices": [],
+     "help": "auto: 2 to 6, the fewest that pass",
+     "clause": "IS 2911 6.7",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "D",
+     "label": "Cap depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 375,
+     "max": null,
+     "choices": [],
+     "help": "from shear, punching and bending; at least 300 mm above the pile tops",
+     "clause": "IS 456 cl 34.1.2, 34.2",
+     "status": "designed",
+     "phase": ""
     }
    ],
    "shapes": [],
    "codes": [
-    "IS 2911 (Part 1/Sec 2):2010",
-    "IS 456:2000 cl 34"
+    "IS 2911 (Part 1/Sec 2):2010 Annex B, C, 6.5 to 6.12",
+    "IS 456:2000 cl 34, 31.6"
    ],
    "analysis": "springs",
-   "summary": "Pile group with a cap",
+   "summary": "Two to six bored cast in-situ piles under one column with a rigid cap: capacity from the soil profile by the static formula (or a load test), lateral load by Annex C, pile steel, and the cap by IS 456 cl 34 with a truss-model tie check. Never chosen by the engine; needs the pile data of the design basis",
    "rules": [
-    "pile_data"
+    "pile_data",
+    "one_column"
    ]
   },
   {

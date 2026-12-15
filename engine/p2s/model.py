@@ -20,6 +20,8 @@ class DesignBasis:
     ks: float = 0.0                        # subgrade modulus of a 300 mm plate, kN/m3 (IS 2950 App. B); 0 = derived from the SBC and marked assumed
     soil_kind: str = "granular"            # granular | cohesive: how ks scales with the width of the foundation, and the IS 1904 settlement limits
     soil_springs: bool = False             # analyse the building on springs under the columns (from the footing sizes) instead of fixed bases
+    pile_layers: list = field(default_factory=list)   # soil profile for bored piles, top down from the pile cut-off level: {t m, kind granular|cohesive, c kPa, phi deg, gamma kN/m3, N, K, nh, k1}; see design/pile.py
+    pile_capacity: float = 0.0             # safe load of a tested pile, kN (IS 2911 Part 4); 0 = the static formula on pile_layers
     fck_beam: float = 25.0
     fck_column: float = 25.0
     fck_slab: float = 25.0

@@ -247,6 +247,8 @@ def foundation_plan(job, sched, folder):
                 sh.msp.add_lwpolyline([(px * MM, py * MM) for px, py in poly], close=True, dxfattribs={"layer": "S-FOOT"})
         else:
             _rect(sh.msp, x - hx, y - hy, x + hx, y + hy, "S-FOOT")
+        for p in ((f.get("detail") or {}).get("piles") or {}).get("layout", []) if f.get("type") == "fdn.pile.cap" else []:
+            sh.msp.add_circle((p["x"] * MM, p["y"] * MM), p["D"] / 2, dxfattribs={"layer": "S-FOOT"})        # the piles under the cap
         s = f.get("strap")
         if s:                 # the strap beam, drawn as its two edges between the pads
             dx, dy = s["x2"] - s["x1"], s["y2"] - s["y1"]
