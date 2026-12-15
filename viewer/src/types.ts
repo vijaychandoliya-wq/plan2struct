@@ -514,20 +514,37 @@ export interface SlabStrip {
   governing: { sag: string[]; hog: string[] };
 }
 
-/** A raft designed by the rigid method (phase G1): detail.raft of a fdn.raft.flat footing. */
+/** A raft (phases G1, G2): detail.raft of a fdn.raft.flat footing, by the rigid method or as a plate on springs. */
 export interface RaftStrip {
-  /** The coordinate of the column line the strip runs along (m), its width (m) and the columns on it. */
+  /** The coordinate of the column line the strip runs along (m), its width (m) and the columns on it. For the flexible
+   * method the width is the column strip (half the band) and `band` is the band between the mid-lines. */
   line: number;
   width: number;
   columns: string[];
   /** Largest sagging (bottom tension) and hogging (top tension) moment of the strip, kN·m. */
   Mpos: number;
   Mneg: number;
+  band?: [number, number];
   [extra: string]: unknown;
 }
 
+/** The plate-on-springs model of a flexible raft (phase G2). */
+export interface RaftPlate {
+  /** nodes along X and Y, and the element size (m) */
+  nodes: [number, number];
+  element: [number, number];
+  nu: number;
+  /** the column strip as a fraction of the band */
+  strip_fraction: number;
+  /** factored cases in which part of the raft lifted off the soil */
+  lifted_cases: number;
+  /** mm: the depth the rigid method found, for comparison */
+  rigid_D: number;
+}
+
 export interface RaftDetail {
-  method: 'rigid' | (string & {});
+  method: 'rigid' | 'flexible' | (string & {});
+  plate?: RaftPlate;
   /** m: how far the raft edge stands out from the outer column faces */
   projection: number;
   /** mm: effective depth in each direction */
@@ -539,6 +556,21 @@ export interface RaftDetail {
   bars: Record<'x' | 'y', { bottom: [number, number]; top: [number, number] }>;
   settlement: { average: number; max: number; limit: number; tilt: number; limit_tilt: number; ks: number; ks_plate: number; assumed: boolean };
   rigidity: { spacing: number; limit: number; lambda: number; rigid: boolean };
+}
+
+/** The soil side of a strip footing, a beam on Winkler springs (phase G2): detail.soil of a fdn.strip.column footing. */
+export interface StripSoil {
+  /** kN/m³ at the strip's width, and the plate value it came from (assumed when derived from the SBC) */
+  ks: number;
+  ks_plate: number;
+  assumed: boolean;
+  /** mm, DL+LL: the largest and smallest settlement under the columns, and the largest difference per metre between neighbours */
+  settlement_max: number;
+  settlement_min: number;
+  differential: number;
+  lam: number;
+  /** m: the largest column spacing */
+  spacing: number;
 }
 
 export interface Footing extends Typed {
@@ -575,7 +607,7 @@ export interface Footing extends Typed {
   /** Strap footing: R1, R2 (kN), e and l (m). Combined footing: the load each column delivers. */
   reactions?: Record<string, unknown>;
   /** Design detail by type: combined and strap footings carry their bars here, a raft carries `raft`. */
-  detail?: { raft?: RaftDetail; [extra: string]: unknown };
+  detail?: { raft?: RaftDetail; method?: string; soil?: StripSoil; length?: number; B0?: number; proj?: number; [extra: string]: unknown };
 }
 
 export interface ScwbJoint {

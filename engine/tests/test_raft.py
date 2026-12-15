@@ -175,11 +175,95 @@ def test_a_thin_fixed_raft_fails_punching_and_a_free_one_grows_to_pass():
     assert free["status"] == "ok" and free["D"] > 300.0 and free["D"] % 50 == 0
 
 
-def test_a_flexible_raft_is_flagged_and_not_failed():
+def test_a_flexible_raft_asked_to_be_rigid_is_flagged_and_not_failed():
     cols = [_col(i + 1, 9.0 * i, 0.0, 2000.0) for i in range(2)] + [_col(i + 3, 9.0 * i, 9.0, 2000.0) for i in range(2)]
-    r = _design(cols, DesignBasis(sbc=250.0, ks=3000.0), {"D": 300.0})
+    r = _design(cols, DesignBasis(sbc=250.0, ks=3000.0), {"D": 300.0, "method": "rigid"})
     rigid = next(c for c in r["checks"] if c["text"].startswith("rigid method"))
-    assert rigid["warn"] and not rigid["ok"] and "flexible" in rigid["text"]
+    assert rigid["warn"] and not rigid["ok"] and "flexible" in rigid["text"] and r["detail"]["raft"]["method"] == "rigid"
+
+
+# ------------------------------------------------------------------------------------------------ the flexible raft
+def _wide(P=900.0, L=12.0):
+    """Twelve columns, three rows of four, widely spaced: a flexible raft on this soil."""
+    return [_col(3 * 0 + 4 * j + i + 1, i * L, j * L, P + 150.0 * ((i + j) % 3)) for j in range(3) for i in range(4)]
+
+
+SOFT = DesignBasis(sbc=100.0, ks=12000.0)
+
+
+def test_auto_takes_the_plate_when_the_spacing_is_over_1_75_over_lambda_and_the_strips_when_it_is_not():
+    flexible = _design(_wide(), SOFT)
+    assert flexible["detail"]["raft"]["method"] == "flexible" and not flexible["detail"]["raft"]["rigidity"]["rigid"]
+    assert not any(c["text"].startswith("rigid method") for c in flexible["checks"])
+    chk = next(c for c in flexible["checks"] if c["text"].startswith("flexible raft"))
+    assert chk["ok"] and "spacing is over the limit" in chk["text"] and "plate on springs" in chk["text"]
+    close = _design(_grid3(1500.0, 5.0))
+    assert close["detail"]["raft"]["method"] == "rigid" and close["detail"]["raft"]["rigidity"]["rigid"]
+
+
+def test_the_method_can_be_forced_either_way():
+    cols = _grid3(1500.0, 5.0)
+    forced = _design(cols, fixed={"method": "flexible"})
+    assert forced["detail"]["raft"]["method"] == "flexible" and forced["status"] == "ok"
+    assert "the rigid criteria are met but `method` is flexible" in next(c["text"] for c in forced["checks"] if c["text"].startswith("flexible raft"))
+    back = _design(_wide(), SOFT, {"method": "rigid"})
+    assert back["detail"]["raft"]["method"] == "rigid"
+    assert any(c["text"].startswith("rigid method") and c["warn"] for c in back["checks"])
+
+
+def test_the_plate_shows_the_column_moments_the_rigid_method_misses_on_a_flexible_raft():
+    rigid = _design(_wide(), SOFT, {"method": "rigid"})
+    plate = _design(_wide(), SOFT, {"method": "flexible"})
+    # the rigid method puts the pressure under the raft evenly, so under the columns it finds almost no bottom steel moment;
+    # the plate puts the pressure under the columns and its Wood-Armer moment there is large
+    assert plate["detail"]["raft"]["steel"]["x"]["Mbot"] > 10 * max(rigid["detail"]["raft"]["steel"]["x"]["Mbot"], 1.0)
+    assert plate["detail"]["raft"]["steel"]["x"]["Mtop"] < rigid["detail"]["raft"]["steel"]["x"]["Mtop"]       # and less hogging between them
+
+
+def test_the_plate_governs_bearing_and_settlement_and_says_so():
+    r = _design(_wide(), SOFT)
+    texts = " ".join(c["text"] for c in r["checks"])
+    for part in ("plate on Winkler springs", "worst point", "between adjacent columns", "Wood-Armer", "one-way shear along X", "punching"):
+        assert part in texts
+    st = r["detail"]["raft"]["settlement"]
+    assert st["max"] > st["average"] > 0 and st["tilt"] > 0
+    pl = r["detail"]["raft"]["plate"]
+    assert pl["nodes"][0] > 10 and pl["rigid_D"] > 0 and pl["nu"] == rf.NU_CONCRETE
+    assert r["pressure"]["q_max"] > r["pressure"]["q_min"] >= 0
+
+
+def test_the_plate_soil_carries_every_factored_and_service_case_exactly():
+    cols = _wide()
+    ld = rf.Loads(cols)
+    plan = rf.Plan(-0.7, -0.7, 36.7, 24.7)
+    fl = rf.FlexRaft(SOFT, ld, plan, 700.0)
+    for case in list(rf._factored(ld, plan)) + list(rf._service_columns(ld, plan)):
+        r = fl.solve(case)
+        assert float((r["q"].ravel() * fl.plate.trib).sum()) == pytest.approx(float(np.sum(case["P"])), rel=1e-6)
+        assert (r["q"] >= 0).all()
+
+
+def test_the_plate_design_is_symmetric_for_a_symmetric_raft():
+    cols = [_col(i + 1, x, y, 1200.0) for i, (x, y) in enumerate([(0, 0), (12, 0), (0, 12), (12, 12)])]
+    r = _design(cols, SOFT, {"method": "flexible"})
+    st = r["detail"]["raft"]["steel"]
+    assert st["x"]["Mbot"] == pytest.approx(st["y"]["Mbot"], rel=2e-2) and st["x"]["Mtop"] == pytest.approx(st["y"]["Mtop"], rel=2e-2)
+
+
+def test_a_thin_fixed_flexible_raft_fails_and_a_free_one_grows_to_pass():
+    cols = _wide(2000.0)
+    thin = _design(cols, SOFT, {"method": "flexible", "D": 300.0})
+    assert thin["D"] == 300.0 and thin["status"] == "fail"
+    free = _design(cols, SOFT, {"method": "flexible"})
+    assert free["status"] == "ok" and free["D"] > 300.0 and free["D"] % 50 == 0
+
+
+def test_the_projection_of_a_flexible_raft_grows_until_the_plate_bears():
+    cols = _wide(3000.0)
+    r = _design(cols, DesignBasis(sbc=90.0, ks=10800.0), {"method": "flexible"})
+    assert r["detail"]["raft"]["projection"] > 0.3 and r["pressure"]["q_max"] <= 90.0 + 1e-6
+    short = _design(cols, DesignBasis(sbc=90.0, ks=10800.0), {"method": "flexible", "proj": 0.3})
+    assert short["status"] == "fail" and any("max soil pressure" in c["text"] and not c["ok"] for c in short["checks"])
 
 
 def test_a_raft_needs_two_columns_and_a_group_failing_returns_the_reason():
@@ -231,7 +315,7 @@ def test_the_sample_on_one_raft_converges_and_every_member_passes(raft_job):
     (f,) = r["footings"]
     assert f["id"] == "RF1" and f["type"] == "fdn.raft.flat" and f["status"] == "ok" and len(f["columns"]) == 24
     assert f["shape"]["kind"] == "raft" and f["classification"]["columns"] == 24
-    assert set(f["params"]) == {"D", "proj"} and f["params"]["D"]["mode"] == "auto"
+    assert set(f["params"]) == {"D", "proj", "method"} and f["params"]["D"]["mode"] == "auto" and f["params"]["method"]["mode"] == "auto"
     assert f["type_source"] == "user"
 
 

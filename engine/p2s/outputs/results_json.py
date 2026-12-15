@@ -255,9 +255,13 @@ def _footings(job):
         elif kind == "fdn.combined.rect":
             r["shape"] = {"kind": "combined", "outline": outlines[0], "Bx": f["Bx"], "By": f["By"], "D": f["D"]}
             r["params"] = _params(fixed, Bx=f["Bx"], By=f["By"], D=f["D"])
+        elif kind == "fdn.strip.column":
+            ax = f["detail"]["axis"]
+            r["shape"] = {"kind": "strip", "outline": outlines[0], "length": f["detail"]["length"], "B": f["detail"]["B0"], "D": f["D"]}
+            r["params"] = _params(fixed, B=f["detail"]["B0"], D=f["D"], proj=f["detail"]["proj"])
         elif kind == "fdn.raft.flat":
             r["shape"] = {"kind": "raft", "outline": outlines[0], "Bx": f["Bx"], "By": f["By"], "D": f["D"]}
-            r["params"] = _params(fixed, D=f["D"], proj=f["detail"]["raft"]["projection"])
+            r["params"] = _params(fixed, D=f["D"], proj=f["detail"]["raft"]["projection"], method=f["detail"]["raft"]["method"])
         elif kind == "fdn.combined.trapezoidal":
             r["shape"] = {"kind": "trapezoid", "outline": outlines[0], "D": f["D"]}
             r["params"] = _params(fixed, D=f["D"])

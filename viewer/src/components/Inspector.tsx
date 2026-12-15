@@ -468,14 +468,33 @@ function raftRows(f: Footing): [ReactNode, ReactNode][] {
   if (!r) return [];
   const bars = (b: [number, number] | undefined) => (b ? `${b[0]} @ ${fmtInt(b[1])}` : '–');
   const s = r.settlement;
+  const flexible = r.method === 'flexible';
   return [
-    ['Method', `Rigid (conventional, IS 2950): linear soil pressure, strips between the column lines as free beams; projection ${fmt(r.projection, 2)} m`],
+    ['Method', flexible
+      ? `Flexible (IS 2950 cl 5.2): a plate on compression-only Winkler springs, Wood-Armer moments over the column strips; projection ${fmt(r.projection, 2)} m`
+      : `Rigid (conventional, IS 2950): linear soil pressure, strips between the column lines as free beams; projection ${fmt(r.projection, 2)} m`],
+    ...(flexible && r.plate
+      ? ([['Plate model', `${r.plate.nodes[0] - 1} × ${r.plate.nodes[1] - 1} elements of ${fmt(r.plate.element[0], 2)} × ${fmt(r.plate.element[1], 2)} m, ν ${fmt(r.plate.nu, 1)}; the rigid method gave ${fmtInt(r.plate.rigid_D)} mm${r.plate.lifted_cases ? `; the soil lifted in ${r.plate.lifted_cases} factored case${r.plate.lifted_cases === 1 ? '' : 's'}` : ''}`]] as [ReactNode, ReactNode][])
+      : []),
     ['Effective depth d (X, Y)', `${fmtInt(r.d.x)}, ${fmtInt(r.d.y)} mm`],
     ['Steel along X', `bottom ${bars(r.bars.x?.bottom)}, top ${bars(r.bars.x?.top)} (M ${fmt(r.steel.x.Mbot, 0)} / ${fmt(r.steel.x.Mtop, 0)} kN·m per m)`],
     ['Steel along Y', `bottom ${bars(r.bars.y?.bottom)}, top ${bars(r.bars.y?.top)} (M ${fmt(r.steel.y.Mbot, 0)} / ${fmt(r.steel.y.Mtop, 0)} kN·m per m)`],
     ['Settlement', `${fmt(s.average, 1)} mm average, ${fmt(s.max, 1)} mm largest (limit ${fmt(s.limit, 0)} mm, IS 1904)${s.assumed ? ' · soil data assumed' : ''}`],
     ['Subgrade modulus ks', `${fmtInt(s.ks)} kN/m³ at this width (plate value ${fmtInt(s.ks_plate)}${s.assumed ? ', derived from the SBC' : ''})`],
     ['Rigidity', `${r.rigidity.rigid ? 'rigid' : 'flexible'}: largest column spacing ${fmt(r.rigidity.spacing, 2)} m against 1.75/λ = ${fmt(r.rigidity.limit, 2)} m`],
+  ];
+}
+
+/** A strip footing is a beam on Winkler springs: it states the soil it assumed and the settlement that beam gives. */
+function stripRows(f: Footing): [ReactNode, ReactNode][] {
+  const s = f.detail?.soil;
+  if (!s || f.detail?.method !== 'springs') return [];
+  return [
+    ['Method', 'Beam on compression-only Winkler springs (IS 2950): the soil pressure peaks under the columns; forces change with the strip depth'],
+    ['Strip width, length', `${fmt(f.detail?.B0 ?? f.By, 2)} m, ${fmt(f.detail?.length ?? f.Bx, 2)} m`],
+    ['Subgrade modulus ks', `${fmtInt(s.ks)} kN/m³ at this width (plate value ${fmtInt(s.ks_plate)}${s.assumed ? ', derived from the SBC · soil data assumed' : ''})`],
+    ['Settlement', `${fmt(s.settlement_min, 1)} to ${fmt(s.settlement_max, 1)} mm under the columns; ${fmt(s.differential * 1000, 2)} mm per m between neighbours`],
+    ['Relative stiffness', `λ ${fmt(s.lam, 3)} /m; largest column spacing ${fmt(s.spacing, 2)} m against 1.75/λ = ${fmt(s.lam > 0 ? 1.75 / s.lam : 0, 2)} m`],
   ];
 }
 
@@ -502,6 +521,7 @@ function FootingPanel({ f, onSelect }: { f: Footing; onSelect: (s: Selection) =>
               : []),
             ...footingReactionRows(f),
             ...raftRows(f),
+            ...stripRows(f),
             ...(f.pressure
               ? ([['Soil pressure (DL+LL)', f.pressure.uniform
                   ? `${fmt(f.pressure.q_max, 1)} kN/m², uniform`

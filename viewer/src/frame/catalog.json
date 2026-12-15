@@ -322,16 +322,58 @@
    "family": "footing",
    "label": "Strip under a column line",
    "group": "Strip",
-   "status": "planned",
+   "status": "designed",
    "target": "designed",
    "phase": "G",
-   "params": [],
+   "params": [
+    {
+     "name": "B",
+     "label": "Width",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.6,
+     "max": 4.0,
+     "choices": [],
+     "help": "width of the strip across the column line; grown from the load until the soil pressure of the beam on springs is within the SBC",
+     "clause": "IS 456 cl 34.1, IS 2950 cl 5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "D",
+     "label": "Depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 2000,
+     "choices": [],
+     "help": "from the beam's shear, flexure and punching, with the forces of the beam on springs (they change with the depth)",
+     "clause": "IS 456 cl 34.2, 40",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "proj",
+     "label": "Projection beyond the end columns",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.15,
+     "max": 3.0,
+     "choices": [],
+     "help": "how far the strip runs past the faces of its outer columns",
+     "clause": "IS 456 cl 34.1.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
    "shapes": [],
    "codes": [
-    "IS 456:2000 cl 34"
+    "IS 456:2000 cl 34, 31.6, 40",
+    "IS 2950 (Part 1):1981 App. B, C",
+    "IS 1904:1986 Table 1"
    ],
    "analysis": "springs",
-   "summary": "Continuous footing under closely spaced columns, on springs",
+   "summary": "Continuous footing under a line of columns, analysed as a beam on Winkler springs (soil pressure peaks under the columns, no tension in the soil); settlement against IS 1904. The engine picks it for three or more overlapping footings in a line",
    "rules": [
     "two_or_more_columns"
    ]
@@ -355,6 +397,23 @@
      "choices": [],
      "help": "from punching, one-way shear and bending; the engine grows it in 50 mm steps up to 1.5 m",
      "clause": "IS 456 cl 31.6, 40, 34.2",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "method",
+     "label": "Method",
+     "unit": "-",
+     "default": "auto",
+     "min": null,
+     "max": null,
+     "choices": [
+      "auto",
+      "rigid",
+      "flexible"
+     ],
+     "help": "rigid (conventional strips) or flexible (plate on Winkler springs, Wood-Armer); auto takes the plate when the column spacing is over 1.75 / lambda",
+     "clause": "IS 2950 cl 5.1, 5.2, App. C",
      "status": "designed",
      "phase": ""
     },

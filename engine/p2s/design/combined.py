@@ -34,6 +34,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..codes import is456
+from . import bef as bm
+from . import soil
 from .common import BAR_AREA, ceil_to, choose_bars, floor_to, slab_bars
 
 SELF_WEIGHT = 1.10        # footing and backfill, as a factor on the column load (as the pads)
@@ -48,8 +50,8 @@ STRAP_MAX_OFFSET = 1.5   # m, column 1 centre to the plot line: beyond this a pa
 STRAP_ASPECT = 2.0        # exterior pad: long side at most this times the short side along the strap (practice)
 STRAP_B_MIN = 0.30        # m
 STRAP_D_RATIO = 10        # strap depth about l / 10 (practice, between l/8 and l/12)
-KS_PER_SBC = 40.0         # subgrade modulus ks = 40 x SBC (kN/m3 per kN/m2), a rough Bowles value (VERIFY)
 RIGID_LAMBDA = 1.75       # IS 2950 App. C: rigid when the column spacing is under 1.75 / lambda
+BEF_ELEMENT = 0.1         # m: longest element of the beam on springs (strip footings)
 
 
 @dataclass
@@ -262,6 +264,13 @@ def _bearing(plan: Strip, cols, cases, sbc: float):
 
 
 # ------------------------------------------------------------------------------------------ strip forces
+def _grid_beam(plan: Strip, s_loc, a_loc) -> np.ndarray:
+    """The positions the forces of a footing on springs are read at: the finite element nodes and the column faces
+    (the shear is interpolated between them, a straight line over 0.1 m)."""
+    pts = np.concatenate([bm.mesh(plan.L, s_loc, BEF_ELEMENT), s_loc - a_loc / 2, s_loc + a_loc / 2])
+    return np.unique(np.round(np.clip(pts, 0.0, plan.L), 6))
+
+
 def _grid(plan: Strip, s_loc, a_loc) -> np.ndarray:
     n = max(int(math.ceil(plan.L / 0.02)), 50) + 1
     pts = [np.linspace(0.0, plan.L, n), s_loc, s_loc - a_loc / 2, s_loc + a_loc / 2]
@@ -324,13 +333,15 @@ def _diagram(plan: Strip, grid, s_loc, Pu, couples):
 class Envelope:
     """Extremes of the strip's shear force and bending moment over every factored case."""
 
-    def __init__(self, plan: Strip, cols, fcases):
+    def __init__(self, plan: Strip, cols, fcases, soil_beam: dict | None = None):
+        """soil_beam {"EI": kN.m2, "ks": kN/m3} replaces the rigid-footing soil pressure by a beam on Winkler springs
+        (strip footings): the forces then depend on the footing's own stiffness."""
         self.plan = plan
         s, _, a, c, ma, _ = _axes(cols, plan.axis)
         self.s_loc = s - plan.s0
         self.a = a
         self.c = c
-        self.grid = g = _grid(plan, self.s_loc, a)
+        self.grid = g = _grid(plan, self.s_loc, a) if soil_beam is None else _grid_beam(plan, self.s_loc, a)
         n = len(g)
         self.Mpos = np.full(n, -np.inf)
         self.Mneg = np.full(n, np.inf)
@@ -339,12 +350,20 @@ class Envelope:
         self.skipped = 0
         self.punch = [[] for _ in cols]       # (Pu, soil pressure at the column) over the cases
         self._V = []                          # (V before, V after) of every case, for the shear read at d
+        self.lifted = 0
+        if soil_beam is not None:
+            self.beam = bm.BeamOnSprings(bm.mesh(plan.L, self.s_loc, BEF_ELEMENT), soil_beam["EI"], soil_beam["ks"] * plan.B0)
+            self._ks = soil_beam["ks"]
+            self._col_nodes = np.array([int(np.argmin(np.abs(self.beam.x - u))) for u in self.s_loc])
         for fc in fcases:
             Pu = fc["P"]
             if Pu.sum() <= 1e-9:
                 continue
             for sg in (1.0, -1.0):
-                dg = _diagram(plan, g, self.s_loc, Pu, sg * fc[ma])
+                if soil_beam is not None:
+                    dg = self._diagram_beam(g, Pu, sg * fc[ma])
+                else:
+                    dg = _diagram(plan, g, self.s_loc, Pu, sg * fc[ma])
                 if dg is None:
                     self.skipped += 1
                     continue
@@ -356,6 +375,20 @@ class Envelope:
                 for i, u in enumerate(self.s_loc):
                     self.punch[i].append((float(Pu[i]), float(np.interp(u, g, q))))
                     self.Pu_max[i] = max(self.Pu_max[i], float(Pu[i]))
+
+    def _diagram_beam(self, g, Pu, couples):
+        """The same (Vb, Va, Mb, Ma, q) as _diagram, from the beam on springs (the soil takes no tension)."""
+        P = np.zeros(len(self.beam.x))
+        C = np.zeros(len(self.beam.x))
+        P[self._col_nodes] = Pu
+        C[self._col_nodes] = couples
+        sol = self.beam.solve(P, C)
+        if sol["lifted"]:
+            self.lifted += 1
+        f = self.beam.field(sol, g)
+        e = np.clip(np.searchsorted(self.beam.x, g, side="right") - 1, 0, self.beam.ne - 1)
+        q = np.where(sol["on"][e] > 0, self._ks * np.maximum(f["w"], 0.0), 0.0)
+        return f["V_before"], f["V_after"], f["M_before"], f["M_after"], q
 
     @property
     def sag(self) -> float:
@@ -446,8 +479,8 @@ def rect_would_cross(cols, plot, axis=None) -> tuple[bool, float]:
 
 
 def design_combined(basis, cols, kind: str, fixed: dict, plot, ident: str, reason: str = "") -> dict:
-    """Design a footing under the collinear columns `cols`: kind 'rect' or 'trap'. Returns the footing
-    record (see design/footings.py for the keys)."""
+    """Design a footing under the collinear columns `cols`: kind 'rect', 'trap', or 'strip' (a rectangle on a beam on Winkler
+    springs instead of the rigid-footing statics). Returns the footing record (see design/footings.py for the keys)."""
     sbc, cover = basis.sbc, basis.cover_footing
     axis = _collinear(cols)
     if axis is None:
@@ -464,9 +497,10 @@ def design_combined(basis, cols, kind: str, fixed: dict, plot, ident: str, reaso
     sr = float((P1 * s).sum() / Pt)
     tr = float((P1 * t).sum() / Pt)
     (lo, hi), (tlo, thi) = plan_limits(plot, axis)
-    h_req = float(max(abs(s - sr) + a / 2 + MIN_PROJ))
+    proj = float(fixed.get("proj", MIN_PROJ)) if kind == "strip" else MIN_PROJ
+    h_req = float(max(abs(s - sr) + a / 2 + proj))
     fixed_L = fixed.get("Bx" if axis == "x" else "By")
-    fixed_B = fixed.get("By" if axis == "x" else "Bx")
+    fixed_B = fixed.get("B") if kind == "strip" else fixed.get("By" if axis == "x" else "Bx")
     cmax = float(c.max())
     Bmin = max(cmax + 2 * MIN_PROJ, 0.6)
 
@@ -476,7 +510,7 @@ def design_combined(basis, cols, kind: str, fixed: dict, plot, ident: str, reaso
         return tr
 
     # ---- plan shape and size
-    if kind == "rect":
+    if kind in ("rect", "strip"):
         L = fixed_L if fixed_L else ceil_to(2 * h_req, 0.1)
         B = fixed_B if fixed_B else max(ceil_to(SELF_WEIGHT * Pt / (sbc * L), 0.1), Bmin)
         mk = lambda L_, B_: Strip(axis, sr - L_ / 2, L_, centre_t(B_), B_, B_)
@@ -521,6 +555,8 @@ def design_combined(basis, cols, kind: str, fixed: dict, plot, ident: str, reaso
         plan = mk(A_cur)
 
     def valid(pl):
+        if kind == "strip":
+            return pl.Bmax <= MAX_COMBINED_B + 1e-9
         if kind != "trap":
             return True
         return min(pl.B0, pl.B1) >= Bn_min - 1e-9 and pl.Bmax <= MAX_COMBINED_B + 1e-9
@@ -531,7 +567,7 @@ def design_combined(basis, cols, kind: str, fixed: dict, plot, ident: str, reaso
         worst, ok, uplift, ex = _bearing(plan, cols, sc, sbc)
         if (ok or uplift) and valid(plan):
             break
-        if kind == "rect":
+        if kind in ("rect", "strip"):
             Bn = plan.B0 + 0.1
             Ln = plan.L + 0.2
             can_B = grow_B and Bn <= MAX_COMBINED_B + 1e-9
@@ -560,10 +596,38 @@ def design_combined(basis, cols, kind: str, fixed: dict, plot, ident: str, reaso
 
     # ---- factored forces
     fcs = factored_cases(cols)
-    env = Envelope(plan, cols, fcs)
     D0 = fixed.get("D", float(basis.footing_thickness_min * 1000))
-    res = _strip_depth(basis, plan, cols, env, D0, "D" in fixed)
-    D = res["D"]
+    sb = None
+    if kind == "strip":
+        # a beam on Winkler springs: the forces depend on the footing's own stiffness, so the depth loop makes its own
+        # envelope for every depth, and the width grows until the peak soil pressure of every service case is within the SBC
+        Ec = is456.ec(basis.fck_footing) * 1e3
+        spacing = float(np.diff(np.sort(s)).max()) if len(s) > 1 else 1.0
+
+        def sbeam(pl, D_):
+            return {"EI": Ec * pl.B0 * (D_ / 1000) ** 3 / 12, "ks": soil.ks_for(basis, pl.B0), "D": D_ / 1000}
+        D_guess = float(fixed.get("D", min(max(D0, ceil_to(spacing * 200, 50)), 900.0)))   # about a fifth of the spacing, for the first bearing
+        for _ in range(60):
+            for _ in range(40):                      # the width: grow until the peak pressure of every service case is within the SBC
+                sb = _bearing_beam(basis, plan, cols, sc, sbeam(plan, D_guess), sbc)
+                if sb["ok"] or sb["uplift"] or not grow_B or plan.B0 + 0.1 > MAX_COMBINED_B + 1e-9:
+                    break
+                B = round(plan.B0 + 0.1, 2)
+                plan = mk(L, B)
+            fn = lambda D_, pl=plan: Envelope(pl, cols, fcs, sbeam(pl, D_))
+            res = _strip_depth(basis, plan, cols, fn, D0, "D" in fixed)
+            D = res["D"]
+            sb = _bearing_beam(basis, plan, cols, sc, sbeam(plan, D), sbc)
+            if sb["ok"] or sb["uplift"] or not grow_B or plan.B0 + 0.1 > MAX_COMBINED_B + 1e-9 or abs(D - D_guess) < 1e-9:
+                break
+            D_guess = D                              # the stiffness changed: bearing again at the depth the design found
+        worst, ok, uplift = sb["worst"], sb["ok"], sb["uplift"]
+        unsized = not ok and not uplift
+        env = res["env"]
+    else:
+        env = Envelope(plan, cols, fcs)
+        res = _strip_depth(basis, plan, cols, env, D0, "D" in fixed)
+        D = res["D"]
 
     # ---- checks
     checks = []
@@ -571,15 +635,18 @@ def design_combined(basis, cols, kind: str, fixed: dict, plot, ident: str, reaso
     cx, cy = plan.centroid_xy()
     resultant = (sr, tr) if axis == "x" else (tr, sr)
     off = math.hypot(cx - resultant[0], cy - resultant[1])
-    shape_txt = (f"rectangle {plan.L:.2f} x {plan.B0:.2f} m" if kind == "rect"
+    shape_txt = (f"rectangle {plan.L:.2f} x {plan.B0:.2f} m" if kind in ("rect", "strip")
                  else f"trapezoid {plan.L:.2f} m long, {plan.B0:.2f} to {plan.B1:.2f} m wide")
-    uniform = off < 1e-6
-    checks.append({"ok": worst <= 1.0 and not uplift, "text": f"max soil pressure {worst * 100:.0f} % of allowable (SBC {sbc:.0f} kN/m2; "
-                   f"seismic +25 % on effective area; {len(cols)} columns {', '.join(col.id for col in cols)}; {shape_txt})"})
-    checks.append({"ok": uniform, "text": f"soil pressure under DL+LL {q_axial:.0f} kN/m2, "
-                   f"{'uniform: the load resultant is on the footing centroid' if uniform else f'not uniform: resultant {off * 1000:.0f} mm off the centroid'}"})
+    uniform = off < 1e-6 and kind != "strip"
+    if kind == "strip":
+        checks += _soil_checks(basis, plan, cols, sb, worst, uplift, shape_txt, D, sbc)
+    else:
+        checks.append({"ok": worst <= 1.0 and not uplift, "text": f"max soil pressure {worst * 100:.0f} % of allowable (SBC {sbc:.0f} kN/m2; "
+                       f"seismic +25 % on effective area; {len(cols)} columns {', '.join(col.id for col in cols)}; {shape_txt})"})
+        checks.append({"ok": uniform, "text": f"soil pressure under DL+LL {q_axial:.0f} kN/m2, "
+                       f"{'uniform: the load resultant is on the footing centroid' if uniform else f'not uniform: resultant {off * 1000:.0f} mm off the centroid'}"})
     checks += res["checks"]
-    lam_chk = _rigid_check(basis, plan, cols, D, sbc)
+    lam_chk = None if kind == "strip" else _rigid_check(basis, plan, cols, D, sbc)
     if lam_chk:
         checks.append(lam_chk)
     if crosses:
@@ -606,20 +673,89 @@ def design_combined(basis, cols, kind: str, fixed: dict, plot, ident: str, reaso
     cross_txt = f"{bars['bands'][0]['dia']} @ {bars['bands'][0]['spacing']:.0f} in column bands" if bars["bands"] else "-"
     legacy = _legacy_bars(plan, bars, basis.cover_footing)
     rec = {
-        "id": ident, "column": cols[0].id, "columns": [col.id for col in cols], "type": f"fdn.combined.{'rect' if kind == 'rect' else 'trapezoidal'}",
+        "id": ident, "column": cols[0].id, "columns": [col.id for col in cols],
+        "type": "fdn.strip.column" if kind == "strip" else f"fdn.combined.{'rect' if kind == 'rect' else 'trapezoidal'}",
         "x": cx, "y": cy, "Bx": Bx_, "By": By_, "D": D, "P_service": Pt, "Pu": Pu, "qu": env.qu,
         "ast_x": res["ast_long"] if axis == "x" else res["ast_trans"], "ast_y": res["ast_trans"] if axis == "x" else res["ast_long"],
         "bars_x": long_txt if axis == "x" else cross_txt, "bars_y": cross_txt if axis == "x" else long_txt,
         "bars": legacy, "checks": checks, "status": status, "combined_with": [], "uplift": bool(uplift), "unsized": bool(unsized),
         "outlines": [poly], "strap": None,
-        "pressure": {"q_max": q_axial, "q_min": q_axial if uniform else _qmin_axial(plan, cols, P1), "uniform": uniform, "combo": "DL+LL"},
+        "pressure": ({"q_max": sb["q_max"], "q_min": sb["q_min"], "uniform": False, "combo": "DL+LL"} if kind == "strip" else
+                     {"q_max": q_axial, "q_min": q_axial if uniform else _qmin_axial(plan, cols, P1), "uniform": uniform, "combo": "DL+LL"}),
         "reactions": {"columns": [{"id": col.id, "P_service": float(p)} for col, p in zip(cols, P1)], "resultant": list(resultant)},
         "detail": {"axis": axis, "length": plan.L, "B0": plan.B0, "B1": plan.B1, "bars": bars, "Mu_sag": env.sag, "Mu_hog": env.hog,
-                   "d": res["d"]},
+                   "d": res["d"], **({"method": "springs", "soil": sb["soil"], "proj": proj if "proj" in fixed else
+                                                          round(max((plan.L - (float(s.max()) - float(s.min())) - float(a[0] + a[-1]) / 2) / 2, 0.0), 3)}
+                                                         if kind == "strip" else {})},
         "quantities": _quantities([poly], D, None),
         "reason": reason, "kind": kind,
     }
     return rec
+
+
+def _bearing_beam(basis, plan: Strip, cols, cases, sbeam: dict, sbc: float) -> dict:
+    """Service cases on the beam on springs: the peak soil pressure against the allowable of each case (seismic +25 %), the
+    settlement of DL+LL and its differential between adjacent columns. Self weight and backfill are the 1.10 on the column
+    loads, as for the pads."""
+    s_loc = _axes(cols, plan.axis)[0] - plan.s0
+    ma = _axes(cols, plan.axis)[4]
+    beam = bm.BeamOnSprings(bm.mesh(plan.L, s_loc, BEF_ELEMENT), sbeam["EI"], sbeam["ks"] * plan.B0)
+    nodes = np.array([int(np.argmin(np.abs(beam.x - u))) for u in s_loc])
+    ks = sbeam["ks"]
+    worst, ok, uplift = 0.0, True, False
+    out = {"q_max": 0.0, "q_min": 0.0, "w": None}
+    for c in cases:
+        P = SELF_WEIGHT * c["P"]
+        if float(P.sum()) <= 0:
+            uplift = True
+            continue
+        for sg in ((1.0,) if not c["seis"] and not np.any(c[ma]) else (1.0, -1.0)):
+            Pn, Cn = np.zeros(len(beam.x)), np.zeros(len(beam.x))
+            Pn[nodes] = P
+            Cn[nodes] = sg * c[ma]
+            sol = beam.solve(Pn, Cn)
+            q = ks * np.maximum(sol["w"], 0.0)
+            ratio = float(q.max()) / (sbc * c["inc"])
+            worst = max(worst, ratio)
+            if ratio > 1.0 + 1e-9:
+                ok = False
+            if c["name"] == "DL+LL" and sg == 1.0:
+                out.update(q_max=float(q.max()), q_min=float(q.min()), w=sol["w"], lifted=sol["lifted"])
+    w = out["w"]
+    wc = w[nodes] if w is not None else np.zeros(len(nodes))
+    order = np.argsort(s_loc)
+    sp_ = np.diff(s_loc[order])
+    diff = float(np.max(np.abs(np.diff(wc[order])) / np.maximum(sp_, 1e-9))) if len(wc) > 1 else 0.0
+    Ec = is456.ec(basis.fck_footing) * 1e3
+    out.update(worst=worst, ok=ok and worst > 0, uplift=uplift, soil={
+        "ks": ks, "ks_plate": soil.plate_ks(basis)[0], "assumed": soil.plate_ks(basis)[1],
+        "settlement_max": float(1000 * wc.max()) if len(wc) else 0.0, "settlement_min": float(1000 * wc.min()) if len(wc) else 0.0,
+        "differential": diff, "lam": soil.lam(ks, Ec, sbeam["D"]),
+        "spacing": float(np.diff(np.sort(s_loc)).max()) if len(s_loc) > 1 else 0.0})
+    return out
+
+
+def _soil_checks(basis, plan: Strip, cols, sb: dict, worst: float, uplift: bool, shape_txt: str, D: float, sbc: float) -> list:
+    """The checks a footing on springs adds: peak pressure, settlement, differential settlement, assumed soil data and the
+    relative stiffness (a short, stiff footing would have been rigid and the statics would have agreed)."""
+    so = sb["soil"]
+    lim = soil.limits(basis)
+    out = [{"ok": worst <= 1.0 and not uplift, "text": f"max soil pressure {worst * 100:.0f} % of allowable (SBC {sbc:.0f} kN/m2; beam on Winkler springs, "
+                                                       f"ks = {so['ks']:.0f} kN/m3 for {plan.B0:.1f} m wide, no tension in the soil; seismic +25 %; "
+                                                       f"{len(cols)} columns {', '.join(col.id for col in cols)}; {shape_txt})"},
+           {"ok": True, "text": f"soil pressure under DL+LL {sb['q_min']:.0f} to {sb['q_max']:.0f} kN/m2 (peaks under the columns)"},
+           {"ok": so["settlement_max"] <= lim["max"], "text": f"settlement {so['settlement_max']:.0f} mm at the worst column (Winkler, from the beam on springs) "
+                                                              f"vs {lim['max']:.0f} mm for {lim['label']} (IS 1904 Table 1, VERIFY)"},
+           {"ok": so["differential"] <= lim["diff"], "text": f"differential settlement {so['differential'] * 1000:.2f} mm per m between adjacent columns vs "
+                                                             f"{lim['diff'] * 1000:.2f} mm per m (IS 1904 Table 1, VERIFY)"}]
+    if so["assumed"]:
+        out.append({"ok": True, "warn": True, "text": f"assumed soil data: ks of a 300 mm plate taken as {so['ks_plate']:.0f} kN/m3 = {soil.KS_PER_SBC:g} x SBC; "
+                                                    "give the plate-load value of the geotechnical report in the design basis (ks)"})
+    sp_ = so["spacing"]
+    lim_sp = RIGID_LAMBDA / so["lam"] if so["lam"] > 0 else math.inf
+    out.append({"ok": True, "text": f"relative stiffness: lambda {so['lam']:.3f}/m, largest column spacing {sp_:.2f} m against 1.75/lambda = {lim_sp:.2f} m "
+                                    f"({'the footing is rigid; the statics of a combined footing would agree' if sp_ <= lim_sp else 'flexible: the beam on springs governs'}; IS 2950 App. C)"})
+    return out
 
 
 def _qmin_axial(plan, cols, P1):
@@ -647,20 +783,21 @@ def _legacy_bars(plan: Strip, bars: dict, cover: float) -> dict:
 
 
 def _rigid_check(basis, plan: Strip, cols, D: float, sbc: float):
-    """IS 2950 App. C: the rigid-footing statics hold when the column spacing is under 1.75 / lambda."""
+    """IS 2950 App. C: the rigid-footing statics hold when the column spacing is under 1.75 / lambda. ks is the plate value of
+    the design basis scaled to the footing's width (design/soil.py), the same the strip footing and the raft use."""
     s, _, _, _, _, _ = _axes(cols, plan.axis)
     if len(s) < 2:
         return None
     sp = float(np.diff(np.sort(s)).max())
     Ec = is456.ec(basis.fck_footing) * 1e3            # kN/m2
     Bm = (plan.B0 + plan.B1) / 2
-    I = Bm * (D / 1000) ** 3 / 12
-    ks = KS_PER_SBC * sbc
-    lam = (ks * Bm / (4 * Ec * I)) ** 0.25
+    ks = soil.ks_for(basis, Bm)
+    lam = soil.lam(ks, Ec, D / 1000)
     lim = RIGID_LAMBDA / lam
     return {"ok": sp <= lim, "warn": sp > lim,
-            "text": f"rigid footing assumed: column spacing {sp:.2f} m vs 1.75/lambda = {lim:.2f} m (ks = 40 x SBC, IS 2950 App. C)"
-                    + ("" if sp <= lim else "; a beam on elastic springs would be more exact (phase G)")}
+            "text": f"rigid footing assumed: column spacing {sp:.2f} m vs 1.75/lambda = {lim:.2f} m (ks = {ks:.0f} kN/m3 for {Bm:.1f} m wide, IS 2950 App. B, C)"
+                    + ("" if sp <= lim else "; the footing is flexible: give these columns a strip footing on springs (fdn.strip.column) for forces "
+                                            "that follow the soil's stiffness")}
 
 
 def _quantities(polys, D, strap, gap=None):
@@ -691,7 +828,11 @@ def _not_designed(cols, ident, why):
 
 
 # ------------------------------------------------------------------------------------------ strip design (depth loop)
-def _strip_depth(basis, plan: Strip, cols, env: Envelope, D0: float, fixed_D: bool) -> dict:
+def _strip_depth(basis, plan: Strip, cols, env, D0: float, fixed_D: bool) -> dict:
+    """The depth loop. `env` is the force Envelope, or a function of the depth D (mm) that returns one, for a footing on
+    springs whose forces change with its stiffness; the Envelope used for the final D comes back in the result."""
+    env_for = env if callable(env) else (lambda D_: env)
+    env = env_for(D0)
     fck, fy, cover = basis.fck_footing, basis.fy, basis.cover_footing
     B = plan.Bmax
     Bm = (plan.B0 + plan.B1) / 2
@@ -703,6 +844,7 @@ def _strip_depth(basis, plan: Strip, cols, env: Envelope, D0: float, fixed_D: bo
     for _ in range(1 if fixed_D else 60):
         d = D - cover - 20
         dm = d / 1000
+        env = env_for(D)
         checks = []
         # --- longitudinal flexure, as a beam of the footing width
         Mu_s, Mu_h = env.sag * 1e6, env.hog * 1e6
@@ -811,7 +953,7 @@ def _strip_depth(basis, plan: Strip, cols, env: Envelope, D0: float, fixed_D: bo
     dist["count"] = max(dist["count"], 2)
     bars = {"bottom": {"n": nb, "dia": db, "ast": nb * BAR_AREA[db]}, "top": {"n": nt, "dia": dt_, "ast": nt * BAR_AREA[dt_]},
             "stirrups": stir, "bands": bands, "dist": dist}
-    return {"D": D, "d": d, "checks": checks, "bars": bars, "ast_long": ast_x_long, "ast_trans": ast_tr_max}
+    return {"D": D, "d": d, "checks": checks, "bars": bars, "ast_long": ast_x_long, "ast_trans": ast_tr_max, "env": env}
 
 
 # ------------------------------------------------------------------------------------------ strap footings

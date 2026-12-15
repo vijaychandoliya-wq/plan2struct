@@ -164,7 +164,8 @@ describe('check model', () => {
     expect(names('fdn.strap')).toEqual(expect.arrayContaining(['D', 'strap_b', 'strap_D']));
     expect(names('fdn.strap')).not.toContain('Bx');
     expect(names('fdn.combined.trapezoidal')).not.toContain('By');
-    expect(names('fdn.raft.flat')).toEqual(['D', 'proj']);            // designed (phase G1): its own thickness and projection
+    expect(names('fdn.raft.flat')).toEqual(['D', 'method', 'proj']);  // designed (phases G1, G2): thickness, the rigid or flexible method and the projection
+    expect(names('fdn.strip.column')).toEqual(['B', 'D', 'proj']);    // designed (phase G2): a beam on springs of its own width, depth and projection
     expect(names('fdn.raft.beam_slab')).toEqual(['Bx', 'By', 'D']);   // planned: the family sizes, for reference
   });
 

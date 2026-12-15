@@ -14,14 +14,14 @@ never chosen), each decision carrying its reason:
     strap footing with it; with no such column, a combined footing with the nearest column on a line
     (trapezoidal when a rectangle would cross the plot line);
   - pads that overlap or stand less than 0.3 m apart become one combined footing when their columns are
-    in a line (three or more: one footing over the run; a strip on springs, phase G, would be lighter);
-    columns not in a line become one raft under the group (design/raft.py);
+    in a line (three or more: one continuous strip footing on springs, fdn.strip.column, with the combined
+    rectangle as the fallback); columns not in a line become one raft under the group (design/raft.py);
   - a pad that cannot be sized within MAX_PAD, or that is lifted by a seismic combination, is combined
     with the nearest column on a line.
 
 A footing type the user chose is kept: an isolated pad stays one and is flagged when it overlaps a
 neighbour or crosses the plot line; a combined or strap type is designed for the columns the user gave
-it (design/combined.py). Types that are still planned are sized as pads and flagged by the pipeline."""
+it (design/combined.py; a strip footing and a raft are beams and plates on springs). Types that are still planned are sized as pads and flagged by the pipeline."""
 from __future__ import annotations
 
 import math
@@ -315,9 +315,9 @@ class _Arrange:
             bad = next((c["text"] for c in rec["checks"] if not c["ok"] and not c.get("warn")), "its checks fail")
             return None, f"a {kind if kind != 'trap' else 'trapezoidal'} footing under {', '.join(cids)} was tried and fails: {bad}"
         short, long_ = sorted((rec["Bx"], rec["By"]))
-        if kind not in ("strap", "raft") and long_ > ASPECT_MAX * short:
+        if kind not in ("strap", "raft", "strip") and long_ > ASPECT_MAX * short:
             return None, (f"a combined footing under {', '.join(cids)} would be {long_:.1f} x {short:.1f} m, a strip rather than "
-                          "a footing: a raft (fdn.raft.flat) is needed, or a strip footing on springs (phase G)")
+                          "a footing: a strip footing on springs (fdn.strip.column) or a raft (fdn.raft.flat) is needed")
         return rec, ""
 
     def _exterior(self, cols, axis):
@@ -339,7 +339,8 @@ class _Arrange:
                 groups.setdefault(ref["spec"], []).append(cid)
         for spec, cids in groups.items():
             ref = self.refs[cids[0]]
-            kind = {"fdn.combined.rect": "rect", "fdn.combined.trapezoidal": "trap", "fdn.strap": "strap", "fdn.raft.flat": "raft"}[ref["type"]]
+            kind = {"fdn.combined.rect": "rect", "fdn.combined.trapezoidal": "trap", "fdn.strap": "strap", "fdn.raft.flat": "raft",
+                    "fdn.strip.column": "strip"}[ref["type"]]
             rec = self.design(kind, cids, ref["id"], "", ref.get("fixed", {}))
             members = [u for u in self.units if u["cols"][0] in cids]
             if _failed(rec):          # not designable (columns not in a line, no room, ...): flagged like a planned type, pads for reference
@@ -533,8 +534,16 @@ class _Arrange:
                 if len(cids) == 2:
                     reason = f"footings {names} {_gap_text(g)}: one combined footing"
                 else:
+                    # three or more in a line: a continuous strip, as a beam on Winkler springs (the soil pressure peaks under the columns)
+                    reason = (f"{len(cids)} columns in a line, footings {names} {_gap_text(g)}: one continuous strip footing "
+                              "under the run (beam on Winkler springs, IS 2950)")
+                    new, bad = self.try_design("strip", cids, self.mark(cids), reason)
+                    if new is not None:
+                        self.merge(members, new, reason)
+                        changed = True
+                        continue
                     reason = (f"{len(cids)} columns in a line, footings {names} {_gap_text(g)}: one combined footing over "
-                              "the run; a strip footing on springs (phase G) would be more economical")
+                              f"the run; a strip footing on springs was tried and did not work ({bad})")
                 new, bad = self.try_design(kind, cids, self.mark(cids), reason)
                 if new is not None:
                     self.merge(members, new, reason)

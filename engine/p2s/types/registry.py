@@ -116,9 +116,19 @@ _STRAP = (
     _p("strap_b", "Strap width", "m", min=0.3, max=1.5, help="width of the strap beam; at least the column width"),
     _p("strap_D", "Strap depth", "mm", min=300, max=2000, help="about span / 10; the strap is a beam and does not bear on the soil", clause="IS 456 cl 22-26"),
 )
+_STRIP = (
+    _p("B", "Width", "m", min=0.6, max=4.0, help="width of the strip across the column line; grown from the load until the soil pressure of the beam on springs is within the SBC",
+       clause="IS 456 cl 34.1, IS 2950 cl 5"),
+    _p("D", "Depth", "mm", min=300, max=2000, help="from the beam's shear, flexure and punching, with the forces of the beam on springs (they change with the depth)",
+       clause="IS 456 cl 34.2, 40"),
+    _p("proj", "Projection beyond the end columns", "m", min=0.15, max=3.0, help="how far the strip runs past the faces of its outer columns", clause="IS 456 cl 34.1.2"),
+)
 _RAFT = (
     _p("D", "Thickness", "mm", min=300, max=2000, help="from punching, one-way shear and bending; the engine grows it in 50 mm steps up to 1.5 m",
        clause="IS 456 cl 31.6, 40, 34.2"),
+    _p("method", "Method", "-", default="auto", choices=("auto", "rigid", "flexible"),
+       help="rigid (conventional strips) or flexible (plate on Winkler springs, Wood-Armer); auto takes the plate when the column spacing "
+            "is over 1.75 / lambda", clause="IS 2950 cl 5.1, 5.2, App. C"),
     _p("proj", "Projection beyond the columns", "m", min=0.15, max=3.0,
        help="how far the raft edge stands out from the outer column faces on the side nearer the load resultant (the other side is "
             "extended so the raft is centred on the resultant); grown from 0.3 m until the soil bears, within the plot",
@@ -156,8 +166,12 @@ TYPES: tuple[MemberType, ...] = (
                rules=("two_columns",)),
     MemberType("fdn.strip.wall", "footing", "Strip under a wall", "Strip", phase="D",
                codes=("IS 456:2000 cl 34.2.3.2", "IS 1904:1986 cl 7.2"), summary="Continuous strip under a load-bearing wall"),
-    MemberType("fdn.strip.column", "footing", "Strip under a column line", "Strip", phase="G", analysis="springs",
-               codes=("IS 456:2000 cl 34",), summary="Continuous footing under closely spaced columns, on springs", rules=("two_or_more_columns",)),
+    MemberType("fdn.strip.column", "footing", "Strip under a column line", "Strip", status="designed", phase="G", analysis="springs",
+               params=_STRIP, codes=("IS 456:2000 cl 34, 31.6, 40", "IS 2950 (Part 1):1981 App. B, C", "IS 1904:1986 Table 1"),
+               designer="p2s.design.footings:design_footings",
+               summary="Continuous footing under a line of columns, analysed as a beam on Winkler springs (soil pressure peaks under the columns, "
+                       "no tension in the soil); settlement against IS 1904. The engine picks it for three or more overlapping footings in a line",
+               rules=("two_or_more_columns",)),
     MemberType("fdn.raft.flat", "footing", "Raft, flat plate", "Raft", status="designed", phase="G", analysis="springs",
                params=_RAFT, codes=("IS 2950 (Part 1):1981 cl 5.1.1, App. B, C", "IS 1904:1986 Table 1", "IS 456:2000 cl 31.6, 34, 40"),
                designer="p2s.design.footings:design_footings",

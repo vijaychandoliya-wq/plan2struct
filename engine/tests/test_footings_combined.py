@@ -233,13 +233,13 @@ def test_plot_line_picks_a_strap_with_the_hand_calculated_reactions(job, scenari
     assert j.member_types["footing:F2"].source == "auto"
 
 
-def test_overlap_picks_a_combined_rectangle_with_uniform_pressure(job, scenario):
-    """SBC 120: the pads of C14..C17 (3 m apart, in a line) stand 0.10 m from each other."""
+def test_three_or_more_overlapping_in_a_line_become_a_strip_footing_on_springs(job, scenario):
+    """SBC 120: the pads of C14..C17 (3 m apart, in a line) stand 0.10 m from each other: one strip under the run."""
     j, r = scenario("sbc120", _sbc(120))
     f = _by_id(r, "F14")
-    assert f["type"] == "fdn.combined.rect" and f["type_source"] == "auto" and f["columns"] == ["C14", "C15", "C16", "C17"]
-    assert f["column"] == "C14" and f["strap"] is None and len(f["outlines"]) == 1
-    assert "0.10 m apart" in f["type_reason"] and "strip footing on springs" in f["type_reason"]
+    assert f["type"] == "fdn.strip.column" and f["type_source"] == "auto" and f["columns"] == ["C14", "C15", "C16", "C17"]
+    assert f["column"] == "C14" and f["strap"] is None and len(f["outlines"]) == 1 and f["status"] == "ok"
+    assert "0.10 m apart" in f["type_reason"] and "continuous strip footing" in f["type_reason"]
     assert [x["id"] for x in r["footings"] if x["id"] in ("F15", "F16", "F17")] == []      # merged into F14
     area, (cx, cy) = _shoelace(f["outlines"][0])
     P = {c["id"]: c["P_service"] for c in f["reactions"]["columns"]}
@@ -247,12 +247,28 @@ def test_overlap_picks_a_combined_rectangle_with_uniform_pressure(job, scenario)
     assert P == pytest.approx({c: base[c] for c in P})
     xy = {c.id: (c.x, c.y) for c in j.scheme.columns}
     tot = sum(P.values())
+    assert cx == pytest.approx(sum(P[c] * xy[c][0] for c in P) / tot, abs=2e-3)               # centred on the load resultant
+    assert cy == pytest.approx(sum(P[c] * xy[c][1] for c in P) / tot, abs=2e-3)
+    assert not f["pressure"]["uniform"] and f["pressure"]["q_max"] > f["pressure"]["q_min"] and f["pressure"]["q_max"] <= 120.0   # peaks under the columns
+    assert f["shape"]["kind"] == "strip" and f["geometry3d"]["profile"] == f["outlines"][0]
+    assert set(f["params"]) == {"B", "D", "proj"} and f["detail"]["method"] == "springs"
+    assert any(n["code"] == "FDN-AUTO" and n["message"].startswith("F14:") for n in r["notes"])
+
+
+def test_a_pair_overlapping_is_a_combined_rectangle_with_uniform_pressure(job, scenario):
+    """The pads of C20 and C21 stand under 0.3 m apart at SBC 100: two columns are one combined footing on rigid statics."""
+    j, r = scenario("sbc100", _sbc(100))
+    f = _by_id(r, "F20")
+    assert f["type"] == "fdn.combined.rect" and f["columns"] == ["C20", "C21"] and f["strap"] is None
+    area, (cx, cy) = _shoelace(f["outlines"][0])
+    P = {c["id"]: c["P_service"] for c in f["reactions"]["columns"]}
+    xy = {c.id: (c.x, c.y) for c in j.scheme.columns}
+    tot = sum(P.values())
     assert cx == pytest.approx(sum(P[c] * xy[c][0] for c in P) / tot, abs=2e-3)
     assert cy == pytest.approx(sum(P[c] * xy[c][1] for c in P) / tot, abs=2e-3)
     assert f["pressure"]["uniform"] and f["pressure"]["q_max"] == pytest.approx(f["pressure"]["q_min"], rel=1e-6)
-    assert f["pressure"]["q_max"] == pytest.approx(1.10 * tot / area, rel=1e-3) and f["pressure"]["q_max"] <= 120.0
+    assert f["pressure"]["q_max"] == pytest.approx(1.10 * tot / area, rel=1e-3) and f["pressure"]["q_max"] <= 100.0
     assert f["shape"]["kind"] == "combined" and f["geometry3d"]["profile"] == f["outlines"][0]
-    assert any(n["code"] == "FDN-AUTO" and n["message"].startswith("F14:") for n in r["notes"])
 
 
 def test_a_pair_closer_than_300_mm_becomes_one_footing_named_for_the_lower_mark(scenario):
@@ -376,6 +392,48 @@ def test_a_user_strap_group_honours_fixed_parameters(scenario):
     assert rx["R1"] == pytest.approx(rx["P1"] * rx["l"] / (rx["l"] - rx["e"]), rel=1e-4)
 
 
+def test_a_user_strip_group_honours_fixed_parameters(scenario):
+    _, r = scenario("user-strip", lambda d: _group(d, "F14", ["C14", "C15", "C16"], "fdn.strip.column", {"D": 800, "B": 2.2, "proj": 0.5}, drop=["F15", "F16"]))
+    f = _by_id(r, "F14")
+    assert f["type"] == "fdn.strip.column" and f["type_source"] == "user" and f["columns"] == ["C14", "C15", "C16"]
+    assert f["D"] == 800 and f["params"]["B"]["value"] == 2.2 and f["params"]["proj"]["value"] == 0.5
+    assert all(f["params"][k]["mode"] == "fixed" for k in ("B", "D", "proj"))
+    assert f["shape"]["kind"] == "strip" and f["shape"]["B"] == 2.2 and f["detail"]["method"] == "springs"
+    assert not any(n["code"] == "TYPE-PLANNED" for n in r["notes"])
+
+
+def test_a_strip_of_two_columns_is_allowed_when_the_user_asks_for_one(scenario):
+    _, r = scenario("user-strip2", lambda d: _group(d, "F14", ["C14", "C15"], "fdn.strip.column", drop=["F15"]))
+    f = _by_id(r, "F14")
+    assert f["type"] == "fdn.strip.column" and f["columns"] == ["C14", "C15"] and f["status"] in ("ok", "fail", "combine")
+
+
+@pytest.fixture(scope="module")
+def written_strip(scenario, tmp_path_factory):
+    """Outputs for the SBC 120 scenario, where the engine puts one strip footing under four columns."""
+    from p2s.outputs import write_all
+    job, _ = scenario("sbc120", _sbc(120))
+    out = tmp_path_factory.mktemp("written_strip")
+    write_all(job, str(out))
+    return job, out
+
+
+def test_a_strip_footing_reaches_the_schedules_the_bar_schedule_the_drawing_and_the_report(written_strip):
+    import ezdxf
+    job, out = written_strip
+    f = next(x for x in job.footings if x["type"] == "fdn.strip.column")
+    rows = list(csv.DictReader(open(out / "bbs.csv")))
+    mine = [r for r in rows if r["member"] == f["id"]]
+    assert any("longitudinal" in r["description"] for r in mine) and any("transverse" in r["description"] for r in mine)
+    res = json.loads((out / "results.json").read_text())
+    sched = next(r for r in res["schedules"]["footings"] if f["id"] in r["footings"])
+    assert sched["columns"] == f["columns"] and "None" not in sched["size"]
+    dxf = next(p for p in (out / "drawings").glob("*.dxf") if "S-102" in p.name or "foundation" in p.name.lower())
+    assert not ezdxf.readfile(dxf).audit().errors
+    assert "strip footing on springs" in (out / "report.html").read_text()
+    json.dumps(next(x for x in res["footings"] if x["id"] == f["id"]))
+
+
 def test_a_group_of_columns_not_in_a_line_is_flagged_not_hidden(scenario):
     _, r = scenario("user-bad", lambda d: _group(d, "F14", ["C14", "C16", "C21"], "fdn.combined.rect", drop=["F16", "F21"]))
     rows = {f["column"]: f for f in r["footings"] if f["column"] in ("C14", "C16", "C21")}
@@ -399,11 +457,11 @@ def test_overlapping_columns_not_in_a_line_become_a_raft_and_what_no_raft_fits_s
 
 
 def test_a_planned_type_on_a_group_keeps_a_flagged_pad_per_column(scenario):
-    _, r = scenario("planned-group", lambda d: _group(d, "F14", ["C14", "C15"], "fdn.strip.column", drop=["F15"]))
+    _, r = scenario("planned-group", lambda d: _group(d, "F14", ["C14", "C15"], "fdn.strip.wall", drop=["F15"]))
     rows = {f["id"]: f for f in r["footings"] if f["id"].startswith("F14")}
     assert set(rows) == {"F14-C14", "F14-C15"}
     for f in rows.values():
-        assert f["status"] == "flagged" and f["type"] == "fdn.strip.column" and f["columns"] == [f["column"]]
+        assert f["status"] == "flagged" and f["type"] == "fdn.strip.wall" and f["columns"] == [f["column"]]
         assert "not designed" in f["checks"][-1]["text"]
 
 
@@ -415,7 +473,9 @@ def test_catalogue_marks_the_three_types_designed_with_their_params():
         t = REGISTRY[key]
         assert t.status == "designed" and t.designer == "p2s.design.footings:design_footings"
         assert {p.name for p in t.params} == params
-    for key in ("fdn.isolated.sloped", "fdn.isolated.stepped", "fdn.strip.wall", "fdn.strip.column"):
+    assert {p.name for p in REGISTRY["fdn.strip.column"].params} == {"B", "D", "proj"}
+    assert REGISTRY["fdn.strip.column"].status == "designed"
+    for key in ("fdn.isolated.sloped", "fdn.isolated.stepped", "fdn.strip.wall", "fdn.pile.cap"):
         assert REGISTRY[key].status == "planned"
 
 
@@ -448,7 +508,7 @@ def test_designed_group_types_raise_no_planned_warning_and_check_their_own_param
 
 
 def test_a_planned_group_type_still_says_it_is_not_designed(framed):
-    notes = _checked(framed, lambda st: _group({"structure": st}, "F14", ["C14", "C15"], "fdn.strip.column", drop=["F15"]))
+    notes = _checked(framed, lambda st: _group({"structure": st}, "F14", ["C14", "C15"], "fdn.strip.wall", drop=["F15"]))
     assert [n["code"] for n in notes if n["code"] == "TYPE-PLANNED"] == ["TYPE-PLANNED"] and errors(notes) == []
 
 

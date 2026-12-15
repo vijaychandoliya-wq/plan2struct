@@ -355,6 +355,8 @@ def scheme_from_structure(doc: ProjectDoc, project: Project) -> Scheme:
         t = REGISTRY.get(f.type)
         names = tuple(p.name for p in t.params) if t is not None and t.status == "designed" else ("Bx", "By", "D")
         fixed = _fixed(f.params, names)
+        if t is not None and t.status == "designed":                 # choice parameters (text) carry as they are, 'auto' leaves them to the engine
+            fixed.update({p.name: f.params[p.name] for p in t.params if p.choices and f.params.get(p.name) in p.choices and f.params[p.name] != "auto"})
         group = len(f.columns) > 1 and t is not None and t.status == "designed" and t.family == "footing"
         for cid in f.columns:
             scheme.footings[cid] = {"id": fid if len(f.columns) == 1 or group else f"{fid}-{cid}", "spec": fid, "type": f.type,
