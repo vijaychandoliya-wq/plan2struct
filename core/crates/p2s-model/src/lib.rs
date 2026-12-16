@@ -451,7 +451,11 @@ impl Model {
             }
             for d in 0..6 {
                 if !sp.k[d].is_finite() || sp.k[d] < 0.0 {
-                    return Err(ModelError::SpringValue { node: sp.node, dof: ["ux", "uy", "uz", "rx", "ry", "rz"][d], value: sp.k[d] });
+                    return Err(ModelError::SpringValue {
+                        node: sp.node,
+                        dof: ["ux", "uy", "uz", "rx", "ry", "rz"][d],
+                        value: sp.k[d],
+                    });
                 }
             }
         }

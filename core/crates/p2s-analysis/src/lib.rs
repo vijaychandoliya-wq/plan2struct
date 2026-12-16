@@ -518,7 +518,7 @@ fn end_forces_of(
 fn reactions_of(
     model: &Model,
     rot: &[Rot],
-    held: &[[bool; 6]],            // the DOFs that carry a support force: held or sprung
+    held: &[[bool; 6]], // the DOFs that carry a support force: held or sprung
     end_forces: &[Vec12],
     case: Option<&LoadCase>,
 ) -> BTreeMap<usize, [f64; 6]> {
