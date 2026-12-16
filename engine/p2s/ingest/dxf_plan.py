@@ -16,6 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import ezdxf
+from ezdxf import recover
 
 from ..model import Label, Opening, Plan, Rect, Wall
 
@@ -269,14 +270,29 @@ def _opening_heights(w: Wall):
             op.sill, op.head = 0.0, 2.1
 
 
+def open_dxf(path: str | Path):
+    """Open a DXF in ezdxf's recover mode, which repairs the structural faults that CAD exporters often
+    leave (bad handles, missing tables, broken pointers) instead of refusing the file. Returns the
+    drawing and the problems it could not repair."""
+    try:
+        doc, auditor = recover.readfile(str(path))
+    except ezdxf.DXFStructureError as exc:
+        raise ValueError(f"{Path(path).name} is not a readable DXF file: {exc}") from exc
+    unfixed = [e.message for e in auditor.errors] if auditor.has_errors else []
+    return doc, unfixed
+
+
 def read_plan(path: str | Path, name: str | None = None, units: str | None = None) -> Plan:
     """Read one DXF sheet. `units` is one of UNIT_SCALE's keys; if omitted the DXF's own $INSUNITS is used."""
-    doc = ezdxf.readfile(str(path))
+    doc, unfixed = open_dxf(path)
     if units is not None and units not in UNIT_SCALE:
         raise ValueError(f"drawing units must be one of {', '.join(UNIT_SCALE)}, not {units!r}")
     s = UNIT_SCALE[units] if units else _unit_scale(doc)
     msp = doc.modelspace()
     plan = Plan(name or Path(path).stem)
+    if unfixed:
+        plan.warnings.append(f"{len(unfixed)} faults in the DXF could not be repaired (first: {unfixed[0]}); "
+                             "check the plan as read")
 
     horiz, vert, skew = _axis_lines(_segments(msp, "wall", s))
     if skew:

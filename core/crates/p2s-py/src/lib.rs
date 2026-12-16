@@ -164,7 +164,7 @@ impl PyRecovery {
             elem(e)?;
             fits("drift", at, 2)?;
         }
-        let held = model.restraint_mask();
+        let held = model.reacting_mask();
         for &(n, at) in &reactions {
             if n >= nn || !held[n].iter().any(|&h| h) {
                 return Err(bad_input(format!("node {n} is not a support")));

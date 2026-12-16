@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import math
 from collections import Counter, defaultdict
 
 E = html.escape
@@ -38,8 +39,10 @@ def _svg_plan(doc, level, mode="framing", px=34):
     xs = [c["x"] for c in cols] + [p["x0"] for p in doc["panels"]] + [p["x1"] for p in doc["panels"]]
     ys = [c["y"] for c in cols] + [p["y0"] for p in doc["panels"]] + [p["y1"] for p in doc["panels"]]
     if mode == "foundation":
-        xs += [f["x"] - f["Bx"] / 2 for f in doc["footings"]] + [f["x"] + f["Bx"] / 2 for f in doc["footings"]]
-        ys += [f["y"] - f["By"] / 2 for f in doc["footings"]] + [f["y"] + f["By"] / 2 for f in doc["footings"]]
+        for f in doc["footings"]:
+            for poly in f.get("outlines") or [[[f["x"] - f["Bx"] / 2, f["y"] - f["By"] / 2], [f["x"] + f["Bx"] / 2, f["y"] + f["By"] / 2]]]:
+                xs += [p[0] for p in poly]
+                ys += [p[1] for p in poly]
     pad = 1.6
     x0, x1, y0, y1 = min(xs) - pad, max(xs) + pad, min(ys) - pad, max(ys) + pad
     W, H = (x1 - x0) * px, (y1 - y0) * px
@@ -62,10 +65,21 @@ def _svg_plan(doc, level, mode="framing", px=34):
     if mode == "foundation":
         for f in doc["footings"]:
             cls = "foot" + ("" if f["status"] == "ok" else " fail")
-            out.append(f'<rect x="{X(f["x"] - f["Bx"] / 2):.1f}" y="{Y(f["y"] + f["By"] / 2):.1f}" '
-                       f'width="{f["Bx"] * px:.1f}" height="{f["By"] * px:.1f}" class="{cls}"/>')
-            out.append(f'<text x="{X(f["x"]):.1f}" y="{Y(f["y"] - f["By"] / 2) - 4:.1f}" class="lbl">{E(f["id"])} '
-                       f'{f["Bx"] * 1000:.0f}x{f["By"] * 1000:.0f}x{f["D"]:.0f}</text>')
+            s = f.get("strap")
+            if s:       # the strap beam under the pads, drawn first so the pads sit over it
+                dx, dy = s["x2"] - s["x1"], s["y2"] - s["y1"]
+                n = math.hypot(dx, dy) or 1.0
+                ox, oy = -dy / n * s["b"] / 2, dx / n * s["b"] / 2
+                pts = [(s["x1"] + ox, s["y1"] + oy), (s["x2"] + ox, s["y2"] + oy), (s["x2"] - ox, s["y2"] - oy), (s["x1"] - ox, s["y1"] - oy)]
+                out.append('<polygon points="' + " ".join(f"{X(a):.1f},{Y(b):.1f}" for a, b in pts) + f'" class="{cls}"/>')
+            for poly in f.get("outlines") or [[[f["x"] - f["Bx"] / 2, f["y"] - f["By"] / 2], [f["x"] + f["Bx"] / 2, f["y"] - f["By"] / 2],
+                                              [f["x"] + f["Bx"] / 2, f["y"] + f["By"] / 2], [f["x"] - f["Bx"] / 2, f["y"] + f["By"] / 2]]]:
+                out.append('<polygon points="' + " ".join(f"{X(a):.1f},{Y(b):.1f}" for a, b in poly) + f'" class="{cls}"/>')
+            ys_f = [p[1] for poly in (f.get("outlines") or []) for p in poly] or [f["y"] - f["By"] / 2]
+            label = f'{f["Bx"] * 1000:.0f}x{f["By"] * 1000:.0f}x{f["D"]:.0f}' if f.get("type", "fdn.isolated.pad") in (
+                "fdn.isolated.pad", "fdn.combined.rect") else {"fdn.strap": "strap", "fdn.combined.trapezoidal": "trapezoid", "fdn.raft.flat": "raft",
+                                                       "fdn.strip.column": "strip", "fdn.pile.cap": "piles"}[f["type"]]
+            out.append(f'<text x="{X(f["x"]):.1f}" y="{Y(min(ys_f)) - 4:.1f}" class="lbl">{E(f["id"])} {label}</text>')
     else:
         for s in doc["slabs"]:
             if s["level"] != level:
@@ -178,7 +192,7 @@ def build(doc: dict, sched: dict, boq: dict, bbs) -> str:
     a = H.append
     a(f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
       f"<title>Structural design report – {E(p['name'])}</title><style>{CSS}</style></head><body><main>")
-    a(f"<p class='mute'>plan2struct {E(doc['engine_version'])} · generated {E(doc['generated'])}</p>")
+    a(f"<p class='mute'>Stambh3D {E(doc['engine_version'])} · generated {E(doc['generated'])}</p>")
     a(f"<h1>Structural design report – {E(p['name'])}</h1>")
     a(f"<div class='banner'>DRAFT – computer-generated preliminary design. It must be checked, completed and signed by a "
       f"registered structural engineer before any use for construction. Code tables used by the engine are marked for "
@@ -305,14 +319,15 @@ def build(doc: dict, sched: dict, boq: dict, bbs) -> str:
                                    E(s["storey"]), E(s["size"]), E(s["main"]), _f(s["p"]), E(s["ties"]), _f(s["util"]),
                                    _status(s["status"])],
                          "_cls": "bad" if s["status"] != "ok" else ("hi" if s["util"] > 0.95 else "")})
-    a(_table(["Type", "Columns", "Storey", "b × d", "Main bars", "p %", "Ties", "Util.", "Status"], rows))
+    a(_table(["Type", "Columns", "Storey", "Size (mm)", "Main bars", "p %", "Ties", "Util.", "Status"], rows))
     a("<details><summary>Column design checks, storey by storey</summary>")
     for c in doc["columns"]:
         a(f"<h3>{E(c['id'])} at ({c['x']:.2f}, {c['y']:.2f}) – {E(c['reason'])}</h3>")
         for s in c["storeys"]:
             g = s["governing"]
             gov = f"P {g['P']:.0f} kN, Mx {g['Mx']:.0f}, My {g['My']:.0f} kNm, {E(g['combo'])} ({E(g['end'])})" if g["P"] is not None else "-"
-            a(f"<p><b>{E(s['storey'])}</b> {s['b']:.0f}×{s['d']:.0f}, {E(s['main'])}, ties {E(s['ties'])}; governing: {gov}</p>")
+            size = f"Ø{s['b']:.0f}" if (c.get("shape") or {}).get("kind") == "circle" else f"{s['b']:.0f}×{s['d']:.0f}"
+            a(f"<p><b>{E(s['storey'])}</b> {size}, {E(s['main'])}, ties {E(s['ties'])}; governing: {gov}</p>")
             a(_checks(s["checks"]))
     a("</details>")
     sc = doc.get("scwb") or []
@@ -360,17 +375,38 @@ def build(doc: dict, sched: dict, boq: dict, bbs) -> str:
     a(f"<details><summary>{len(rows)} slab panels</summary>")
     a(_table(["Level", "Panel", "Room", "lx", "ly", "D", "Case", "Bottom X", "Bottom Y", "Top X", "Top Y", "Status"], rows))
     a("</details>")
+    if any(s.get("rib") for s in doc["slabs"]):
+        a("<p>Ribbed and waffle slabs (IS 456 cl 30): the moments and shears of the solid slab they replace, taken by each rib as its spacing's "
+          "share; bars are given per rib (bottom bars in a T rib, top bars in the rib alone, or in a solid band over a support where the rib "
+          "cannot carry the hogging moment), with the topping mesh in both directions. A waffle on columns takes its moments from the direct "
+          "design method and has solid heads round the columns.</p>")
+    if sched.get("punching"):
+        a("<p>Flat slabs: direct design method (cl 31.4) with the column strip (CS) and middle strip (MS) shares of cl 31.5.5; "
+          "punching shear (cl 31.6) with the moment transferred by eccentricity of shear. Every connection:</p>")
+        prow = [{"cells": [E(r["level"]), E(r["column"]), E(r["position"]), E(r["support"]), str(r["drop"]), str(r["d"]), str(r["V_kN"]),
+                           f"{r['stress']:.2f}", f"{r['allowed']:.2f}", E(r["shear_reinforcement"]), _status(r["status"])],
+                 "_cls": "bad" if r["status"] != "ok" else ""} for r in sched["punching"]]
+        a(f"<details><summary>{len(prow)} punching checks</summary>")
+        a(_table(["Level", "Column", "Position", "Support (mm)", "Drop", "d", "V (kN)", "Stress (N/mm2)", "ks tau_c", "Shear reinforcement", "Status"], prow))
+        a("</details>")
 
     a("<h3>6.4 Footings (IS 456 cl 34)</h3>")
     a(f"<p>Isolated pad footings for the service-load envelope; seismic combinations checked on the Meyerhof effective area at "
-      f"{(1 + basis['sbc_seismic_increase']) * 100:.0f} % SBC; depth governed by punching, one-way shear and bending.</p>")
+      f"{(1 + basis['sbc_seismic_increase']) * 100:.0f} % SBC; depth governed by punching, one-way shear and bending. "
+      "Where pads overlap, stand under 0.3 m apart, or cross the plot line, the engine designs a combined (rectangular or trapezoidal) "
+      "or strap footing and gives the reason with each; the schedule's size column says which.</p>")
     a(_svg_plan(doc, "Foundation", mode="foundation"))
     a(_table(["Type", "Footings", "Columns", "L × B × D (mm)", "Bars along X", "Bars along Y", "Status"],
              [[E(r["type"]), E(r["footings"]), E(r["columns"]), E(r["size"]), E(r["bars_x"]), E(r["bars_y"]), _status(r["status"])]
               for r in sched["footings"]["rows"]]))
     a("<details><summary>Footing checks</summary>")
     for f in doc["footings"]:
-        a(f"<p><b>{E(f['id'])}</b> under {E(f['column'])}: P service {f['P_service']:.0f} kN, Pu {f['Pu']:.0f} kN</p>")
+        kind = {"fdn.combined.rect": "combined footing", "fdn.combined.trapezoidal": "trapezoidal combined footing",
+                "fdn.strap": "strap footing", "fdn.raft.flat": "raft", "fdn.strip.column": "strip footing on springs",
+                "fdn.pile.cap": "pile cap on bored piles"}.get(f.get("type"), "")
+        cols = ", ".join(f.get("columns") or [f["column"]])
+        a(f"<p><b>{E(f['id'])}</b>{' (' + kind + ')' if kind else ''} under {E(cols)}: P service {f['P_service']:.0f} kN, Pu {f['Pu']:.0f} kN"
+          + (f"; {E(f['type_reason'])}" if f.get("type_source") == "auto" and kind else "") + "</p>")
         a(_checks(f["checks"]))
     a("</details>")
 

@@ -1,0 +1,834 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "plan2struct/project@2",
+  "$defs": {
+    "BeamSpec": {
+      "additionalProperties": false,
+      "description": "A beam span between two points, along X or along Y.",
+      "properties": {
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "x2": {
+          "title": "X2",
+          "type": "number"
+        },
+        "y2": {
+          "title": "Y2",
+          "type": "number"
+        },
+        "b": {
+          "description": "width, m; the design starts here and may grow it unless params fixes it",
+          "exclusiveMinimum": 0,
+          "maximum": 1.0,
+          "title": "B",
+          "type": "number"
+        },
+        "D": {
+          "description": "overall depth, m",
+          "exclusiveMinimum": 0,
+          "maximum": 2.0,
+          "title": "D",
+          "type": "number"
+        },
+        "group": {
+          "default": "floor",
+          "description": "floor: repeated at every floor and roof level; plinth: at the plinth only",
+          "enum": [
+            "floor",
+            "plinth"
+          ],
+          "title": "Group",
+          "type": "string"
+        },
+        "type": {
+          "default": "default",
+          "description": "member type key from /api/catalog, or 'default' for the project default of the family",
+          "title": "Type",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine",
+          "title": "Params",
+          "type": "object"
+        },
+        "locked": {
+          "default": false,
+          "description": "kept as it is when the structure is regenerated",
+          "title": "Locked",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "b",
+        "D"
+      ],
+      "title": "BeamSpec",
+      "type": "object"
+    },
+    "ColumnSpec": {
+      "additionalProperties": false,
+      "description": "A column from the foundation to the top of the building.",
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "b": {
+          "description": "size along X, m (a circle's diameter); the design starts here and may grow it unless params fixes it",
+          "exclusiveMinimum": 0,
+          "maximum": 2.0,
+          "title": "B",
+          "type": "number"
+        },
+        "d": {
+          "description": "size along Y, m; equal to b for a circle",
+          "exclusiveMinimum": 0,
+          "maximum": 2.0,
+          "title": "D",
+          "type": "number"
+        },
+        "shape": {
+          "default": "rect",
+          "enum": [
+            "rect",
+            "circle"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "type": {
+          "default": "default",
+          "description": "member type key from /api/catalog, or 'default' for the project default of the family",
+          "title": "Type",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine",
+          "title": "Params",
+          "type": "object"
+        },
+        "locked": {
+          "default": false,
+          "description": "kept as it is when the structure is regenerated",
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "note": {
+          "default": "",
+          "description": "why it is there",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "b",
+        "d"
+      ],
+      "title": "ColumnSpec",
+      "type": "object"
+    },
+    "FootingSpec": {
+      "additionalProperties": false,
+      "description": "The foundation under one or more columns.",
+      "properties": {
+        "columns": {
+          "description": "column ids",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "type": {
+          "default": "default",
+          "description": "member type key from /api/catalog, or 'default' for the project default of the family",
+          "title": "Type",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine",
+          "title": "Params",
+          "type": "object"
+        },
+        "locked": {
+          "default": false,
+          "description": "kept as it is when the structure is regenerated",
+          "title": "Locked",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "columns"
+      ],
+      "title": "FootingSpec",
+      "type": "object"
+    },
+    "LevelSpec": {
+      "additionalProperties": false,
+      "description": "A structural level. The foundation level below the plinth is added by the engine\n(basis.foundation_depth).",
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "z": {
+          "description": "m; the plinth is usually 0",
+          "title": "Z",
+          "type": "number"
+        },
+        "kind": {
+          "enum": [
+            "plinth",
+            "floor",
+            "roof"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the sheet whose walls stand on this level",
+          "title": "Sheet"
+        }
+      },
+      "required": [
+        "name",
+        "z",
+        "kind"
+      ],
+      "title": "LevelSpec",
+      "type": "object"
+    },
+    "OpeningSpec": {
+      "additionalProperties": false,
+      "description": "A door, window or plain opening in a wall, measured from the wall's node a.",
+      "properties": {
+        "wall": {
+          "title": "Wall",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "door",
+            "window",
+            "opening"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "start": {
+          "description": "distance from node a to the near jamb, m",
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "end": {
+          "description": "distance from node a to the far jamb, m",
+          "title": "End",
+          "type": "number"
+        },
+        "sill": {
+          "default": 0.0,
+          "description": "m above floor",
+          "minimum": 0,
+          "title": "Sill",
+          "type": "number"
+        },
+        "head": {
+          "default": 2.1,
+          "description": "m above floor",
+          "exclusiveMinimum": 0,
+          "title": "Head",
+          "type": "number"
+        }
+      },
+      "required": [
+        "wall",
+        "kind",
+        "start",
+        "end"
+      ],
+      "title": "OpeningSpec",
+      "type": "object"
+    },
+    "PlanGraph": {
+      "additionalProperties": false,
+      "description": "One architectural sheet as a wall graph.",
+      "properties": {
+        "nodes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PlanNode"
+          },
+          "title": "Nodes",
+          "type": "object"
+        },
+        "walls": {
+          "additionalProperties": {
+            "$ref": "#/$defs/WallSpec"
+          },
+          "title": "Walls",
+          "type": "object"
+        },
+        "openings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/OpeningSpec"
+          },
+          "title": "Openings",
+          "type": "object"
+        },
+        "rooms": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RoomSpec"
+          },
+          "title": "Rooms",
+          "type": "object"
+        },
+        "zones": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ZoneSpec"
+          },
+          "title": "Zones",
+          "type": "object"
+        },
+        "notes": {
+          "description": "reader warnings, e.g. from a DXF import",
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "title": "PlanGraph",
+      "type": "object"
+    },
+    "PlanNode": {
+      "additionalProperties": false,
+      "description": "A wall end or junction.",
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "PlanNode",
+      "type": "object"
+    },
+    "RoomSpec": {
+      "additionalProperties": false,
+      "description": "A room name. The engine picks the imposed load from it (bedroom, kitchen, toilet, ...). The room's\noutline is the closed area around `seed`.",
+      "properties": {
+        "seed": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Seed",
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seed",
+        "name"
+      ],
+      "title": "RoomSpec",
+      "type": "object"
+    },
+    "SiteSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "plot": {
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "plot boundary; default: a sheet's plot zone",
+          "title": "Plot"
+        }
+      },
+      "title": "SiteSpec",
+      "type": "object"
+    },
+    "SlabSpec": {
+      "additionalProperties": false,
+      "description": "A rectangular slab panel, repeated at every floor and roof level.",
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "kind": {
+          "default": "slab",
+          "description": "stair and lift panels are wells: their loads go on the beams around them",
+          "enum": [
+            "slab",
+            "stair",
+            "lift",
+            "cantilever"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "edge": {
+          "anyOf": [
+            {
+              "enum": [
+                "N",
+                "S",
+                "E",
+                "W"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "cantilever: the side of the building it projects from",
+          "title": "Edge"
+        },
+        "label": {
+          "default": "",
+          "description": "the room it covers, for schedules",
+          "title": "Label",
+          "type": "string"
+        },
+        "type": {
+          "default": "default",
+          "description": "member type key from /api/catalog, or 'default' for the project default of the family",
+          "title": "Type",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "parameters the user fixed, by name (see the member type in /api/catalog); a parameter that is not listed, or is 'auto', is sized by the engine",
+          "title": "Params",
+          "type": "object"
+        },
+        "locked": {
+          "default": false,
+          "description": "kept as it is when the structure is regenerated",
+          "title": "Locked",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "SlabSpec",
+      "type": "object"
+    },
+    "StructureDoc": {
+      "additionalProperties": false,
+      "description": "The structural scheme: what the engine framed, with the user's edits. Ids are the member marks\n(C4, B12, PB3, S2, F4). A column with no footing listed gets the project's default footing.",
+      "properties": {
+        "source": {
+          "default": "auto",
+          "description": "auto: as framed; auto+edits: framed, then edited; manual: drawn by hand",
+          "enum": [
+            "auto",
+            "auto+edits",
+            "manual"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "arch": {
+          "default": "",
+          "description": "fingerprint of the architecture it was framed from, set by the editor to tell when walls changed since",
+          "title": "Arch",
+          "type": "string"
+        },
+        "columns": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ColumnSpec"
+          },
+          "title": "Columns",
+          "type": "object"
+        },
+        "beams": {
+          "additionalProperties": {
+            "$ref": "#/$defs/BeamSpec"
+          },
+          "title": "Beams",
+          "type": "object"
+        },
+        "slabs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SlabSpec"
+          },
+          "title": "Slabs",
+          "type": "object"
+        },
+        "footings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FootingSpec"
+          },
+          "title": "Footings",
+          "type": "object"
+        }
+      },
+      "title": "StructureDoc",
+      "type": "object"
+    },
+    "TankSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "rect": {
+          "description": "x0, y0, x1, y1, m",
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Rect",
+          "type": "array"
+        },
+        "load": {
+          "description": "kN/m2",
+          "minimum": 0,
+          "title": "Load",
+          "type": "number"
+        },
+        "level": {
+          "title": "Level",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rect",
+        "load",
+        "level"
+      ],
+      "title": "TankSpec",
+      "type": "object"
+    },
+    "WallSpec": {
+      "additionalProperties": false,
+      "description": "A wall between two nodes, on its centre-line. A wall may end on the middle of another wall\n(a tee); it is not split there.",
+      "properties": {
+        "a": {
+          "description": "node id at the start",
+          "title": "A",
+          "type": "string"
+        },
+        "b": {
+          "description": "node id at the end",
+          "title": "B",
+          "type": "string"
+        },
+        "t": {
+          "description": "thickness, m",
+          "exclusiveMinimum": 0,
+          "maximum": 1.0,
+          "title": "T",
+          "type": "number"
+        }
+      },
+      "required": [
+        "a",
+        "b",
+        "t"
+      ],
+      "title": "WallSpec",
+      "type": "object"
+    },
+    "ZoneSpec": {
+      "additionalProperties": false,
+      "description": "An area with a structural meaning. The engine reads it as its bounding rectangle for now.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "balcony",
+            "stair",
+            "lift",
+            "parking",
+            "drive",
+            "plot"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "poly": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "minItems": 3,
+          "title": "Poly",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "poly"
+      ],
+      "title": "ZoneSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "plan2struct/project@2",
+      "default": "plan2struct/project@2",
+      "title": "Schema",
+      "type": "string"
+    },
+    "id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Id"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "revision": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "units": {
+      "const": "m",
+      "default": "m",
+      "title": "Units",
+      "type": "string"
+    },
+    "basis": {
+      "additionalProperties": true,
+      "description": "overrides of the design basis: zone, soil, importance, response_reduction, frame_type, basic_wind_speed, terrain, force_coefficient, sbc, sbc_seismic_increase, ks, soil_kind, soil_springs, pile_layers, pile_capacity, fck_beam, fck_column, fck_slab, fck_footing, fy, exposure, cover_slab, cover_beam, cover_column, cover_footing, floor_finish, terrace_finish, sunk_fill, sunk_density, stair_dead, wall_material, open_storey_factor, max_span, foundation_depth, footing_thickness_min, min_column, joint_shear",
+      "title": "Basis",
+      "type": "object"
+    },
+    "defaults": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "member type per family, or 'auto'; see /api/catalog",
+      "title": "Defaults",
+      "type": "object"
+    },
+    "site": {
+      "$ref": "#/$defs/SiteSpec"
+    },
+    "levels": {
+      "items": {
+        "$ref": "#/$defs/LevelSpec"
+      },
+      "minItems": 2,
+      "title": "Levels",
+      "type": "array"
+    },
+    "sheets": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PlanGraph"
+      },
+      "minProperties": 1,
+      "title": "Sheets",
+      "type": "object"
+    },
+    "structure_sheet": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "sheet whose walls set out the columns; default: the first",
+      "title": "Structure Sheet"
+    },
+    "parapet_height": {
+      "default": 1.0,
+      "minimum": 0,
+      "title": "Parapet Height",
+      "type": "number"
+    },
+    "tank": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TankSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "structure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StructureDoc"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the structural scheme; null: the engine frames it from the structure sheet at every design run"
+    }
+  },
+  "required": [
+    "name",
+    "levels",
+    "sheets"
+  ],
+  "title": "Stambh3D project document",
+  "type": "object"
+}

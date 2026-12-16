@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "p2s-core"
-description = "Rust analysis kernel for plan2struct (3D frames with rigid diaphragms)."
+description = "Rust analysis kernel for Stambh3D (3D frames with rigid diaphragms)."
 requires-python = ">=3.9"
 dynamic = ["version"]
 

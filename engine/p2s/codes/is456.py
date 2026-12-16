@@ -205,14 +205,22 @@ def kc_compression(pc_percent: float) -> float:
 BASIC_L_D = {"cantilever": 7.0, "simple": 20.0, "continuous": 26.0}   # cl 23.2.1(a)
 
 
+def kf_flanged(bw: float, bf: float) -> float:
+    """Modification factor for a flanged beam, cl 23.2.1(e) / Fig 6: 0.8 for bw/bf <= 0.3, rising linearly
+    to 1.0 for a rectangle (VERIFY the end values against the printed figure)."""
+    r = min(max(bw / bf, 0.0), 1.0)
+    return 0.8 if r <= 0.3 else 0.8 + 0.2 * (r - 0.3) / 0.7
+
+
 def span_depth_ok(span: float, d: float, support: str, pt: float, ast_req: float,
-                  ast_prov: float, fy: float, pc: float = 0.0) -> tuple[bool, float, float]:
-    """Span/effective-depth check, cl 23.2.1. Returns (ok, actual, allowed)."""
+                  ast_prov: float, fy: float, pc: float = 0.0, kf: float = 1.0) -> tuple[bool, float, float]:
+    """Span/effective-depth check, cl 23.2.1. Returns (ok, actual, allowed); kf is the flange factor
+    (kf_flanged) for T and L beams, whose pt is taken on the web."""
     fs = 0.58 * fy * ast_req / max(ast_prov, 1e-9)
     allowed = BASIC_L_D[support]
     if span > 10_000 and support != "cantilever":
         allowed *= 10_000 / span                                # cl 23.2.1(b)
-    allowed *= kt_tension(pt, fs) * kc_compression(pc)
+    allowed *= kt_tension(pt, fs) * kc_compression(pc) * kf
     actual = span / d
     return actual <= allowed, actual, allowed
 

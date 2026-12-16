@@ -20,7 +20,7 @@ import numpy as np
 
 from ..codes import is1893
 from .build import G_ACC, Model
-from . import frame_io
+from . import frame_io, patterns
 from .frame3d import LoadCase, rust_core
 
 N_ST = 7
@@ -52,6 +52,7 @@ class Results:
     torsion: list = field(default_factory=list)
     mode_shapes: list = field(default_factory=list)
     gravity_check: dict = field(default_factory=dict)
+    patterns: "patterns.PatternSet" = field(default_factory=lambda: patterns.PatternSet())
 
 
 def _layout(m: Model) -> Layout:
@@ -62,6 +63,10 @@ def _layout(m: Model) -> Layout:
         lvl, cid = key.split(":")
         c = next(c for c in m.scheme.columns if c.id == cid)
         col_at[(round(c.x, 3), round(c.y, 3))] = c
+    touch = {}
+    for el in f.elements:
+        for n in (el.n1, el.n2):
+            touch[n] = touch.get(n, 0) + 1
     for key, e in m.beam_el.items():
         el = f.elements[e]
         L = f.length(e)
@@ -70,14 +75,14 @@ def _layout(m: Model) -> Layout:
         def half(n):
             c = col_at.get((round(f.xyz[n][0], 3), round(f.xyz[n][1], 3)))
             if c is None:
-                return 0.115
+                return 0.0 if touch[n] == 1 and not f.is_support(n) else 0.115     # a cantilever tip is designed to its end
             return (c.b if horiz else c.d) / 2
         a, b = half(el.n1), L - half(el.n2)
         lay.xs[e] = np.linspace(a, b, N_ST)
         lay.beam[e] = lay.take(3 * N_ST)
     for e in m.col_el.values():
         lay.col[e] = lay.take(12)
-    for n in sorted(f.fixed):
+    for n in f.support_nodes():
         lay.react[n] = lay.take(6)
     for e in m.col_el.values():
         lay.drift[e] = lay.take(2)
@@ -121,6 +126,25 @@ def _rust_vector(m: Model, lay: Layout):
     return vector
 
 
+def _pattern_note(m: Model, ps) -> None:
+    """Replace the panel-level LD-PATTERN note of the builder with what the beam lines actually needed."""
+    m.notes[:] = [n for n in m.notes if n["code"] != "LD-PATTERN"]
+    multi = [ln for ln in ps.lines if len(ln.spans) > 1]
+    need = ps.patterned()
+    if not multi:
+        return
+    if need:
+        worst = max(need, key=lambda ln: ln.ratio)
+        m.notes.append({"severity": "info", "code": "LD-PATTERN", "where": "", "message":
+                        f"imposed load is over 3/4 of dead load on {len(need)} of {len(multi)} continuous beam lines "
+                        f"(worst {worst.line} at {worst.level}, {worst.ratio:.2f}): live-load patterns run on them, "
+                        f"{len(ps.cases)} extra load case{'s' if len(ps.cases) != 1 else ''} (IS 456 cl 22.4.1)"})
+    else:
+        m.notes.append({"severity": "info", "code": "LD-PATTERN", "where": "", "message":
+                        "imposed load <= 3/4 dead load on every span of every continuous beam line: full imposed "
+                        "load on all spans is used (IS 456 cl 22.4.1(b))"})
+
+
 def _vectoriser(m: Model, lay: Layout):
     """A function (u, case, lateral) -> result vector, on the frame's solver."""
     if m.frame.solver == "rust":
@@ -142,9 +166,11 @@ def analyse(m: Model) -> Results:
     vector = _vectoriser(m, lay)
 
     # ------------------------------------------------ gravity and wind
-    grav = f.solve([m.cases["DL"], m.cases["LL"]], lateral=False)
+    res.patterns = patterns.build(m)             # live-load arrangements for the lines that need them (cl 22.4.1)
+    grav = f.solve([m.cases["DL"], m.cases["LL"], *res.patterns.cases], lateral=False)
     for k, u in grav.items():
         res.vec[k] = vector(u, m.cases[k], False)
+    _pattern_note(m, res.patterns)
     wind = f.solve([m.cases["WLX"], m.cases["WLY"]], lateral=True)
     for k, u in wind.items():
         res.vec[k] = vector(u, m.cases[k], True)

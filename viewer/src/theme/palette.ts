@@ -79,6 +79,15 @@ export interface Palette {
   planBubbleStroke: string;
   planColumnStroke: string;
   planFootingStroke: string;
+  // CAD model space (plan and 3D canvases)
+  model: string; // drawing background
+  modelGrid: string; // minor drawing-grid lines
+  modelGridMajor: string; // every fifth grid line
+  crosshair: string; // cursor crosshair and pickbox
+  snap: string; // object-snap marker and tip
+  axisX: string; // coordinate-system icon, X
+  axisY: string; // Y
+  axisZ: string; // Z
   // 3D
   viewBg: string;
   slab: string;
@@ -153,6 +162,14 @@ const light: Palette = {
   planBubbleStroke: colors.neutral700,
   planColumnStroke: colors.neutral700,
   planFootingStroke: colors.neutral900,
+  model: colors.white,
+  modelGrid: '#F0F2F5',
+  modelGridMajor: '#DFE3E8',
+  crosshair: colors.neutral900,
+  snap: '#00838F',
+  axisX: colors.errorDefault,
+  axisY: colors.validDefault,
+  axisZ: '#1565C0',
   viewBg: '#F3F5F8',
   slab: colors.neutral200,
   footing: colors.neutral400,
@@ -225,8 +242,9 @@ const dark: Palette = {
   utilOver: '#ffb224',
   // Geist gray-400
   utilNone: '#2e2e2e',
-  planCanvas: '#000000',
-  planHalo: '#000000',
+  // Model space is a cool dark grey (not page black) so the drawing reads as a sheet of its own.
+  planCanvas: '#181b20',
+  planHalo: '#181b20',
   planSelect: '#ededed',
   planHighlight: '#52a8ff',
   // Geist gray-300 (fill), gray-500 (edge), gray-600 (lines)
@@ -240,11 +258,21 @@ const dark: Palette = {
   planDashFaint: '#454545',
   planDashStrong: '#7d7d7d',
   planGrid: '#878787',
-  planBubble: '#141414',
+  planBubble: '#181b20',
   planBubbleStroke: '#a1a1a1',
   planColumnStroke: '#a1a1a1',
   planFootingStroke: '#ededed',
-  viewBg: '#0a0a0a',
+  model: '#181b20',
+  modelGrid: '#21252b',
+  modelGridMajor: '#2c3139',
+  crosshair: '#d6dbe1',
+  // teal: apart from the amber advisory and red failure markers
+  snap: '#3ddbd9',
+  // Geist red-900, green-900, blue-900
+  axisX: '#ff6166',
+  axisY: '#62c073',
+  axisZ: '#52a8ff',
+  viewBg: '#181b20',
   slab: '#2e2e2e',
   footing: '#454545',
   emissive: '#000000',

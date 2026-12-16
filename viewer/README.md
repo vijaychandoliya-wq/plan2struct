@@ -1,6 +1,6 @@
-# plan2struct viewer
+# Stambh3D viewer
 
-Read-only web viewer for the plan2struct engine output (`plan2struct/results@1`).
+Read-only web viewer for the Stambh3D engine output (`plan2struct/results@1`).
 Vite + React + TypeScript + three.js. It has no UI kit and no server code.
 
 ## Develop

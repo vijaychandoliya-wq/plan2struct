@@ -1,4 +1,4 @@
-"""Export the analysis model of a plan2struct sample to frame@1 JSON.
+"""Export the analysis model of a Stambh3D sample to frame@1 JSON.
 
 It builds the model exactly as the pipeline's first iteration does, then runs the Python
 analysis with Frame.solve wrapped, so every load case the engine solves (gravity, wind,

@@ -1,7 +1,7 @@
-# plan2struct
+# Stambh3D
 
 **Architectural floor plans in, Indian Standard structural design out.**
-plan2struct reads the architect's DXF plans of a building. It then works out a column and beam scheme, loads it, analyses it in 3D and designs every member to IS 456 / IS 13920 / IS 1893 / IS 875. It hands the structural engineer:
+Stambh3D reads the architect's DXF plans of a building. It then works out a column and beam scheme, loads it, analyses it in 3D and designs every member to IS 456 / IS 13920 / IS 1893 / IS 875. It hands the structural engineer:
 - schedules and a bar bending schedule (BBS);
 - quantities;
 - DXF drawings;
@@ -9,6 +9,10 @@ plan2struct reads the architect's DXF plans of a building. It then works out a c
 - an interactive 3D viewer.
 
 > **Status: Phase 0 prototype (v0.1.0).** Every output is a *draft* for review, completion and signature by a registered structural engineer. Code tables were transcribed for this prototype and are marked `VERIFY` in `engine/p2s/codes/`. Check them against licensed BIS copies before any real use.
+
+> **Name.** The product is Stambh3D. The code keeps its first identifiers so existing files and scripts still work: the Python package and CLI are `p2s`, the Rust crates are `p2s-*`, and file schemas are `plan2struct/…@N`.
+
+**New here? Read the [user guide](docs/user-guide.md):** how to draw a plan, frame it, pick member types, design, and read the results, with every command.
 
 ## What Phase 0 does
 
@@ -23,11 +27,11 @@ plan2struct reads the architect's DXF plans of a building. It then works out a c
 | Outputs | `results.json`, 4 schedules, BBS (IS 2502), BOQ, DXF sheets S-101…S-108, HTML report. | `p2s/outputs/` |
 | Web | Local FastAPI server: run a sample or upload your own project, download outputs, open the viewer. | `p2s/api.py`, `viewer/` |
 
-The bundled sample is a 16 × 12 m G+4 residential block with a stilt parking floor, in zone III on type II soil. It converges in 4 iterations, about 10 s, and every member passes:
-- 24 columns and 241 beam designs;
-- T1 = 1.34 s;
-- VB = 563 kN;
-- maximum drift 0.0024.
+The bundled sample is a 16 × 12 m G+4 residential block with a stilt parking floor, in zone III on type II soil. It converges in 7 iterations, about 10 s, and every member passes:
+- 24 columns, 241 beam designs and 30 lintel designs (114 over the levels);
+- T1 = 1.23 s;
+- VB = 593 kN;
+- maximum drift 0.0021.
 
 ## Quick start
 
@@ -71,12 +75,27 @@ A project folder holds `project.json` and one DXF per distinct floor plan. See `
 - **Zones:** closed rectangles on `A-BALC`, `A-STAIR`, `A-LIFT`, `A-PARK`, `A-PLOT`.
 - **`project.json`:** the levels and which sheet stands on each, the structure sheet, the parapet and tank. Optional `basis` overrides: zone, soil, SBC, concrete grades, covers…
 
+Every input is turned into one **project document** (schema `plan2struct/project@2`): the basis, the
+levels, and each sheet as a wall graph of nodes, walls, openings, room names and zones. Each run writes
+it as `project.p2s.json`, and it runs on its own, with no DXF:
+`python -m p2s run out/project.p2s.json`. Its JSON Schema is `engine/p2s/doc/project-2.schema.json`
+and the viewer's types are generated from the same models (`python -m p2s schema`). The document's
+`defaults` pick a member type per family (footing, column, beam, slab) or `auto`; `GET /api/catalog`
+lists every type, designed or planned. See `docs/plan-member-types-and-plan-editor.md`.
+
+The document can also carry the **structure** itself (`structure`: columns, beams, slab panels and
+footings, each with a type and the parameters the user fixed). `POST /api/frame` frames a plan into one,
+`POST /api/check` checks it, and a design run then uses it as it is: sizes set to `auto` are sized by
+the engine, fixed ones are only checked. Regenerating keeps every member marked `locked`. In the viewer
+this is the **Frame** workspace, between Draw and Results.
+
 ## Outputs
 
 | File | Content |
 |---|---|
 | `report.html` | Design basis, input summary, scheme plan, loads, modal / seismic / drift / wind, member design tables and checks, quantities, notes, limitations, sign-off block |
-| `results.json` | Everything above as data: schema `plan2struct/results@1`, read by the viewer |
+| `results.json` | Everything above as data: schema `plan2struct/results@2` (results@1 plus each member's type, why it was chosen, its parameters and 3D geometry), read by the viewer |
+| `project.p2s.json` | The input as a project@2 document |
 | `schedule-*.csv` | Column types per storey, beams per level, slab panels, footing types |
 | `bbs.csv` | Bar marks with shape, diameter, number, cutting length and weight |
 | `boq.csv` | Excavation, PCC, RCC by member, steel by member, formwork, backfill |
@@ -99,10 +118,11 @@ The full list is printed in every report; the main ones:
 
 `core/` is the start of the Rust analysis kernel from the suite plan. It ports the 3D frame
 solver, matches the Python engine within 1e-12 on the sample building, passes 22
-closed-form verification problems and runs 27 to 57 times faster. The Python engine still
-runs the product; set `P2S_SOLVER=rust` to have it use the Rust analysis and IS 456
-kernels through the `p2s_core` extension. All tests pass on both, the designs are the
-same, and the G+4 pipeline runs 13 times faster. See `core/README.md`.
+closed-form verification problems and runs 27 to 57 times faster. When the `p2s_core`
+extension is installed the engine uses the Rust analysis and IS 456 kernels by default;
+without it, the pure Python solver runs. Set `P2S_SOLVER=python` or `P2S_SOLVER=rust` to
+force one. All tests pass on both, the designs are the same, and the G+4 pipeline runs 13
+times faster. See `core/README.md`.
 
 ## Roadmap
 

@@ -1,7 +1,7 @@
 """The Python and Rust solvers give the same answers.
 
 The Rust solver is the p2s_core extension (core/crates/p2s-py). These tests are skipped when
-it is not built. To run the whole suite on it, set P2S_SOLVER=rust.
+it is not built. The suite runs on rust when it is built; set P2S_SOLVER=python for the other.
 """
 import numpy as np
 import pytest
@@ -219,6 +219,11 @@ def test_frame_json_round_trip():
 def test_solver_choice(monkeypatch):
     monkeypatch.setenv("P2S_SOLVER", "python")
     assert Frame().solver == "python"
+    for unset in ("auto", ""):
+        monkeypatch.setenv("P2S_SOLVER", unset)
+        assert Frame().solver == ("rust" if frame3d.rust_available() else "python")
+    monkeypatch.delenv("P2S_SOLVER")
+    assert Frame().solver == ("rust" if frame3d.rust_available() else "python")
     monkeypatch.setenv("P2S_SOLVER", "fortran")
     with pytest.raises(ValueError):
         Frame()

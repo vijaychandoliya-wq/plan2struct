@@ -18,6 +18,8 @@ function basisRows(b: DesignBasis): [ReactNode, ReactNode][] {
     ['Frame type (for Ta)', u(b.frame_type)],
     ['Basic wind speed, terrain, Cf', `${u(b.basic_wind_speed, 'm/s')}, category ${u(b.terrain)}, ${u(b.force_coefficient)}`],
     ['Net SBC (seismic increase)', `${u(b.sbc, 'kN/m²')} (+${fmt((b.sbc_seismic_increase ?? 0) * 100, 0)} %)`],
+    ['Soil: subgrade modulus ks, kind, base model', `${b.ks ? `${u(b.ks, 'kN/m³')} (plate)` : 'derived from the SBC (assumed)'}, ${u(b.soil_kind ?? 'granular')}, ${b.soil_springs ? 'springs under the columns' : 'fixed bases'}`],
+    ['Piles: soil layers, tested safe load', `${b.pile_layers?.length ? `${b.pile_layers.length} layer${b.pile_layers.length === 1 ? '' : 's'}, ${fmt(b.pile_layers.reduce((s, l) => s + l.t, 0), 1)} m` : 'none given'}, ${b.pile_capacity ? u(b.pile_capacity, 'kN') : 'static formula'}`],
     ['Foundation depth, min footing thickness', `${u(b.foundation_depth, 'm')}, ${u(b.footing_thickness_min, 'm')}`],
     ['Floor finish / terrace finish / sunk fill / stair', `${b.floor_finish} / ${b.terrace_finish} / ${b.sunk_fill} / ${b.stair_dead} kN/m²`],
     ['Wall material', u(b.wall_material)],
@@ -38,6 +40,9 @@ export function AnalysisView({ data }: { data: Results }) {
   const scwb = data.scwb ?? [];
   const scwbFail = scwb.filter((j) => !j.ok);
   const scwbMin = scwb.reduce<(typeof scwb)[number] | null>((m, j) => (!m || j.ratio < m.ratio ? j : m), null);
+  const joints = data.joint_shear ?? [];
+  const jointFail = joints.filter((j) => !j.ok);
+  const jointMax = joints.reduce<(typeof joints)[number] | null>((m, j) => (!m || j.ratio > m.ratio ? j : m), null);
 
   const sLevels = sz?.levels ?? [];
   const shearRows = sLevels.map((l, i) => ({
@@ -352,6 +357,16 @@ export function AnalysisView({ data }: { data: Results }) {
                     'not exported'
                   ),
                 ],
+                ...(joints.length
+                  ? ([[
+                    'Beam-column joint shear',
+                    <span>
+                      {joints.length} joint checks, {jointFail.length} failing
+                      {jointMax && <> · highest ratio {fmt(jointMax.ratio, 2)} at {jointMax.joint} (beams along {jointMax.dir})</>}{' '}
+                      <PassFail ok={jointFail.length === 0} />
+                    </span>,
+                  ]] as [string, ReactNode][])
+                  : []),
               ]}
             />
           </Card>

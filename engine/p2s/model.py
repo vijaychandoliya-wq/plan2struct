@@ -17,6 +17,11 @@ class DesignBasis:
     force_coefficient: float = 1.2         # IS 875-3 Fig 4, engineer to confirm
     sbc: float = 150.0                     # net safe bearing capacity, kN/m2
     sbc_seismic_increase: float = 0.25     # IS 1893 Table 1, engineer to confirm
+    ks: float = 0.0                        # subgrade modulus of a 300 mm plate, kN/m3 (IS 2950 App. B); 0 = derived from the SBC and marked assumed
+    soil_kind: str = "granular"            # granular | cohesive: how ks scales with the width of the foundation, and the IS 1904 settlement limits
+    soil_springs: bool = False             # analyse the building on springs under the columns (from the footing sizes) instead of fixed bases
+    pile_layers: list = field(default_factory=list)   # soil profile for bored piles, top down from the pile cut-off level: {t m, kind granular|cohesive, c kPa, phi deg, gamma kN/m3, N, K, nh, k1}; see design/pile.py
+    pile_capacity: float = 0.0             # safe load of a tested pile, kN (IS 2911 Part 4); 0 = the static formula on pile_layers
     fck_beam: float = 25.0
     fck_column: float = 25.0
     fck_slab: float = 25.0
@@ -29,7 +34,8 @@ class DesignBasis:
     cover_footing: float = 50.0
     floor_finish: float = 1.0              # kN/m2
     terrace_finish: float = 2.0
-    sunk_fill: float = 2.5                 # extra dead load in sunken toilets
+    sunk_fill: float = 2.5                 # extra dead load in toilets whose drop the user has not set
+    sunk_density: float = 19.0             # kN/m3, fill (brick bats, lime concrete) over a slab dropped by a set depth; engineer to confirm
     stair_dead: float = 7.0                # waist slab, steps and finish on plan area
     wall_material: str = "brick"
     open_storey_factor: float = 2.5        # IS 1893 open-storey provision, engineer to confirm
@@ -37,6 +43,7 @@ class DesignBasis:
     foundation_depth: float = 1.2          # top of footing below plinth, m
     footing_thickness_min: float = 0.30
     min_column: tuple = (0.30, 0.45)
+    joint_shear: bool = True               # IS 13920 cl 9 check, and column growth to pass it; False leaves joints unchecked
 
     def to_dict(self):
         return asdict(self)
@@ -110,9 +117,12 @@ class Column:
     id: str
     x: float
     y: float
-    b: float                  # size along global X, m
+    b: float                  # size along global X, m (a circle's diameter)
     d: float                  # size along global Y, m
     reason: str = ""
+    shape: str = "rect"       # rect | circle
+    fixed: tuple = ()         # sizes the user fixed ("b", "d"): design never changes them
+    type: str = ""            # member type key (col.rc.tied | col.rc.helical); "" until the pipeline resolves the default
 
 
 @dataclass
@@ -129,6 +139,10 @@ class Beam:
     note: str = ""
     line: str = ""            # continuous beam line this span belongs to
     overrides: dict = field(default_factory=dict)   # level name -> (b, D) where a level differs
+    fixed: tuple = ()         # sizes the user fixed ("b", "D"): design never changes them
+    ends: tuple = ("auto", "auto")   # end conditions at (x1, y1) and (x2, y2): auto (rigid joint) | pinned | free
+    flange: str = "auto"      # slab acting as a flange in sagging: auto (from the slabs around it) | none | T | L
+    role: str = "auto"        # auto (from where it stands) | floor | plinth | tie | spandrel
 
     def size(self, level: str | None = None) -> tuple[float, float]:
         return self.overrides.get(level, (self.b, self.D))
@@ -154,6 +168,13 @@ class Panel:
     label: str = ""
     support_beam: Optional[str] = None                         # cantilevers only
     edge: Optional[str] = None                                 # cantilever free-edge side
+    t: Optional[float] = None                                  # thickness the user fixed, m; else the level's
+    sunk: Optional[float] = None                               # m the slab is dropped below the floor; None = not set (toilets: fill load only)
+    spanning: str = "auto"                                     # "one_way": spans across its short side whatever the ratio
+    flat: str = ""                                             # "plate" | "slab": rests on columns, no beams inside (IS 456 cl 31); set from the type
+    drop: Optional[float] = None                               # flat slab: drop panel projection under the soffit, m; None = auto (none unless asked for)
+    head: float = 0.0                                          # flat slab: column head size at the soffit, m (0 = none)
+    rib: Optional[dict] = None                                 # ribbed or waffle slab (IS 456 cl 30): kind, bw, s, df, block, head in mm; see design/ribs.py
 
     @property
     def lx(self) -> float:
@@ -172,6 +193,10 @@ class Scheme:
     grids_x: list[tuple[str, float]]
     grids_y: list[tuple[str, float]]
     notes: list[dict] = field(default_factory=list)   # {"severity","code","message","where"}
+    footings: dict = field(default_factory=dict)      # column id -> {"id": mark, "spec": mark, "type": type key or "default",
+    #                                                    "columns": the spec's columns, "group": one footing under all of them,
+    #                                                    "fixed": {Bx, By (m), D (mm), strap_b (m), strap_D (mm)}}
+    footing_auto: bool = True                          # the engine may combine or strap footings whose type is "default" (family default "auto")
 
 
 @dataclass

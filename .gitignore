@@ -20,3 +20,4 @@ viewer/dist/
 # Local tool and OS files
 .DS_Store
 .claude/settings.local.json
+projects/

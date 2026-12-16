@@ -1,0 +1,1536 @@
+{
+ "schema": "plan2struct/catalog@1",
+ "families": [
+  "footing",
+  "column",
+  "beam",
+  "slab"
+ ],
+ "statuses": [
+  "designed",
+  "checked",
+  "flagged",
+  "planned"
+ ],
+ "defaults": {
+  "footing": "auto",
+  "column": "col.rc.tied",
+  "beam": "beam.rc",
+  "slab": "auto"
+ },
+ "rules": {
+  "one_column": {
+   "text": "An isolated footing stands under one column",
+   "clause": ""
+  },
+  "two_or_more_columns": {
+   "text": "A combined footing needs two or more columns",
+   "clause": ""
+  },
+  "two_columns": {
+   "text": "A strap footing joins exactly two columns",
+   "clause": ""
+  },
+  "all_columns": {
+   "text": "A raft takes every column of the building",
+   "clause": ""
+  },
+  "pile_data": {
+   "text": "Piles need the soil profile (basis pile_layers) or a tested capacity per pile (basis pile_capacity)",
+   "clause": "IS 2911"
+  },
+  "circle": {
+   "text": "Helical ties need a circular column",
+   "clause": "IS 456 cl 39.4"
+  },
+  "no_beams_inside": {
+   "text": "A flat slab rests on columns: no beams on its edges inside the building",
+   "clause": "IS 456 cl 31"
+  }
+ },
+ "types": [
+  {
+   "key": "fdn.isolated.pad",
+   "family": "footing",
+   "label": "Isolated pad",
+   "group": "Isolated",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "Bx",
+     "label": "Width along X",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.6,
+     "max": 3.0,
+     "choices": [],
+     "help": "plan size from the safe bearing capacity",
+     "clause": "IS 456 cl 34.1",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "By",
+     "label": "Width along Y",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.6,
+     "max": 3.0,
+     "choices": [],
+     "help": "",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "D",
+     "label": "Depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": null,
+     "choices": [],
+     "help": "from one-way shear, punching and bending",
+     "clause": "IS 456 cl 34.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34"
+   ],
+   "analysis": "frame",
+   "summary": "One flat pad under one column; fixed base at the top of the footing",
+   "rules": [
+    "one_column"
+   ]
+  },
+  {
+   "key": "fdn.isolated.sloped",
+   "family": "footing",
+   "label": "Isolated, sloped",
+   "group": "Isolated",
+   "status": "planned",
+   "target": "designed",
+   "phase": "D",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34.1.1, 34.1.2"
+   ],
+   "analysis": "frame",
+   "summary": "Pad with sloped top; edge at least 150 mm",
+   "rules": [
+    "one_column"
+   ]
+  },
+  {
+   "key": "fdn.isolated.stepped",
+   "family": "footing",
+   "label": "Isolated, stepped",
+   "group": "Isolated",
+   "status": "planned",
+   "target": "designed",
+   "phase": "D",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34.1.1"
+   ],
+   "analysis": "frame",
+   "summary": "Pad in two or three steps",
+   "rules": [
+    "one_column"
+   ]
+  },
+  {
+   "key": "fdn.combined.rect",
+   "family": "footing",
+   "label": "Combined, rectangular",
+   "group": "Combined",
+   "status": "designed",
+   "target": "designed",
+   "phase": "D",
+   "params": [
+    {
+     "name": "Bx",
+     "label": "Length along X",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.6,
+     "max": 15.0,
+     "choices": [],
+     "help": "length of the footing along X; sized from the load resultant when auto",
+     "clause": "IS 456 cl 34.1",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "By",
+     "label": "Width along Y",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.6,
+     "max": 4.0,
+     "choices": [],
+     "help": "width of the footing along Y",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "D",
+     "label": "Depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": null,
+     "choices": [],
+     "help": "from one-way shear, punching and bending",
+     "clause": "IS 456 cl 34.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34, 31.6, 40",
+    "IS 2950 (Part 1):1981 Annex C"
+   ],
+   "analysis": "frame",
+   "summary": "One rigid footing under two or more columns in a line, centred on the load resultant so the soil pressure is uniform",
+   "rules": [
+    "two_or_more_columns"
+   ]
+  },
+  {
+   "key": "fdn.combined.trapezoidal",
+   "family": "footing",
+   "label": "Combined, trapezoidal",
+   "group": "Combined",
+   "status": "designed",
+   "target": "designed",
+   "phase": "D",
+   "params": [
+    {
+     "name": "D",
+     "label": "Depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": null,
+     "choices": [],
+     "help": "from one-way shear, punching and bending",
+     "clause": "IS 456 cl 34.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34, 31.6, 40",
+    "IS 2950 (Part 1):1981 Annex C"
+   ],
+   "analysis": "frame",
+   "summary": "Combined footing narrower at the lighter column, so its centroid is on the load resultant when a rectangle would cross the plot line",
+   "rules": [
+    "two_or_more_columns"
+   ]
+  },
+  {
+   "key": "fdn.strap",
+   "family": "footing",
+   "label": "Strap (cantilever)",
+   "group": "Combined",
+   "status": "designed",
+   "target": "designed",
+   "phase": "D",
+   "params": [
+    {
+     "name": "D",
+     "label": "Depth of the pads",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": null,
+     "choices": [],
+     "help": "from one-way shear, punching and bending",
+     "clause": "IS 456 cl 34.2",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "strap_b",
+     "label": "Strap width",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.3,
+     "max": 1.5,
+     "choices": [],
+     "help": "width of the strap beam; at least the column width",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "strap_D",
+     "label": "Strap depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 2000,
+     "choices": [],
+     "help": "about span / 10; the strap is a beam and does not bear on the soil",
+     "clause": "IS 456 cl 22-26",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34, cl 22-26, cl 40"
+   ],
+   "analysis": "frame",
+   "summary": "Two pads joined by a strap beam, for a column on the plot line: the strap carries the eccentricity to the interior column",
+   "rules": [
+    "two_columns"
+   ]
+  },
+  {
+   "key": "fdn.strip.wall",
+   "family": "footing",
+   "label": "Strip under a wall",
+   "group": "Strip",
+   "status": "planned",
+   "target": "designed",
+   "phase": "D",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34.2.3.2",
+    "IS 1904:1986 cl 7.2"
+   ],
+   "analysis": "frame",
+   "summary": "Continuous strip under a load-bearing wall",
+   "rules": []
+  },
+  {
+   "key": "fdn.strip.column",
+   "family": "footing",
+   "label": "Strip under a column line",
+   "group": "Strip",
+   "status": "designed",
+   "target": "designed",
+   "phase": "G",
+   "params": [
+    {
+     "name": "B",
+     "label": "Width",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.6,
+     "max": 4.0,
+     "choices": [],
+     "help": "width of the strip across the column line; grown from the load until the soil pressure of the beam on springs is within the SBC",
+     "clause": "IS 456 cl 34.1, IS 2950 cl 5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "D",
+     "label": "Depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 2000,
+     "choices": [],
+     "help": "from the beam's shear, flexure and punching, with the forces of the beam on springs (they change with the depth)",
+     "clause": "IS 456 cl 34.2, 40",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "proj",
+     "label": "Projection beyond the end columns",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.15,
+     "max": 3.0,
+     "choices": [],
+     "help": "how far the strip runs past the faces of its outer columns",
+     "clause": "IS 456 cl 34.1.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 34, 31.6, 40",
+    "IS 2950 (Part 1):1981 App. B, C",
+    "IS 1904:1986 Table 1"
+   ],
+   "analysis": "springs",
+   "summary": "Continuous footing under a line of columns, analysed as a beam on Winkler springs (soil pressure peaks under the columns, no tension in the soil); settlement against IS 1904. The engine picks it for three or more overlapping footings in a line",
+   "rules": [
+    "two_or_more_columns"
+   ]
+  },
+  {
+   "key": "fdn.raft.flat",
+   "family": "footing",
+   "label": "Raft, flat plate",
+   "group": "Raft",
+   "status": "designed",
+   "target": "designed",
+   "phase": "G",
+   "params": [
+    {
+     "name": "D",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 2000,
+     "choices": [],
+     "help": "from punching, one-way shear and bending; the engine grows it in 50 mm steps up to 1.5 m",
+     "clause": "IS 456 cl 31.6, 40, 34.2",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "method",
+     "label": "Method",
+     "unit": "-",
+     "default": "auto",
+     "min": null,
+     "max": null,
+     "choices": [
+      "auto",
+      "rigid",
+      "flexible"
+     ],
+     "help": "rigid (conventional strips) or flexible (plate on Winkler springs, Wood-Armer); auto takes the plate when the column spacing is over 1.75 / lambda",
+     "clause": "IS 2950 cl 5.1, 5.2, App. C",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "proj",
+     "label": "Projection beyond the columns",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.15,
+     "max": 3.0,
+     "choices": [],
+     "help": "how far the raft edge stands out from the outer column faces on the side nearer the load resultant (the other side is extended so the raft is centred on the resultant); grown from 0.3 m until the soil bears, within the plot",
+     "clause": "IS 2950 cl 5.1",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 2950 (Part 1):1981 cl 5.1.1, App. B, C",
+    "IS 1904:1986 Table 1",
+    "IS 456:2000 cl 31.6, 34, 40"
+   ],
+   "analysis": "springs",
+   "summary": "Slab under the columns by the rigid (conventional) method: linear soil pressure, strips between the column lines, settlement against IS 1904. A flexible raft (plate on springs) is not designed yet",
+   "rules": [
+    "all_columns"
+   ]
+  },
+  {
+   "key": "fdn.raft.beam_slab",
+   "family": "footing",
+   "label": "Raft, beam and slab",
+   "group": "Raft",
+   "status": "planned",
+   "target": "designed",
+   "phase": "G",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 2950 (Part 1):1981"
+   ],
+   "analysis": "springs",
+   "summary": "Raft stiffened with beams on the column lines",
+   "rules": [
+    "all_columns"
+   ]
+  },
+  {
+   "key": "fdn.pile.cap",
+   "family": "footing",
+   "label": "Piles and pile cap",
+   "group": "Deep",
+   "status": "designed",
+   "target": "designed",
+   "phase": "G",
+   "params": [
+    {
+     "name": "pile",
+     "label": "Pile type",
+     "unit": "-",
+     "default": "bored",
+     "min": null,
+     "max": null,
+     "choices": [
+      "bored"
+     ],
+     "help": "bored cast in-situ (IS 2911 Part 1 Sec 2); driven and under-reamed piles are planned",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "Dp",
+     "label": "Pile diameter",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 1200,
+     "choices": [],
+     "help": "auto: the cheapest of 400 to 1200 mm that carries the load",
+     "clause": "IS 2911 6.6",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "L",
+     "label": "Pile length",
+     "unit": "m",
+     "default": "auto",
+     "min": 3.0,
+     "max": 45.0,
+     "choices": [],
+     "help": "below the cap; auto: from the soil profile, 6 to 40 m. Needed when the capacity is a load-test value",
+     "clause": "IS 2911 Annex B",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "n",
+     "label": "Number of piles",
+     "unit": "-",
+     "default": "auto",
+     "min": 2,
+     "max": 6,
+     "choices": [],
+     "help": "auto: 2 to 6, the fewest that pass",
+     "clause": "IS 2911 6.7",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "D",
+     "label": "Cap depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 375,
+     "max": null,
+     "choices": [],
+     "help": "from shear, punching and bending; at least 300 mm above the pile tops",
+     "clause": "IS 456 cl 34.1.2, 34.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 2911 (Part 1/Sec 2):2010 Annex B, C, 6.5 to 6.12",
+    "IS 456:2000 cl 34, 31.6"
+   ],
+   "analysis": "springs",
+   "summary": "Two to six bored cast in-situ piles under one column with a rigid cap: capacity from the soil profile by the static formula (or a load test), lateral load by Annex C, pile steel, and the cap by IS 456 cl 34 with a truss-model tie check. Never chosen by the engine; needs the pile data of the design basis",
+   "rules": [
+    "pile_data",
+    "one_column"
+   ]
+  },
+  {
+   "key": "col.rc.tied",
+   "family": "column",
+   "label": "RC, tied",
+   "group": "Reinforced concrete",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "b",
+     "label": "Size along X (diameter of a circle)",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.23,
+     "max": 0.9,
+     "choices": [],
+     "help": "a rectangle grows to 0.75 m, a circle to 0.90 m, when the design needs it",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "d",
+     "label": "Size along Y (rectangle only)",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.23,
+     "max": 0.75,
+     "choices": [],
+     "help": "",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [
+    "rect",
+    "circle"
+   ],
+   "codes": [
+    "IS 456:2000 cl 25, 26.5.3, 39",
+    "IS 13920:2016 cl 7"
+   ],
+   "analysis": "frame",
+   "summary": "RC column with lateral ties, rectangular or circular (circular hoops); biaxial check, slenderness, confinement",
+   "rules": []
+  },
+  {
+   "key": "col.rc.helical",
+   "family": "column",
+   "label": "RC, helical (spiral)",
+   "group": "Reinforced concrete",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "b",
+     "label": "Diameter",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.23,
+     "max": 0.9,
+     "choices": [],
+     "help": "the design grows it in 25 mm steps up to 0.90 m when the strength needs it",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [
+    "circle"
+   ],
+   "codes": [
+    "IS 456:2000 cl 39.4, 26.5.3.2(d)",
+    "IS 13920:2016 cl 7.6"
+   ],
+   "analysis": "frame",
+   "summary": "Circular column with a helix of constant pitch; 1.05 x strength when the helix is heavy enough (cl 39.4)",
+   "rules": [
+    "circle"
+   ]
+  },
+  {
+   "key": "col.steel",
+   "family": "column",
+   "label": "Steel",
+   "group": "Steel and composite",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 800:2007 cl 7, 9.3"
+   ],
+   "analysis": "frame",
+   "summary": "IS 808 rolled section",
+   "rules": []
+  },
+  {
+   "key": "col.composite",
+   "family": "column",
+   "label": "Composite",
+   "group": "Steel and composite",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 11384:2022"
+   ],
+   "analysis": "frame",
+   "summary": "Encased section or concrete-filled tube",
+   "rules": []
+  },
+  {
+   "key": "col.precast",
+   "family": "column",
+   "label": "Precast RC",
+   "group": "Precast and prestressed",
+   "status": "planned",
+   "target": "flagged",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 15916:2010"
+   ],
+   "analysis": "releases",
+   "summary": "Pinned ends by default; handling and erection cases",
+   "rules": []
+  },
+  {
+   "key": "col.prestressed",
+   "family": "column",
+   "label": "Prestressed",
+   "group": "Precast and prestressed",
+   "status": "planned",
+   "target": "flagged",
+   "phase": "",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 1343:2012"
+   ],
+   "analysis": "frame",
+   "summary": "Rare in buildings; specialist design",
+   "rules": []
+  },
+  {
+   "key": "col.masonry",
+   "family": "column",
+   "label": "Masonry",
+   "group": "Masonry and timber",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 1905"
+   ],
+   "analysis": "releases",
+   "summary": "Brick or block pier, gravity only",
+   "rules": []
+  },
+  {
+   "key": "col.timber",
+   "family": "column",
+   "label": "Timber",
+   "group": "Masonry and timber",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 883"
+   ],
+   "analysis": "releases",
+   "summary": "Pin-ended timber post",
+   "rules": []
+  },
+  {
+   "key": "beam.rc",
+   "family": "beam",
+   "label": "RC",
+   "group": "Reinforced concrete",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "b",
+     "label": "Width",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.2,
+     "max": 0.4,
+     "choices": [],
+     "help": "",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "D",
+     "label": "Depth",
+     "unit": "m",
+     "default": "auto",
+     "min": 0.3,
+     "max": 0.75,
+     "choices": [],
+     "help": "",
+     "clause": "",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "end_a",
+     "label": "Start end",
+     "unit": "-",
+     "default": "auto",
+     "min": null,
+     "max": null,
+     "choices": [
+      "auto",
+      "pinned",
+      "free"
+     ],
+     "help": "auto = rigid frame joint; pinned = no moment into the support (simply supported end); free = cantilever tip",
+     "clause": "IS 456 cl 22.2, 23.2.1",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "end_b",
+     "label": "Far end",
+     "unit": "-",
+     "default": "auto",
+     "min": null,
+     "max": null,
+     "choices": [
+      "auto",
+      "pinned",
+      "free"
+     ],
+     "help": "auto = rigid frame joint; pinned = no moment into the support (simply supported end); free = cantilever tip",
+     "clause": "IS 456 cl 22.2, 23.2.1",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "flange",
+     "label": "Flange action",
+     "unit": "-",
+     "default": "auto",
+     "min": null,
+     "max": null,
+     "choices": [
+      "auto",
+      "none",
+      "T",
+      "L"
+     ],
+     "help": "auto = T where slab is on both sides, L on one side, none where there is no slab; the flange acts in sagging only",
+     "clause": "IS 456 cl 23.1.2, Annex G-2.2",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "role",
+     "label": "Role",
+     "unit": "-",
+     "default": "auto",
+     "min": null,
+     "max": null,
+     "choices": [
+      "auto",
+      "floor",
+      "plinth",
+      "tie",
+      "spandrel"
+     ],
+     "help": "auto = plinth on the plinth level, spandrel where the beam edges the floor plate or carries a balcony, floor otherwise; tie = no slab flange; lintels over openings are designed from the walls, not drawn",
+     "clause": "IS 456 cl 41, 23.1.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [
+    "rect"
+   ],
+   "codes": [
+    "IS 456:2000 cl 22-26, 40, 41",
+    "IS 13920:2016 cl 6"
+   ],
+   "analysis": "frame",
+   "summary": "Rectangular RC frame beam; flexure, shear, torsion, capacity-design shear",
+   "rules": []
+  },
+  {
+   "key": "beam.steel",
+   "family": "beam",
+   "label": "Steel",
+   "group": "Steel and composite",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 800:2007 cl 8, 9.2"
+   ],
+   "analysis": "releases",
+   "summary": "I/H, channel or box section",
+   "rules": []
+  },
+  {
+   "key": "beam.psc",
+   "family": "beam",
+   "label": "Post-tensioned",
+   "group": "Precast and prestressed",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 1343:2012"
+   ],
+   "analysis": "frame",
+   "summary": "Tendon profile, staged analysis",
+   "rules": []
+  },
+  {
+   "key": "beam.composite",
+   "family": "beam",
+   "label": "Composite",
+   "group": "Steel and composite",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 11384:2022"
+   ],
+   "analysis": "frame",
+   "summary": "Steel beam acting with the slab",
+   "rules": []
+  },
+  {
+   "key": "beam.timber",
+   "family": "beam",
+   "label": "Timber",
+   "group": "Masonry and timber",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 883"
+   ],
+   "analysis": "releases",
+   "summary": "Simply supported timber beam",
+   "rules": []
+  },
+  {
+   "key": "slab.auto",
+   "family": "slab",
+   "label": "RC, one- or two-way",
+   "group": "Beam-supported",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 100,
+     "max": 300,
+     "choices": [],
+     "help": "one thickness per floor level",
+     "clause": "IS 456 cl 23.2.1",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "sunk",
+     "label": "Sunk depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 600,
+     "choices": [],
+     "help": "how far the slab is dropped below the floor (a toilet, a shower tray); the drop is filled up to floor level, so the fill is dead load. auto = no drop, except toilets, which carry the basis's sunk fill load as before; 0 = flush. A drop breaks the continuity of the slab and of its flange at the beams around it, and the beams must be deep enough to hold the slab's soffit above their own",
+     "clause": "IS 456 cl 26.2, 22.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 24, Annex D"
+   ],
+   "analysis": "frame",
+   "summary": "Two-way by Annex D when ly/lx <= 2, otherwise one-way; one-way panels side by side are designed as a continuous strip with live-load patterns",
+   "rules": []
+  },
+  {
+   "key": "slab.cantilever",
+   "family": "slab",
+   "label": "RC cantilever",
+   "group": "Beam-supported",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 100,
+     "max": 300,
+     "choices": [],
+     "help": "one thickness per floor level",
+     "clause": "IS 456 cl 23.2.1",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 23.2.1"
+   ],
+   "analysis": "frame",
+   "summary": "Balcony or projection, balanced by the back-span",
+   "rules": []
+  },
+  {
+   "key": "slab.one_way",
+   "family": "slab",
+   "label": "RC, one-way (forced)",
+   "group": "Beam-supported",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 100,
+     "max": 300,
+     "choices": [],
+     "help": "one thickness per floor level",
+     "clause": "IS 456 cl 23.2.1",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "sunk",
+     "label": "Sunk depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 600,
+     "choices": [],
+     "help": "how far the slab is dropped below the floor (a toilet, a shower tray); the drop is filled up to floor level, so the fill is dead load. auto = no drop, except toilets, which carry the basis's sunk fill load as before; 0 = flush. A drop breaks the continuity of the slab and of its flange at the beams around it, and the beams must be deep enough to hold the slab's soffit above their own",
+     "clause": "IS 456 cl 26.2, 22.2",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 22.4, 24.2"
+   ],
+   "analysis": "frame",
+   "summary": "Spans across its short side whatever the ratio (a corridor, a slab on two beams); panels side by side are continuous, with live-load patterns",
+   "rules": []
+  },
+  {
+   "key": "slab.two_way",
+   "family": "slab",
+   "label": "RC, two-way (forced)",
+   "group": "Beam-supported",
+   "status": "planned",
+   "target": "designed",
+   "phase": "F",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 Annex D"
+   ],
+   "analysis": "frame",
+   "summary": "Annex D with edge conditions set by the user",
+   "rules": []
+  },
+  {
+   "key": "slab.flat_plate",
+   "family": "slab",
+   "label": "Flat plate",
+   "group": "Column-supported",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 125,
+     "max": 450,
+     "choices": [],
+     "help": "one thickness per floor level, from span/depth (the longer span, times 0.9 without drops) and from punching shear; 125 mm at least",
+     "clause": "IS 456 cl 31.2.1, 31.6",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 31"
+   ],
+   "analysis": "frame",
+   "summary": "Uniform slab on columns, no beams inside: direct design method with column and middle strips, punching shear with moment transfer; shear reinforcement up to 1.5 times the concrete's strength",
+   "rules": [
+    "no_beams_inside"
+   ]
+  },
+  {
+   "key": "slab.flat_slab",
+   "family": "slab",
+   "label": "Flat slab (drops, column heads)",
+   "group": "Column-supported",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 125,
+     "max": 450,
+     "choices": [],
+     "help": "one thickness per floor level, from span/depth (the longer span, times 0.9 without drops) and from punching shear; 125 mm at least",
+     "clause": "IS 456 cl 31.2.1, 31.6",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "drop",
+     "label": "Drop panel",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 300,
+     "choices": [],
+     "help": "how far the drop panel stands below the slab's soffit; its plan is a third of the span each way, centred on the column (half that outward at an edge). auto = none until punching or the span/depth check needs one; 0 = none",
+     "clause": "IS 456 cl 31.2.2, 31.7.2",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "head",
+     "label": "Column head",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 2500,
+     "choices": [],
+     "help": "side of the square column head at the soffit, flared at 45 degrees; only the part inside a 90 degree cone counts (cl 31.2.3). auto or 0 = none; a size under the column's own is ignored",
+     "clause": "IS 456 cl 31.2.3",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 31"
+   ],
+   "analysis": "frame",
+   "summary": "As a flat plate, with drop panels and column heads that thicken the slab and widen the punching section at the columns (the equivalent frame method is not built: outside the direct design limits it is flagged)",
+   "rules": [
+    "no_beams_inside"
+   ]
+  },
+  {
+   "key": "slab.ribbed",
+   "family": "slab",
+   "label": "Ribbed (one-way joist)",
+   "group": "Ribbed",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Overall depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 150,
+     "max": 600,
+     "choices": [],
+     "help": "one depth per floor level, topping included; the engine grows it in 25 mm steps until span/depth, bending and shear pass and the rib stays within 4 x its width (cl 30.5)",
+     "clause": "IS 456 cl 30.4, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "bw",
+     "label": "Rib width",
+     "unit": "mm",
+     "default": "auto",
+     "min": 65,
+     "max": 400,
+     "choices": [],
+     "help": "at least 65 mm. auto = 150 mm",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "s",
+     "label": "Rib spacing",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 1500,
+     "choices": [],
+     "help": "centre to centre, at most 1.5 m. auto = 600 mm (one-way) or 900 mm (waffle, both ways)",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "Df",
+     "label": "Topping",
+     "unit": "mm",
+     "default": "auto",
+     "min": 50,
+     "max": 150,
+     "choices": [],
+     "help": "thickness of the slab over the ribs: at least 50 mm and a tenth of the clear rib spacing. auto = 60 mm (one-way) or 75 mm (waffle)",
+     "clause": "IS 456 cl 26.5.2.1, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "block",
+     "label": "Filler blocks",
+     "unit": "kN/m3",
+     "default": "auto",
+     "min": 0,
+     "max": 25,
+     "choices": [],
+     "help": "unit weight of permanent hollow blocks between the ribs (clay about 8, concrete about 12); 0 or auto = removable forms, no blocks. Blocks must crush at 14 N/mm2 or more on the net section (cl 30.6)",
+     "clause": "IS 456 cl 30.6",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 30"
+   ],
+   "analysis": "frame",
+   "summary": "T-ribs under a topping, spanning the short side between beams or walls; the slab is analysed as the solid slab it replaces and each rib takes its spacing's share; solid band over a support where the ribs alone cannot carry the hogging moment",
+   "rules": []
+  },
+  {
+   "key": "slab.waffle",
+   "family": "slab",
+   "label": "Waffle (grid on beams)",
+   "group": "Ribbed",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Overall depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 150,
+     "max": 600,
+     "choices": [],
+     "help": "one depth per floor level, topping included; the engine grows it in 25 mm steps until span/depth, bending and shear pass and the rib stays within 4 x its width (cl 30.5)",
+     "clause": "IS 456 cl 30.4, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "bw",
+     "label": "Rib width",
+     "unit": "mm",
+     "default": "auto",
+     "min": 65,
+     "max": 400,
+     "choices": [],
+     "help": "at least 65 mm. auto = 150 mm",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "s",
+     "label": "Rib spacing",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 1500,
+     "choices": [],
+     "help": "centre to centre, at most 1.5 m. auto = 600 mm (one-way) or 900 mm (waffle, both ways)",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "Df",
+     "label": "Topping",
+     "unit": "mm",
+     "default": "auto",
+     "min": 50,
+     "max": 150,
+     "choices": [],
+     "help": "thickness of the slab over the ribs: at least 50 mm and a tenth of the clear rib spacing. auto = 60 mm (one-way) or 75 mm (waffle)",
+     "clause": "IS 456 cl 26.5.2.1, 30.5",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 30, Annex D"
+   ],
+   "analysis": "frame",
+   "summary": "Ribs both ways on a square grid, beams on every edge; moments from Annex D as for the solid panel, each rib taking its spacing's share",
+   "rules": []
+  },
+  {
+   "key": "slab.waffle_flat",
+   "family": "slab",
+   "label": "Waffle flat slab (solid heads)",
+   "group": "Column-supported",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Overall depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 150,
+     "max": 600,
+     "choices": [],
+     "help": "one depth per floor level, topping included; the engine grows it in 25 mm steps until span/depth, bending and shear pass and the rib stays within 4 x its width (cl 30.5)",
+     "clause": "IS 456 cl 30.4, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "bw",
+     "label": "Rib width",
+     "unit": "mm",
+     "default": "auto",
+     "min": 65,
+     "max": 400,
+     "choices": [],
+     "help": "at least 65 mm. auto = 150 mm",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "s",
+     "label": "Rib spacing",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 1500,
+     "choices": [],
+     "help": "centre to centre, at most 1.5 m. auto = 600 mm (one-way) or 900 mm (waffle, both ways)",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "Df",
+     "label": "Topping",
+     "unit": "mm",
+     "default": "auto",
+     "min": 50,
+     "max": 150,
+     "choices": [],
+     "help": "thickness of the slab over the ribs: at least 50 mm and a tenth of the clear rib spacing. auto = 60 mm (one-way) or 75 mm (waffle)",
+     "clause": "IS 456 cl 26.5.2.1, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "head",
+     "label": "Solid head",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 4000,
+     "choices": [],
+     "help": "side of the square solid (no pockets) head round each column. auto = the smallest that passes punching shear at the head's edge, where only the ribs carry the shear",
+     "clause": "IS 456 cl 31.6, 30.1",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 31.1, 31.4, 31.6, 30"
+   ],
+   "analysis": "frame",
+   "summary": "Ribs both ways on columns, no beams inside, solid heads round the columns: direct design method for the moments, ribs for the steel, punching shear at the solid head's edge where only the ribs carry the shear",
+   "rules": [
+    "no_beams_inside"
+   ]
+  },
+  {
+   "key": "slab.voided",
+   "family": "slab",
+   "label": "Voided (bubble deck)",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 30.1"
+   ],
+   "analysis": "frame",
+   "summary": "Needs the void former's vendor data",
+   "rules": []
+  },
+  {
+   "key": "slab.hollow_core",
+   "family": "slab",
+   "label": "Hollow-core planks",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 15916:2010"
+   ],
+   "analysis": "frame",
+   "summary": "From vendor capacity tables",
+   "rules": []
+  },
+  {
+   "key": "slab.precast",
+   "family": "slab",
+   "label": "Precast",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "checked",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 15916:2010"
+   ],
+   "analysis": "frame",
+   "summary": "Precast units with topping",
+   "rules": []
+  },
+  {
+   "key": "slab.composite_deck",
+   "family": "slab",
+   "label": "Composite deck",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 11384:2022"
+   ],
+   "analysis": "frame",
+   "summary": "Steel deck with concrete topping",
+   "rules": []
+  },
+  {
+   "key": "slab.pt",
+   "family": "slab",
+   "label": "Post-tensioned",
+   "group": "Lightweight and precast",
+   "status": "planned",
+   "target": "designed",
+   "phase": "I",
+   "params": [],
+   "shapes": [],
+   "codes": [
+    "IS 1343:2012"
+   ],
+   "analysis": "frame",
+   "summary": "Load balancing with tendons",
+   "rules": []
+  }
+ ],
+ "shapes": [
+  {
+   "key": "rect",
+   "label": "Rectangle",
+   "families": [
+    "column",
+    "beam"
+   ],
+   "status": "designed",
+   "phase": ""
+  },
+  {
+   "key": "circle",
+   "label": "Circle",
+   "families": [
+    "column"
+   ],
+   "status": "planned",
+   "phase": "E"
+  },
+  {
+   "key": "L",
+   "label": "L-shape",
+   "families": [
+    "column"
+   ],
+   "status": "planned",
+   "phase": "E"
+  },
+  {
+   "key": "T",
+   "label": "T-shape",
+   "families": [
+    "column"
+   ],
+   "status": "planned",
+   "phase": "E"
+  },
+  {
+   "key": "flanged",
+   "label": "T or L flanged beam",
+   "families": [
+    "beam"
+   ],
+   "status": "planned",
+   "phase": "F"
+  },
+  {
+   "key": "steel",
+   "label": "Rolled steel section",
+   "families": [
+    "column",
+    "beam"
+   ],
+   "status": "planned",
+   "phase": "I"
+  }
+ ]
+}

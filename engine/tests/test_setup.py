@@ -90,7 +90,8 @@ def test_unreadable_upload_is_refused(tmp_path):
         inspect_sheets(str(tmp_path))
 
 
-def test_api_setup_flow_reproduces_the_sample():
+def test_api_setup_flow_reproduces_the_sample(job):
+    sample = job
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
     from p2s import api
@@ -109,7 +110,7 @@ def test_api_setup_flow_reproduces_the_sample():
         assert r.status_code == 200, r.text
         summary = r.json()["summary"]
         assert summary["all_pass"]
-        assert summary["iterations"] == 4
+        assert summary["iterations"] == len(sample.history)        # the same loop as the sample run from its folder
     finally:
         shutil.rmtree(api.JOBS / job, ignore_errors=True)
 

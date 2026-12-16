@@ -192,7 +192,9 @@ fn member_loads(case: &LoadCase) -> BTreeMap<usize, MemberLoads> {
 #[derive(Debug)]
 pub struct Analysis<'m> {
     model: &'m Model,
-    held: Vec<[bool; 6]>,
+    /// Held or sprung DOFs: those that carry a support force.
+    reacting: Vec<[bool; 6]>,
+    spring: Vec<[f64; 6]>,
     map: DofMap,
     rot: Vec<Rot>,
     len: Vec<f64>,
@@ -202,6 +204,8 @@ impl<'m> Analysis<'m> {
     pub fn new(model: &'m Model) -> Result<Self, AnalysisError> {
         model.validate()?;
         let held = model.restraint_mask();
+        let reacting = model.reacting_mask();
+        let spring = model.spring_stiffness();
         let map = DofMap::new(model, &held);
         let mut rot = Vec::with_capacity(model.elements.len());
         let mut len = Vec::with_capacity(model.elements.len());
@@ -211,7 +215,7 @@ impl<'m> Analysis<'m> {
             rot.push(fem::rotation(&axes));
             len.push((p2 - p1).norm());
         }
-        Ok(Analysis { model, held, map, rot, len })
+        Ok(Analysis { model, reacting, spring, map, rot, len })
     }
 
     pub fn model(&self) -> &Model {
@@ -274,6 +278,19 @@ impl<'m> Analysis<'m> {
                 }
             }
             elems.push(es);
+        }
+        for (n, row) in self.spring.iter().enumerate() {
+            for d in 0..6 {
+                let k = row[d];
+                if k == 0.0 {
+                    continue;
+                }
+                for (ra, ca) in self.map.links(6 * n + d) {
+                    for (rb, cb) in self.map.links(6 * n + d) {
+                        t.add(ra, rb, ca * cb * k);
+                    }
+                }
+            }
         }
         let diag = t.diagonal();
         let top = diag.iter().fold(0.0f64, |m, v| m.max(v.abs()));
@@ -449,7 +466,7 @@ impl Factored<'_, '_> {
         }
         let displacements = an.map.expand(&q, nn);
         let end_forces = end_forces_of(model, &an.rot, &self.elems, &displacements, &eq);
-        let reactions = reactions_of(model, &an.rot, &an.held, &end_forces, Some(case));
+        let reactions = reactions_of(model, &an.rot, &an.reacting, &end_forces, Some(case));
         let masters = (0..model.diaphragms.len()).map(|k| [q[3 * k], q[3 * k + 1], q[3 * k + 2]]).collect();
         CaseResult {
             name: case.name.clone(),
@@ -501,7 +518,7 @@ fn end_forces_of(
 fn reactions_of(
     model: &Model,
     rot: &[Rot],
-    held: &[[bool; 6]],
+    held: &[[bool; 6]], // the DOFs that carry a support force: held or sprung
     end_forces: &[Vec12],
     case: Option<&LoadCase>,
 ) -> BTreeMap<usize, [f64; 6]> {
@@ -552,7 +569,7 @@ fn reactions_of(
 pub struct Recovery {
     rot: Vec<Rot>,
     len: Vec<f64>,
-    held: Vec<[bool; 6]>,
+    reacting: Vec<[bool; 6]>,
     /// Gross and cracked stiffness sets.
     sets: [Vec<ElementStiffness>; 2],
 }
@@ -564,7 +581,7 @@ impl Recovery {
             (0..model.elements.len()).map(|e| an.element_stiffness(e, lateral)).collect()
         };
         let sets = [set(false)?, set(true)?];
-        Ok(Recovery { rot: an.rot, len: an.len, held: an.held, sets })
+        Ok(Recovery { rot: an.rot, len: an.len, reacting: an.reacting, sets })
     }
 
     fn elems(&self, lateral: bool) -> &[ElementStiffness] {
@@ -593,7 +610,7 @@ impl Recovery {
         end_forces: &[Vec12],
         case: Option<&LoadCase>,
     ) -> BTreeMap<usize, [f64; 6]> {
-        reactions_of(model, &self.rot, &self.held, end_forces, case)
+        reactions_of(model, &self.rot, &self.reacting, end_forces, case)
     }
 
     /// Internal forces at stations `xs` (m from node 1) of element `e`.

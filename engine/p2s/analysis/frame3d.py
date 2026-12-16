@@ -12,15 +12,16 @@ beams) and distributed torques along local x. Equivalent nodal loads use 3-point
 integration with Hermite shape functions, exact for linear load pieces.
 
 Two solvers give the same results (within 1e-12, checked in tests/test_solver_backends.py):
-"python" (NumPy and SciPy, the default) and "rust" (the p2s_core extension built from
-core/crates/p2s-py). The environment variable P2S_SOLVER picks the default for new frames;
-Frame(solver=...) overrides it. Only solve() and modal() change here; every other method
+"python" (NumPy and SciPy) and "rust" (the p2s_core extension built from core/crates/p2s-py).
+New frames use rust when the extension is installed and python otherwise; the environment
+variable P2S_SOLVER (python | rust | auto) overrides that, and Frame(solver=...) overrides both. Only solve() and modal() change here; every other method
 stays in Python and works on the returned displacements. When the frame's solver is "rust",
 analysis.run also recovers member forces in Rust (p2s_core.Recovery), and design.beams and
 design.columns use the IS 456 kernels in p2s_core.is456 (the same numbers to rounding).
 """
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 
@@ -41,6 +42,34 @@ class Section:
     J: float
 
 
+@dataclass(frozen=True)
+class Releases:
+    """Local DOFs released at each end of a member (ux, uy, uz, rx, ry, rz), as in the Rust model.
+
+    Released DOFs are condensed out of the member stiffness and its member loads, so the member
+    carries no force there. `pinned()` frees the two bending rotations (ry, rz); `free()` frees
+    all six, which detaches the end."""
+    start: tuple = (False,) * 6
+    end: tuple = (False,) * 6
+
+    @staticmethod
+    def pinned_end() -> tuple:
+        return (False, False, False, False, True, True)
+
+    @classmethod
+    def of(cls, a: str = "auto", b: str = "auto") -> "Releases | None":
+        """Releases for a beam's two end conditions (auto | pinned | free); None when both are rigid."""
+        part = {"auto": (False,) * 6, "pinned": cls.pinned_end(), "free": (True,) * 6}
+        r = cls(part[a], part[b])
+        return r if r.any() else None
+
+    def mask(self) -> list[bool]:
+        return list(self.start) + list(self.end)
+
+    def any(self) -> bool:
+        return any(self.start) or any(self.end)
+
+
 @dataclass
 class Element:
     n1: int
@@ -51,6 +80,7 @@ class Element:
     kind: str = "beam"           # beam | column
     tag: str = ""                # member id for reporting
     cracked: float = 1.0         # multiplier on Iy, Iz for the lateral stiffness set
+    releases: Releases | None = None
 
 
 @dataclass
@@ -87,10 +117,12 @@ SOLVERS = ("python", "rust")
 
 
 def default_solver() -> str:
-    """The solver named by P2S_SOLVER, "python" if unset."""
-    name = os.environ.get("P2S_SOLVER", "python").strip().lower() or "python"
+    """The solver named by P2S_SOLVER; unset or "auto" means rust if p2s_core is installed, else python."""
+    name = os.environ.get("P2S_SOLVER", "auto").strip().lower() or "auto"
+    if name == "auto":
+        return "rust" if rust_available() else "python"
     if name not in SOLVERS:
-        raise ValueError(f"P2S_SOLVER={name!r}: expected one of {', '.join(SOLVERS)}")
+        raise ValueError(f"P2S_SOLVER={name!r}: expected auto or one of {', '.join(SOLVERS)}")
     return name
 
 
@@ -119,16 +151,26 @@ def rect_section(b: float, d: float) -> Section:
     return Section(b * d, b * d ** 3 / 12, d * b ** 3 / 12, beta * a_ * c_ ** 3)
 
 
+def circle_section(D: float) -> Section:
+    """Solid circle of diameter D: J is the polar moment."""
+    i = math.pi * D ** 4 / 64
+    return Section(math.pi * D * D / 4, i, i, 2 * i)
+
+
 class Frame:
     def __init__(self, solver: str | None = None):
         self.solver = solver or default_solver()
         if self.solver not in SOLVERS:
             raise ValueError(f"solver {self.solver!r}: expected one of {', '.join(SOLVERS)}")
         self.xyz: list[tuple[float, float, float]] = []
-        self.fixed: set[int] = set()
+        self.fixed: set[int] = set()                      # nodes held in all six DOFs
+        self.restraints: dict[int, tuple] = {}            # node -> 6 flags, True where that DOF is held
+        self.springs: dict[int, np.ndarray] = {}          # node -> 6 stiffnesses (kN/m, kN.m/rad): soil or pile springs
         self.elements: list[Element] = []
         self.diaphragms: list[Diaphragm] = []
         self._T = None
+        self._T_key = None
+        self._member_cache: dict = {}
 
     # ------------------------------------------------------------------ build
     def node(self, x, y, z) -> int:
@@ -137,7 +179,35 @@ class Frame:
 
     def add(self, el: Element) -> int:
         self.elements.append(el)
+        self._member_cache.clear()
         return len(self.elements) - 1
+
+    def restrain(self, n: int, dofs) -> None:
+        """Hold some DOFs of a node (ux, uy, uz, rx, ry, rz); a node held in all six is the same as `fixed`."""
+        flags = tuple(bool(x) for x in dofs)
+        self.restraints[n] = tuple(a or b for a, b in zip(flags, self.restraints.get(n, (False,) * 6)))
+
+    def spring(self, n: int, k) -> None:
+        """An elastic support under a node: force = -k u on each DOF. Springs on a node add."""
+        self.springs[n] = self.springs.get(n, np.zeros(6)) + np.asarray(k, float)
+
+    def held(self, n: int) -> tuple:
+        if n in self.fixed:
+            return (True,) * 6
+        return self.restraints.get(n, (False,) * 6)
+
+    def reacting(self, n: int) -> tuple:
+        """The DOFs of a node that carry a support force: held, or sprung (and not held)."""
+        h = self.held(n)
+        k = self.springs.get(n)
+        return tuple(bool(h[i] or (k is not None and k[i] > 0.0)) for i in range(6))
+
+    def is_support(self, n: int) -> bool:
+        return n in self.fixed or n in self.restraints or n in self.springs
+
+    def support_nodes(self) -> list[int]:
+        """Every node that has a support of any kind, in order."""
+        return sorted(set(self.fixed) | set(self.restraints) | set(self.springs))
 
     def length(self, e: int) -> float:
         el = self.elements[e]
@@ -178,6 +248,43 @@ class Frame:
             k[i, j] = k[j, i] = v
         return k
 
+    def member(self, e: int, lateral: bool):
+        """(k, rel): the local stiffness of element e with its end releases condensed out, and the
+        condensation (released DOFs, K[:, r] inv(K_rr)) that member loads need; rel is None when the
+        element has no releases."""
+        key = (e, bool(lateral))
+        hit = self._member_cache.get(key)
+        if hit is not None:
+            return hit
+        k = self.k_local(e, lateral)
+        rel = self.elements[e].releases
+        if rel is None or not rel.any():
+            out = (k, None)
+        else:
+            idx = [i for i, r in enumerate(rel.mask()) if r]
+            krr = k[np.ix_(idx, idx)]
+            scale = max(abs(k[i, i]) for i in range(12))
+            if np.linalg.matrix_rank(krr, tol=1e-12 * scale) < len(idx):
+                raise ValueError(f"the end releases of element {e} ({self.elements[e].tag or 'member'}) leave it "
+                                 f"unstable (released DOFs {idx})")
+            g = k[:, idx] @ np.linalg.inv(krr)
+            kc = k - g @ k[idx, :]
+            kc[idx, :] = 0.0
+            kc[:, idx] = 0.0
+            kc = (kc + kc.T) / 2
+            out = (kc, (idx, g))
+        self._member_cache[key] = out
+        return out
+
+    @staticmethod
+    def _condense_load(f: np.ndarray, rel) -> np.ndarray:
+        if rel is None:
+            return f
+        idx, g = rel
+        out = f - g @ f[idx]
+        out[idx] = 0.0
+        return out
+
     def _rot(self, e: int) -> np.ndarray:
         R = self.axes(e)
         T = np.zeros((12, 12))
@@ -191,17 +298,26 @@ class Frame:
         rows, cols, vals = [], [], []
         for e, el in enumerate(self.elements):
             T = self._rot(e)
-            kg = T.T @ self.k_local(e, lateral) @ T
+            kg = T.T @ self.member(e, lateral)[0] @ T
             idx = np.r_[6 * el.n1:6 * el.n1 + 6, 6 * el.n2:6 * el.n2 + 6]
             rows.append(np.repeat(idx, 12))
             cols.append(np.tile(idx, 12))
             vals.append(kg.ravel())
+        for node, k in self.springs.items():
+            held = self.held(node)
+            for d in range(6):
+                if k[d] > 0.0 and not held[d]:
+                    rows.append(np.array([6 * node + d]))
+                    cols.append(np.array([6 * node + d]))
+                    vals.append(np.array([k[d]]))
         return sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
 
     def constraint(self) -> sp.csr_matrix:
         """T maps reduced DOFs (masters first, then free node DOFs) to full node DOFs."""
-        if self._T is not None:
+        key = (frozenset(self.fixed), tuple(sorted(self.restraints.items())), len(self.diaphragms), len(self.xyz))
+        if self._T is not None and self._T_key == key:
             return self._T
+        self._T_key = key
         slave = {}
         for k, d in enumerate(self.diaphragms):
             for n in d.nodes:
@@ -213,8 +329,11 @@ class Frame:
         for n, (x, y, _) in enumerate(self.xyz):
             if n in self.fixed:
                 continue
+            held = self.restraints.get(n)
             for dof in range(6):
                 r = 6 * n + dof
+                if held is not None and held[dof]:
+                    continue
                 if n in slave and dof in (0, 1, 5):
                     k = slave[n]
                     xm, ym = self.diaphragms[k].master
@@ -234,8 +353,11 @@ class Frame:
         return self._T
 
     # ------------------------------------------------------------------ loads
-    def _equiv_local(self, e: int, case: LoadCase) -> np.ndarray:
-        """Equivalent nodal loads (local) of the member loads of element e."""
+    def _equiv_local(self, e: int, case: LoadCase, lateral: bool = False) -> np.ndarray:
+        """Equivalent nodal loads (local) of the member loads of element e, condensed for its end releases."""
+        return self._condense_load(self._equiv_raw(e, case), self.member(e, lateral)[1])
+
+    def _equiv_raw(self, e: int, case: LoadCase) -> np.ndarray:
         L = self.length(e)
         f = np.zeros(12)
         for a, b, qa, qb in case.dist.get(e, ()):
@@ -259,13 +381,13 @@ class Frame:
             f[9] += np.sum(w * t * s / L)
         return f
 
-    def load_vector(self, case: LoadCase) -> np.ndarray:
+    def load_vector(self, case: LoadCase, lateral: bool = False) -> np.ndarray:
         F = np.zeros(6 * len(self.xyz))
         for n, v in case.nodal.items():
             F[6 * n:6 * n + 6] += v
         for e in set(case.dist) | set(case.torque):
             el = self.elements[e]
-            fg = self._rot(e).T @ self._equiv_local(e, case)
+            fg = self._rot(e).T @ self._equiv_local(e, case, lateral)
             F[6 * el.n1:6 * el.n1 + 6] += fg[:6]
             F[6 * el.n2:6 * el.n2 + 6] += fg[6:]
         return F
@@ -279,7 +401,7 @@ class Frame:
         lu = spla.splu(K)
         out = {}
         for c in cases:
-            Fr = T.T @ self.load_vector(c)
+            Fr = T.T @ self.load_vector(c, lateral)
             for k, v in c.master.items():
                 Fr[3 * k:3 * k + 3] += v
             out[c.name] = T @ lu.solve(Fr)
@@ -294,9 +416,9 @@ class Frame:
         """Local end forces (forces the nodes exert on the element)."""
         el = self.elements[e]
         ue = np.r_[u[6 * el.n1:6 * el.n1 + 6], u[6 * el.n2:6 * el.n2 + 6]]
-        f = self.k_local(e, lateral) @ (self._rot(e) @ ue)
+        f = self.member(e, lateral)[0] @ (self._rot(e) @ ue)
         if case is not None:
-            f -= self._equiv_local(e, case)
+            f -= self._equiv_local(e, case, lateral)
         return f
 
     def stations(self, e: int, f: np.ndarray, xs: np.ndarray, case: LoadCase | None = None) -> dict[str, np.ndarray]:
@@ -333,8 +455,9 @@ class Frame:
         return {"N": N, "Vy": Vy, "Vz": Vz, "T": Tq, "My": My, "Mz": Mz}
 
     def reactions(self, u: np.ndarray, cases_by_elem: LoadCase | None, lateral: bool) -> dict[int, np.ndarray]:
-        """Support reactions (global) at fixed nodes."""
-        R = {n: np.zeros(6) for n in self.fixed}
+        """Support reactions (global) at every supported node: the force the support (or spring) takes from the
+        structure, at the DOFs that are held or sprung."""
+        R = {n: np.zeros(6) for n in self.support_nodes()}
         for e, el in enumerate(self.elements):
             if el.n1 in R or el.n2 in R:
                 fg = self._rot(e).T @ self.end_forces(u, e, lateral, cases_by_elem)
@@ -346,6 +469,9 @@ class Frame:
             for n, v in cases_by_elem.nodal.items():
                 if n in R:
                     R[n] -= v
+        for n, r in R.items():
+            if n not in self.fixed:
+                r[~np.array(self.reacting(n))] = 0.0
         return R
 
     # ------------------------------------------------------------------ dynamics

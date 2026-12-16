@@ -1,5 +1,8 @@
 import { usePalette } from '../theme/ThemeContext';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import {
+  useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
+  type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode, type Ref,
+} from 'react';
 import type { Beam, BeamLevel, Column, ColumnStorey, Footing, Panel, Results, Selection, Slab, Wall } from '../types';
 import {
   stateColor,
@@ -8,6 +11,11 @@ import {
   columnStoreyAt,
   fmt,
   fmtInt,
+  columnSize,
+  footingColumns,
+  footingOutlines,
+  isCircular,
+  strapCorners,
   memberColor,
   reviewState,
   type ColorMode,
@@ -15,17 +23,25 @@ import {
   type ReviewState,
 } from '../lib';
 import { Legend } from '../components/Legend';
+import type { Aids, CanvasHandle, Layers, StatusOut } from '../cad/types';
 
 interface Props {
   data: Results;
   idx: Index;
   level: string;
-  setLevel: (l: string) => void;
   selection: Selection | null;
   onSelect: (s: Selection | null) => void;
   colorMode: ColorMode;
   setColorMode: (m: ColorMode) => void;
   focus: { x: number; y: number; n: number } | null;
+  layers: Layers;
+  aids: Aids;
+  legendOpen: boolean;
+  setLegendOpen: (v: boolean) => void;
+  /** the plan tab is in front */
+  active: boolean;
+  out: StatusOut;
+  ref?: Ref<CanvasHandle>;
 }
 
 interface ViewState {
@@ -34,17 +50,6 @@ interface ViewState {
   /** pixels per metre */
   s: number;
 }
-
-type LayerKey = 'walls' | 'grids' | 'slabs' | 'beams' | 'columns' | 'footings' | 'labels';
-const LAYERS: { key: LayerKey; label: string }[] = [
-  { key: 'walls', label: 'Walls' },
-  { key: 'grids', label: 'Grids' },
-  { key: 'slabs', label: 'Slabs' },
-  { key: 'beams', label: 'Beams' },
-  { key: 'columns', label: 'Columns' },
-  { key: 'footings', label: 'Footings' },
-  { key: 'labels', label: 'Labels' },
-];
 
 const MIN_S = 4;
 const MAX_S = 2000;
@@ -100,23 +105,40 @@ function niceScale(s: number): number {
   return 50;
 }
 
+/** Drawing-grid spacing in metres: the finest step that keeps lines at least 14 px apart. */
+function gridStep(s: number): number {
+  for (const c of [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100]) if (c * s >= 14) return c;
+  return 100;
+}
+
+/** CSS pixels per metre at 1:1 (96 px per inch). */
+const PX_PER_M = 96 / 0.0254;
+
+/** "1:120" style ratio, two significant figures. */
+function plotRatio(s: number): string {
+  const r = PX_PER_M / s;
+  if (r < 1) return `${(1 / r).toPrecision(2)}:1`;
+  const p = 10 ** Math.max(0, Math.floor(Math.log10(r)) - 1);
+  return `1:${Math.round(r / p) * p}`;
+}
+
+interface SnapPoint { x: number; y: number; kind: 'cen' | 'end' | 'int'; label: string }
+const SNAP_PX = 12;
+
 interface ColItem { c: Column; st: ColumnStorey; below: boolean; state: ReviewState }
 interface BeamItem { b: Beam; bl: BeamLevel; state: ReviewState }
 
 export function PlanView(props: Props) {
   const pal = usePalette();
-  const { data, idx, level, setLevel, selection, onSelect, colorMode, focus } = props;
+  const { data, idx, level, selection, onSelect, colorMode, setColorMode, focus, layers, aids, legendOpen, setLegendOpen, active, out, ref } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const coordRef = useRef<HTMLSpanElement>(null);
+  const xhRef = useRef<HTMLDivElement>(null);
+  const snapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const sizeRef = useRef(size);
   sizeRef.current = size;
   const [view, setView] = useState<ViewState | null>(null);
-  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
-    walls: true, grids: true, slabs: true, beams: true, columns: true, footings: true, labels: true,
-  });
-  const [legendOpen, setLegendOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches);
 
   const lv = idx.levelByName.get(level) ?? idx.levels[0];
 
@@ -182,29 +204,104 @@ export function PlanView(props: Props) {
     userMoved.current = true;
     setView((v) => (v ? { ...v, s: Math.max(MIN_S, Math.min(MAX_S, v.s * k)) } : v));
   };
+  const fit = useCallback(() => {
+    userMoved.current = false;
+    setView(fitView());
+  }, [fitView]);
 
-  /* ---------------- pan & click ---------------- */
+  useImperativeHandle(ref, () => ({ zoom: zoomBy, fit }), [fit]);
+
+  // Plot scale in the status bar, while the plan is in front.
+  useEffect(() => {
+    if (!active) return;
+    if (out.scale.current) out.scale.current.textContent = view ? `≈ ${plotRatio(view.s)}` : '';
+    if (out.coords.current && !out.coords.current.dataset.live) out.coords.current.textContent = '—';
+  }, [view, active, out]);
+
+  // A new level changes Z: clear the readout until the cursor moves again.
+  useEffect(() => {
+    const c = out.coords.current;
+    if (active && c) {
+      delete c.dataset.live;
+      c.textContent = '—';
+    }
+  }, [level, active, out]);
+
+  /* ---------------- pan, click, crosshair & snap ---------------- */
 
   const drag = useRef<{ sx: number; sy: number; lx: number; ly: number; moved: boolean; id: number } | null>(null);
   const suppressClick = useRef(false);
+  const lastMiddle = useRef(0);
 
   const onPointerDown = (e: RPointerEvent<SVGSVGElement>) => {
+    if (e.button === 1) {
+      // middle button: pan at once; a double middle-click zooms to extents
+      e.preventDefault();
+      const now = performance.now();
+      if (now - lastMiddle.current < 350) fit();
+      lastMiddle.current = now;
+      drag.current = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: true, id: e.pointerId };
+      svgRef.current?.setPointerCapture(e.pointerId);
+      wrapRef.current?.classList.add('panning');
+      return;
+    }
     if (e.button !== 0) return;
     drag.current = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, id: e.pointerId };
   };
+
+  const hideCursor = () => {
+    if (xhRef.current) xhRef.current.style.display = 'none';
+    if (snapRef.current) snapRef.current.style.display = 'none';
+  };
+
   const onPointerMove = (e: RPointerEvent<SVGSVGElement>) => {
     const svg = svgRef.current;
-    if (view && svg && coordRef.current) {
-      const r = svg.getBoundingClientRect();
-      const wx = view.cx + (e.clientX - r.left - size.w / 2) / view.s;
-      const wy = view.cy - (e.clientY - r.top - size.h / 2) / view.s;
-      coordRef.current.textContent = `x ${wx.toFixed(2)}  y ${wy.toFixed(2)} m`;
-    }
     const d = drag.current;
+    if (view && svg) {
+      const r = svg.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      let wx = view.cx + (mx - size.w / 2) / view.s;
+      let wy = view.cy - (my - size.h / 2) / view.s;
+      const xh = xhRef.current;
+      if (xh) {
+        xh.style.display = aids.crosshair && !d?.moved ? 'block' : 'none';
+        xh.style.setProperty('--mx', `${mx}px`);
+        xh.style.setProperty('--my', `${my}px`);
+      }
+      let hit: SnapPoint | null = null;
+      if (aids.snap && !d?.moved) {
+        let best = (SNAP_PX / view.s) ** 2;
+        for (const p of snaps) {
+          const dd = (p.x - wx) ** 2 + (p.y - wy) ** 2;
+          if (dd < best) { best = dd; hit = p; }
+        }
+      }
+      const sn = snapRef.current;
+      if (sn) {
+        if (hit) {
+          sn.style.display = 'block';
+          sn.dataset.kind = hit.kind;
+          sn.style.setProperty('--sx', `${(hit.x - view.cx) * view.s + size.w / 2}px`);
+          sn.style.setProperty('--sy', `${(view.cy - hit.y) * view.s + size.h / 2}px`);
+          const tip = sn.querySelector('.snap-tip');
+          if (tip) tip.textContent = hit.label;
+          wx = hit.x; wy = hit.y;
+        } else {
+          sn.style.display = 'none';
+        }
+      }
+      const c = out.coords.current;
+      if (c) {
+        c.dataset.live = '1';
+        c.textContent = `${wx.toFixed(3)}, ${wy.toFixed(3)}, ${fmt(lv?.z ?? 0, 3)}`;
+      }
+    }
     if (!d) return;
     if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4) {
       d.moved = true;
       svg?.setPointerCapture(d.id);
+      wrapRef.current?.classList.add('panning');
+      hideCursor();
     }
     if (d.moved) {
       const dx = e.clientX - d.lx, dy = e.clientY - d.ly;
@@ -216,10 +313,16 @@ export function PlanView(props: Props) {
   const onPointerUp = (e: RPointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     if (d?.moved) {
-      suppressClick.current = true;
+      suppressClick.current = e.button === 0;
       svgRef.current?.releasePointerCapture(e.pointerId);
     }
+    wrapRef.current?.classList.remove('panning');
     drag.current = null;
+  };
+  const onPointerLeave = () => {
+    if (!drag.current) hideCursor();
+    const c = out.coords.current;
+    if (c) delete c.dataset.live;
   };
   const onClick = (e: RMouseEvent<SVGSVGElement>) => {
     if (suppressClick.current) {
@@ -261,15 +364,20 @@ export function PlanView(props: Props) {
     return { sheet, cols, beams, slabs, undesigned, footings, tank, walls };
   }, [data, idx, level, lv]);
 
-  const stats = useMemo(() => {
-    const all: ReviewState[] = [
-      ...content.cols.map((c) => c.state),
-      ...content.beams.map((b) => b.state),
-      ...content.slabs.map((s) => reviewState(s.status, s.checks)),
-      ...content.footings.map((f) => reviewState(f.status, f.checks)),
-    ];
-    return { fail: all.filter((s) => s === 'fail').length, warn: all.filter((s) => s === 'warn').length, n: all.length };
-  }, [content]);
+  const grid = data.grids ?? { x: [], y: [] };
+
+  // Object snap: column centres, beam ends, footing centres, then grid intersections.
+  const snaps = useMemo(() => {
+    const pts: SnapPoint[] = [];
+    for (const { c } of content.cols) pts.push({ x: c.x, y: c.y, kind: 'cen', label: `Centre · column ${c.id}` });
+    for (const f of content.footings) pts.push({ x: f.x, y: f.y, kind: 'cen', label: `Centre · footing ${f.id}` });
+    for (const { b } of content.beams) {
+      pts.push({ x: b.x1, y: b.y1, kind: 'end', label: `Endpoint · beam ${b.id}` });
+      pts.push({ x: b.x2, y: b.y2, kind: 'end', label: `Endpoint · beam ${b.id}` });
+    }
+    for (const [gx, x] of grid.x) for (const [gy, y] of grid.y) pts.push({ x, y, kind: 'int', label: `Intersection · grid ${gx}/${gy}` });
+    return pts;
+  }, [content, grid]);
 
   /* ---------------- render ---------------- */
 
@@ -285,13 +393,23 @@ export function PlanView(props: Props) {
   const isSel = (kind: Selection['kind'], id: string, lvl?: string) =>
     !!sel && sel.kind === kind && sel.id === id && (kind !== 'slab' || sel.level === lvl);
 
-  const colStoreyLabel = (() => {
-    const first = content.cols[0];
-    if (!first) return 'none';
-    return `${first.st.storey}${first.below ? ' (below this level)' : ''}`;
+  // Drawing grid over the visible window: minor lines, and every fifth as a major line.
+  const gridPaths = (() => {
+    if (!view || !aids.grid || size.w < 2) return null;
+    const step = gridStep(s);
+    const vx0 = view.cx - size.w / 2 / s, vx1 = view.cx + size.w / 2 / s;
+    const vy0 = view.cy - size.h / 2 / s, vy1 = view.cy + size.h / 2 / s;
+    let minor = '', major = '';
+    for (let i = Math.ceil(vx0 / step); i * step <= vx1; i++) {
+      const seg = `M${i * step},${Y(vy0)}V${Y(vy1)}`;
+      if (i % 5 === 0) major += seg; else minor += seg;
+    }
+    for (let j = Math.ceil(vy0 / step); j * step <= vy1; j++) {
+      const seg = `M${vx0},${Y(j * step)}H${vx1}`;
+      if (j % 5 === 0) major += seg; else minor += seg;
+    }
+    return { minor, major };
   })();
-
-  const grid = data.grids ?? { x: [], y: [] };
   const [ex0, ey0, ex1, ey1] = idx.extents;
   const gx0 = Math.min(ex0, ...grid.x.map((g) => g[1])) - 0.9;
   const gx1 = Math.max(ex1, ...grid.x.map((g) => g[1])) + 0.9;
@@ -315,59 +433,11 @@ export function PlanView(props: Props) {
 
   const plotRect = content.sheet?.rects?.['A-PLOT']?.[0] ?? data.project.plot;
 
+  const colorLabel = colorMode === 'util' ? 'Utilisation' : 'Status';
+
   return (
     <div className="plan">
-      <div className="toolbar">
-        <div className="toolbar-group">
-          <span className="toolbar-label">Level</span>
-          <div className="segmented" role="radiogroup" aria-label="Plan level">
-            {idx.levels.map((l) => (
-              <button
-                key={l.name}
-                type="button"
-                role="radio"
-                aria-checked={l.name === level}
-                className={l.name === level ? 'on' : ''}
-                title={`${l.kind}, z = ${fmt(l.z, 3)} m`}
-                onClick={() => setLevel(l.name)}
-              >
-                {l.name}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="toolbar-group layers">
-          {LAYERS.map((L) => (
-            <label key={L.key} className="chk">
-              <input
-                type="checkbox"
-                checked={layers[L.key]}
-                onChange={(e) => setLayers((x) => ({ ...x, [L.key]: e.target.checked }))}
-              />
-              {L.label}
-            </label>
-          ))}
-        </div>
-        <div className="toolbar-group">
-          <button type="button" className="btn" onClick={() => zoomBy(1.25)} aria-label="Zoom in">+</button>
-          <button type="button" className="btn" onClick={() => zoomBy(0.8)} aria-label="Zoom out">−</button>
-          <button type="button" className="btn" onClick={() => { userMoved.current = false; setView(fitView()); }}>Fit</button>
-        </div>
-      </div>
-
-      <div className="plan-info">
-        <span><b>{lv?.name}</b> · {lv?.kind} · z = {fmt(lv?.z, 3)} m</span>
-        <span>sheet: {lv?.sheet ?? '—'}</span>
-        <span>columns: {colStoreyLabel}</span>
-        <span>{content.beams.length} beams · {content.slabs.length} slabs{content.footings.length ? ` · ${content.footings.length} footings` : ''}</span>
-        <span className={stats.fail ? 'txt-fail' : 'txt-ok'}>
-          {stats.fail ? `✗ ${stats.fail} failing` : '✓ no failures'}
-        </span>
-        {stats.warn > 0 && <span className="txt-warn">! {stats.warn} with advisories</span>}
-        {ready && layers.labels && !sparse && <span className="muted">zoom in for beam and slab labels</span>}
-      </div>
-
-      <div className="plan-canvas" ref={wrapRef}>
+      <div className={`plan-canvas ${aids.crosshair ? 'xh-on' : ''}`} ref={wrapRef}>
         <svg
           ref={svgRef}
           className="plan-svg"
@@ -378,6 +448,8 @@ export function PlanView(props: Props) {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onPointerLeave={onPointerLeave}
+          onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
           onClick={onClick}
           role="img"
           aria-label={`Structural plan at ${level}`}
@@ -389,6 +461,12 @@ export function PlanView(props: Props) {
           </defs>
           {ready && (
             <>
+              {gridPaths && (
+                <g className="model-grid" pointerEvents="none" shapeRendering="crispEdges">
+                  <path d={gridPaths.minor} stroke={pal.modelGrid} strokeWidth={1 * px} fill="none" />
+                  <path d={gridPaths.major} stroke={pal.modelGridMajor} strokeWidth={1 * px} fill="none" />
+                </g>
+              )}
               {/* plot & architectural rectangles */}
               {plotRect && (
                 <rect
@@ -499,16 +577,36 @@ export function PlanView(props: Props) {
                     const fill = memberColor(pal, colorMode, st, null);
                     const selected = isSel('footing', f.id);
                     marker(`mf${f.id}`, f.x + f.Bx / 2, f.y + f.By / 2, st);
+                    const cols = footingColumns(f);
+                    const ring = (pts: [number, number][]) => `M${pts.map(([x, y]) => `${x},${Y(y)}`).join('L')}Z`;
+                    const outline = footingOutlines(f);
+                    const edge = selected ? pal.planSelect : pal.planColumnStroke;
+                    const r = f.reactions as { R1?: number; R2?: number } | undefined;
+                    const tip = [
+                      `${f.id} under ${cols.join(', ')}${f.type_label ? ` · ${f.type_label}` : ''}`,
+                      `${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m, D ${fmtInt(f.D)} mm`,
+                      `bars ${f.bars_x} / ${f.bars_y}`,
+                      ...(f.strap ? [`strap ${fmtInt(f.strap.b * 1000)} × ${fmtInt(f.strap.D)} mm${r?.R1 !== undefined ? `, R1 ${fmt(r.R1, 0)} kN, R2 ${fmt(r.R2, 0)} kN` : ''}`] : []),
+                      ...(f.detail?.piles ? [`${f.detail.piles.n} piles ${fmtInt(f.detail.piles.D)} mm × ${fmt(f.detail.piles.L, 1)} m, worst ${fmt(f.detail.piles.loads.R_max, 0)} of ${fmt(f.detail.piles.capacity.Qsafe, 0)} kN`] : []),
+                      ...(f.pressure ? [`pressure ${fmt(f.pressure.q_min, 0)} to ${fmt(f.pressure.q_max, 0)} kN/m²${f.pressure.uniform ? ' (uniform)' : ''}`] : []),
+                      `status: ${f.status}`,
+                    ].join('\n');
+                    const lx = Math.min(...outline.flat().map((p) => p[0])), ly = Math.min(...outline.flat().map((p) => p[1]));
                     return (
                       <g key={f.id} data-sel={`footing|${f.id}|`} className="hit">
-                        <title>{`${f.id} under ${f.column}\n${fmt(f.Bx, 2)} × ${fmt(f.By, 2)} m, D ${fmtInt(f.D)} mm\nbars ${f.bars_x} / ${f.bars_y}\nstatus: ${f.status}`}</title>
-                        <rect
-                          x={f.x - f.Bx / 2} y={Y(f.y + f.By / 2)} width={f.Bx} height={f.By}
-                          fill={fill} fillOpacity={0.45}
-                          stroke={selected ? pal.planSelect : pal.planColumnStroke} strokeWidth={(selected ? 2.5 : 1) * px}
-                        />
+                        <title>{tip}</title>
+                        {outline.map((poly, i) => (
+                          <path key={i} d={ring(poly)} fill={fill} fillOpacity={0.45} stroke={edge} strokeWidth={(selected ? 2.5 : 1) * px} />
+                        ))}
+                        {(f.detail?.piles?.layout ?? []).map((p, i) => (
+                          <circle key={`pile${i}`} cx={p.x} cy={Y(p.y)} r={p.D / 2000} fill="none" stroke={edge} strokeWidth={1 * px} strokeDasharray={`${3 * px} ${2 * px}`} />
+                        ))}
+                        {f.strap && (
+                          <path d={ring(strapCorners(f.strap))} fill={fill} fillOpacity={0.25} stroke={edge}
+                            strokeWidth={(selected ? 2 : 1) * px} strokeDasharray={`${5 * px} ${3 * px}`} />
+                        )}
                         {layers.labels && (
-                          <text x={f.x - f.Bx / 2 + 3 * px} y={Y(f.y - f.By / 2) - 4 * px} className="lbl" fontSize={9.5 * px} strokeWidth={3 * px}>
+                          <text x={lx + 3 * px} y={Y(ly) - 4 * px} className="lbl" fontSize={9.5 * px} strokeWidth={3 * px}>
                             {f.id}
                           </text>
                         )}
@@ -571,18 +669,21 @@ export function PlanView(props: Props) {
                     const bw = (st.b || c.b * 1000) / 1000, dd = (st.d || c.d * 1000) / 1000;
                     const color = memberColor(pal, colorMode, state, st.util);
                     const selected = isSel('column', c.id);
+                    const round = isCircular(c);
                     marker(`mc${c.id}`, c.x + bw / 2, c.y + dd / 2, state);
                     return (
                       <g key={c.id} data-sel={`column|${c.id}|${st.level}`} className="hit">
-                        <title>{`${c.id} · ${st.storey}\n${fmtInt(st.b)} × ${fmtInt(st.d)} mm, ${st.main}, ties ${st.ties}\nutil ${fmt(st.util, 2)} · status ${st.status}`}</title>
-                        {selected && (
-                          <rect x={c.x - bw / 2 - 4 * px} y={Y(c.y + dd / 2) - 4 * px} width={bw + 8 * px} height={dd + 8 * px}
-                            fill="none" stroke={pal.planHighlight} strokeWidth={2 * px} />
-                        )}
-                        <rect
-                          x={c.x - bw / 2} y={Y(c.y + dd / 2)} width={bw} height={dd}
-                          fill={color} stroke={selected ? pal.planSelect : pal.planFootingStroke} strokeWidth={(selected ? 2 : 1) * px}
-                        />
+                        <title>{`${c.id} · ${st.storey}\n${columnSize(c, st.b, st.d)} mm, ${st.main}, ties ${st.ties}\nutil ${fmt(st.util, 2)} · status ${st.status}`}</title>
+                        {selected && (round
+                          ? <circle cx={c.x} cy={Y(c.y)} r={bw / 2 + 4 * px} fill="none" stroke={pal.planHighlight} strokeWidth={2 * px} />
+                          : <rect x={c.x - bw / 2 - 4 * px} y={Y(c.y + dd / 2) - 4 * px} width={bw + 8 * px} height={dd + 8 * px}
+                              fill="none" stroke={pal.planHighlight} strokeWidth={2 * px} />)}
+                        {round
+                          ? <circle cx={c.x} cy={Y(c.y)} r={bw / 2} fill={color} stroke={selected ? pal.planSelect : pal.planFootingStroke} strokeWidth={(selected ? 2 : 1) * px} />
+                          : <rect
+                              x={c.x - bw / 2} y={Y(c.y + dd / 2)} width={bw} height={dd}
+                              fill={color} stroke={selected ? pal.planSelect : pal.planFootingStroke} strokeWidth={(selected ? 2 : 1) * px}
+                            />}
                         {layers.labels && (
                           <text x={c.x - bw / 2 - 3 * px} y={Y(c.y - dd / 2) + 3 * px} dy="0.7em" textAnchor="end"
                             className={`lbl lbl-col ${state === 'fail' ? 'lbl-fail' : ''}`} fontSize={9.5 * px} strokeWidth={3 * px}>
@@ -600,16 +701,56 @@ export function PlanView(props: Props) {
           )}
         </svg>
 
-        <div className="plan-overlay-bl">
+        <div className="crosshair" ref={xhRef} aria-hidden="true">
+          <span className="xh-h" />
+          <span className="xh-v" />
+          <span className="xh-box" />
+        </div>
+        <div className="snap-mark" ref={snapRef} aria-hidden="true">
+          <svg viewBox="-8 -8 16 16" width="16" height="16">
+            <rect className="sm-end" x="-6" y="-6" width="12" height="12" />
+            <circle className="sm-cen" r="6.5" />
+            <path className="sm-int" d="M-6 -6L6 6M6 -6L-6 6" />
+          </svg>
+          <span className="snap-tip" />
+        </div>
+
+        <div className="vp-label">
+          <span className="vp-chip">Plan</span>
+          <span className="vp-chip" title={`${lv?.kind ?? ''}, sheet ${lv?.sheet ?? '—'}`}>
+            {lv?.name} · {lv && lv.z >= 0 ? '+' : ''}{fmt(lv?.z, 3)}
+          </span>
+          <button
+            type="button"
+            className="vp-chip vp-btn"
+            onClick={() => setColorMode(colorMode === 'util' ? 'status' : 'util')}
+            title="Colour members by utilisation or by status (COLOR)"
+          >
+            {colorLabel}
+          </button>
+          {ready && layers.labels && !sparse && <span className="vp-hint">zoom in for beam and slab labels</span>}
+        </div>
+
+        <div className="vp-overlay-tr">
           {legendOpen ? (
             <div className="overlay-card">
               <button type="button" className="overlay-close" onClick={() => setLegendOpen(false)} aria-label="Hide legend">×</button>
-              <Legend colorMode={colorMode} setColorMode={props.setColorMode} />
+              <Legend colorMode={colorMode} setColorMode={setColorMode} />
             </div>
           ) : (
-            <button type="button" className="btn" onClick={() => setLegendOpen(true)}>Legend</button>
+            <button type="button" className="vp-chip vp-btn" onClick={() => setLegendOpen(true)}>Legend</button>
           )}
         </div>
+
+        <svg className="ucs" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M12 52H52" stroke={pal.axisX} strokeWidth="2" />
+          <path d="M56 52l-8-4v8z" fill={pal.axisX} />
+          <path d="M12 52V12" stroke={pal.axisY} strokeWidth="2" />
+          <path d="M12 8l-4 8h8z" fill={pal.axisY} />
+          <rect x="8" y="48" width="8" height="8" fill="none" stroke={pal.crosshair} strokeWidth="1.2" />
+          <text x="52" y="44" fill={pal.axisX}>X</text>
+          <text x="20" y="14" fill={pal.axisY}>Y</text>
+        </svg>
 
         <div className="plan-overlay-br">
           {view && (
@@ -618,7 +759,6 @@ export function PlanView(props: Props) {
               <span>{niceScale(view.s)} m</span>
             </div>
           )}
-          <span className="coords" ref={coordRef} />
         </div>
       </div>
     </div>

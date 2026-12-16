@@ -47,6 +47,8 @@ jobs:
       - run: python -c "import p2s_core; print(p2s_core.__version__)"
       - name: tests on the Python solver
         run: pytest -q engine/tests
+        env:
+          P2S_SOLVER: python
       - name: tests on the Rust solver
         run: pytest -q engine/tests
         env:

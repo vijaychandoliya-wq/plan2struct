@@ -1,11 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import type { Beam, BeamLevel, Column, ColumnStorey, Footing, Results, Selection, Slab } from '../types';
-import { fmt, fmtInt, reviewState, size, type ReviewState } from '../lib';
+import type { Beam, BeamLevel, Column, ColumnStorey, Footing, Lintel, Punching, Results, Selection, Slab } from '../types';
+import { columnSize, fmt, fmtInt, footingColumns, reviewState, size, type ReviewState } from '../lib';
 import { DataTable, type Col } from '../components/DataTable';
 import { Segmented, StatusTag } from '../components/common';
 import { QuantitiesView } from './QuantitiesView';
 
-export type SchedKind = 'columns' | 'beams' | 'slabs' | 'footings' | 'quantities';
+export type SchedKind = 'columns' | 'beams' | 'slabs' | 'footings' | 'lintels' | 'punching' | 'quantities';
 type StatusFilter = 'all' | 'fail' | 'warn' | 'ok';
 
 interface Props {
@@ -59,7 +59,20 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
   const slabRows = useMemo<SlabRow[]>(() => data.slabs.map((s) => ({ s, st: reviewState(s.status, s.checks) })), [data]);
   const footRows = useMemo<FootRow[]>(() => data.footings.map((f) => ({ f, st: reviewState(f.status, f.checks) })), [data]);
 
+  const lintelRows = useMemo<{ l: Lintel; st: ReviewState }[]>(
+    () => (data.lintels ?? []).map((l) => ({ l, st: reviewState(l.status, l.checks) })),
+    [data],
+  );
+
+  /** A flat slab's punching shear: shear reinforcement is advisory (it is designed), over 1.5 τc is a failure. */
+  const punchRows = useMemo<{ p: Punching; st: ReviewState }[]>(
+    () => (data.punching ?? []).map((p) => ({ p, st: !p.ok ? 'fail' : p.links ? 'warn' : 'ok' })),
+    [data],
+  );
+
   const counts = {
+    punching: punchRows.length,
+    lintels: lintelRows.length,
     columns: colRows.length,
     beams: beamRows.length,
     slabs: slabRows.length,
@@ -70,7 +83,7 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
     { key: 'id', label: 'Column', render: (r) => <b>{r.c.id}</b>, sort: (r) => r.c.id },
     { key: 'storey', label: 'Storey', render: (r) => r.s.storey, sort: (r) => r.s.z0 },
     { key: 'xy', label: 'x, y (m)', num: true, render: (r) => `${fmt(r.c.x, 2)}, ${fmt(r.c.y, 2)}` },
-    { key: 'size', label: 'b × d (mm)', num: true, title: 'b along X, d along Y', render: (r) => size(r.s.b, r.s.d), sort: (r) => r.s.b * r.s.d },
+    { key: 'size', label: 'b × d (mm)', num: true, title: 'b along X, d along Y', render: (r) => columnSize(r.c, r.s.b, r.s.d), sort: (r) => r.s.b * r.s.d },
     { key: 'main', label: 'Main bars', render: (r) => r.s.main, sort: (r) => r.s.asc },
     { key: 'asc', label: 'Asc (mm²)', num: true, render: (r) => fmtInt(r.s.asc), sort: (r) => r.s.asc },
     { key: 'p', label: 'p (%)', num: true, render: (r) => fmt(r.s.p, 2), sort: (r) => r.s.p },
@@ -127,7 +140,8 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
 
   const footCols: Col<FootRow>[] = [
     { key: 'id', label: 'Footing', render: (r) => <b>{r.f.id}</b>, sort: (r) => r.f.id },
-    { key: 'col', label: 'Column', render: (r) => r.f.column, sort: (r) => r.f.column },
+    { key: 'col', label: 'Columns', render: (r) => footingColumns(r.f).join(', '), sort: (r) => r.f.column },
+    { key: 'type', label: 'Type', render: (r) => r.f.type_label ?? '–', sort: (r) => r.f.type ?? '' },
     { key: 'xy', label: 'x, y (m)', num: true, render: (r) => `${fmt(r.f.x, 2)}, ${fmt(r.f.y, 2)}` },
     { key: 'B', label: 'Bx × By (m)', num: true, render: (r) => `${fmt(r.f.Bx, 2)} × ${fmt(r.f.By, 2)}`, sort: (r) => r.f.Bx * r.f.By },
     { key: 'D', label: 'D (mm)', num: true, render: (r) => fmtInt(r.f.D), sort: (r) => r.f.D },
@@ -140,8 +154,42 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
     { key: 'status', label: 'Status', render: (r) => <StatusTag status={r.f.status} checks={r.f.checks} />, sort: (r) => stateRank[r.st] },
   ];
 
+  const lintelCols: Col<{ l: Lintel; st: ReviewState }>[] = [
+    { key: 'id', label: 'Lintel', render: (r) => <b>{r.l.id}</b>, sort: (r) => Number(r.l.id.slice(1)) },
+    { key: 'plan', label: 'Wall on', title: 'the plan sheet the wall is drawn on', render: (r) => r.l.plan, sort: (r) => r.l.plan },
+    { key: 'levels', label: 'Levels', render: (r) => <span className="wrap small">{r.l.levels.join(', ')}</span> },
+    { key: 'kind', label: 'Opening', render: (r) => r.l.kind, sort: (r) => r.l.kind },
+    { key: 'span', label: 'Clear span (mm)', num: true, render: (r) => fmtInt(r.l.span), sort: (r) => r.l.span },
+    { key: 'size', label: 'b × D (mm)', num: true, render: (r) => size(r.l.b, r.l.D), sort: (r) => r.l.b * r.l.D },
+    { key: 'bottom', label: 'Bottom', render: (r) => r.l.text.bottom },
+    { key: 'top', label: 'Top', render: (r) => r.l.text.top },
+    { key: 'stir', label: 'Stirrups', render: (r) => r.l.text.stirrups },
+    { key: 'bear', label: 'Bearing (mm)', num: true, render: (r) => fmtInt(r.l.bearing), sort: (r) => r.l.bearing },
+    { key: 'Mu', label: 'Mu (kN·m)', num: true, render: (r) => fmt(r.l.Mu, 2), sort: (r) => r.l.Mu },
+    { key: 'Vu', label: 'Vu (kN)', num: true, render: (r) => fmt(r.l.Vu, 1), sort: (r) => r.l.Vu },
+    { key: 'util', label: 'Steel req/prov', num: true, render: (r) => utilCell(r.l.util), sort: (r) => r.l.util },
+    { key: 'status', label: 'Status', render: (r) => <StatusTag status={r.l.status} checks={r.l.checks} />, sort: (r) => stateRank[r.st] },
+  ];
+
+  const punchCols: Col<{ p: Punching; st: ReviewState }>[] = [
+    { key: 'id', label: 'Column', render: (r) => <b>{r.p.id}</b>, sort: (r) => r.p.id },
+    { key: 'level', label: 'Level', render: (r) => r.p.level, sort: (r) => levelNames.indexOf(r.p.level) },
+    { key: 'pos', label: 'Position', render: (r) => r.p.position, sort: (r) => r.p.position },
+    { key: 'sup', label: 'Support (mm)', num: true, title: 'the column, or the column head when there is one', render: (r) => size(r.p.support[0], r.p.support[1]) },
+    { key: 'drop', label: 'Drop (mm)', num: true, render: (r) => (r.p.drop ? fmtInt(r.p.drop) : '–'), sort: (r) => r.p.drop },
+    { key: 'd', label: 'd (mm)', num: true, render: (r) => fmtInt(r.p.d), sort: (r) => r.p.d },
+    { key: 'b0', label: 'b0 (mm)', num: true, title: 'the critical perimeter at d/2', render: (r) => fmtInt(r.p.b0), sort: (r) => r.p.b0 },
+    { key: 'V', label: 'V (kN)', num: true, render: (r) => fmtInt(r.p.V), sort: (r) => r.p.V },
+    { key: 'Mc', label: 'M transferred (kN·m)', num: true, title: 'about the centroid of the section, per direction', render: (r) => `${fmt(r.p.M_c[0], 0)} / ${fmt(r.p.M_c[1], 0)}` },
+    { key: 'tau', label: 'τ (N/mm²)', num: true, render: (r) => fmt(r.p.tau, 2), sort: (r) => r.p.tau },
+    { key: 'allowed', label: 'ks·τc', num: true, title: 'cl 31.6.3.1; shear reinforcement is designed between this and 1.5 τc', render: (r) => fmt(r.p.ks_tc, 2), sort: (r) => r.p.ks_tc },
+    { key: 'links', label: 'Shear reinforcement', render: (r) => (r.p.links ? `${fmtInt(r.p.links.Asv)} mm² on ${r.p.links.lines} perimeter${r.p.links.lines === 1 ? '' : 's'}` : '–') },
+    { key: 'combo', label: 'Governing combination', render: (r) => <span className="mono small">{r.p.combo}</span> },
+    { key: 'status', label: 'Status', render: (r) => <StatusTag status={r.p.ok ? 'ok' : 'fail'} checks={[]} />, sort: (r) => stateRank[r.st] },
+  ];
+
   const sel = selection;
-  const showLevel = kind !== 'footings' && kind !== 'quantities';
+  const showLevel = kind !== 'footings' && kind !== 'quantities' && kind !== 'lintels';
 
   let table: ReactNode;
   let shown = 0;
@@ -189,8 +237,16 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
     );
   } else if (kind === 'quantities') {
     table = null;
+  } else if (kind === 'punching') {
+    const rows = punchRows.filter((r) => passStatus(r.st) && passLevel(r.p.level) && matches(q, r.p.id, r.p.level, r.p.position, r.p.combo));
+    shown = rows.length;
+    table = <DataTable rows={rows} cols={punchCols} rowKey={(r) => `${r.p.level}:${r.p.id}`} rowClass={(r) => `row-${r.st}`} dense />;
+  } else if (kind === 'lintels') {
+    const rows = lintelRows.filter((r) => passStatus(r.st) && (!level || r.l.levels.includes(level)) && matches(q, r.l.id, r.l.plan, r.l.kind, r.l.levels.join(' '), r.l.text.bottom));
+    shown = rows.length;
+    table = <DataTable rows={rows} cols={lintelCols} rowKey={(r) => r.l.id} rowClass={(r) => `row-${r.st}`} dense />;
   } else {
-    const rows = footRows.filter((r) => passStatus(r.st) && matches(q, r.f.id, r.f.column, r.f.bars_x, r.f.bars_y));
+    const rows = footRows.filter((r) => passStatus(r.st) && matches(q, r.f.id, footingColumns(r.f).join(' '), r.f.type_label, r.f.bars_x, r.f.bars_y));
     shown = rows.length;
     table = (
       <DataTable
@@ -217,6 +273,8 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
             { value: 'beams', label: `Beams (${counts.beams})` },
             { value: 'slabs', label: `Slabs (${counts.slabs})` },
             { value: 'footings', label: `Footings (${counts.footings})` },
+            ...(counts.lintels ? [{ value: 'lintels' as const, label: `Lintels (${counts.lintels})` }] : []),
+            ...(counts.punching ? [{ value: 'punching' as const, label: `Punching (${counts.punching})` }] : []),
             ...(data.quantities ? [{ value: 'quantities' as const, label: 'Quantities' }] : []),
           ]}
         />
@@ -229,7 +287,7 @@ export function SchedulesView({ data, selection, onSelect, kind, setKind }: Prop
             onChange={(e) => setQ(e.target.value)}
             aria-label="Filter rows"
           />
-          {showLevel && (
+          {(showLevel || kind === 'lintels') && (
             <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level filter">
               <option value="">All levels</option>
               {levelNames.map((l) => (

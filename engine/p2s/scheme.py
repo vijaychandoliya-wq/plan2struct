@@ -500,13 +500,22 @@ def preliminary_column_sizes(scheme: Scheme, project: Project, floors: int, inte
     for c in scheme.columns:
         pu = 1.5 * intensity * trib[c.id] * floors * 1e3
         ag = 1.3 * pu / stress / 1e6
+        if c.shape == "circle":
+            while "b" not in c.fixed and math.pi * c.b * c.b / 4 < ag - 1e-9:
+                c.b = c.d = round(c.b + 0.05, 3)
+            continue
+        if "b" in c.fixed and "d" in c.fixed:
+            continue
         while c.b * c.d < ag - 1e-9:
             if max(c.b, c.d) < 0.60:
-                if c.b >= c.d:
-                    c.b = round(c.b + 0.05, 3)
-                else:
-                    c.d = round(c.d + 0.05, 3)
-            elif c.b <= c.d:
+                grow_b = c.b >= c.d
+            else:
+                grow_b = c.b <= c.d
+            if "b" in c.fixed:            # a size the user fixed stays; the other one grows
+                grow_b = False
+            elif "d" in c.fixed:
+                grow_b = True
+            if grow_b:
                 c.b = round(c.b + 0.05, 3)
             else:
                 c.d = round(c.d + 0.05, 3)

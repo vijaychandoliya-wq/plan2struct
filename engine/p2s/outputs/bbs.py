@@ -10,7 +10,9 @@ Conventions used (stated in the report; the detailer should confirm them):
   the roof beam; hoops continue through the joint at the confining spacing;
 - slabs: bottom bars beam-centre to beam-centre; top bars 0.3 lx at continuous edges, half the mid-span
   steel over 0.1 lx at discontinuous edges, torsion mesh lx/5 at discontinuous corners (IS 456 Annex D);
-- footings: bars cover to cover with 90 deg legs of max(12d, 150 mm).
+- footings: bars cover to cover with 90 deg legs of max(12d, 150 mm);
+- pile caps: 60 mm cover; each pile has its longitudinal bars (pile length plus the cap depth less cover), 8 mm circular links at 150 mm
+  (135 deg hooks) and 16 mm stiffener rings at 1.5 m (IS 2911 6.11).
 """
 from __future__ import annotations
 
@@ -188,12 +190,35 @@ def beams(bbs: BBS, job):
 
 
 # ---------------------------------------------------------------------- columns
+def _circular_ties(bbs: BBS, cd: dict, member: str, t: dict, dk: float, fck: float, lo: float, clear: float, Db: float):
+    """Ties of a circular column: closed circular hoops, or one spiral for a helical column.
+
+    dk is the diameter to the outside of the hoop. A hoop is a ring of centre-line diameter dk - td closed by two
+    135 deg hooks; a spiral has one turn per pitch, with the extra turns at each end of IS 456 cl 26.5.3.2(d)."""
+    td = t["dia"]
+    ring = math.pi * (dk - td)
+    if t.get("kind") == "helix":
+        pitch = t["s_lo"]                                      # a helix has one pitch over the whole height
+        turns = (clear + (Db or 0.0)) / pitch + 3.0           # the storey height, plus 1.5 turns of anchorage at each end
+        length = turns * math.hypot(ring, pitch)
+        bbs.add("Column", member, cd["level"],
+                f"spiral {td} mm, pitch {pitch:.0f}, {turns:.0f} turns incl. 1.5 turns anchorage at each end",
+                "helical spiral, 135° end hooks", td, 1, length + 2 * hook(td) - 2 * 3 * td, fck, laps_ok=True)
+        return
+    n_lo = 2 * (math.ceil(lo / t["s_lo"]) + 1)
+    n_mid = max(0, math.ceil(max(clear - 2 * lo, 0) / t["s_out"]) - 1)
+    n_joint = math.ceil(Db / t["s_lo"]) if Db else 0
+    sets = n_lo + n_mid + n_joint
+    bbs.add("Column", member, cd["level"], f"circular hoops ({n_lo} confining, {n_mid} mid, {n_joint} in joint)",
+            "circular hoop, 135° hooks", td, sets, ring + 2 * hook(td) - 2 * 3 * td, fck, laps_ok=False)
+
+
 def columns(bbs: BBS, job):
     basis = bbs.basis
     fck = basis.fck_column
     order = [lv.name for lv in job.project.levels]
     z = {lv.name: lv.z for lv in job.project.levels}
-    foot = {f["column"]: f for f in job.footings}
+    foot = {cid: f for f in job.footings for cid in (f.get("columns") or [f["column"]])}
     beam_depth = defaultdict(float)          # (level, column id) -> deepest beam framing in (mm)
     cols = {cc.id: cc for cc in job.scheme.columns}
     for bd in job.beams.values():
@@ -240,6 +265,9 @@ def columns(bbs: BBS, job):
             n_mid = max(0, math.ceil(max(clear - 2 * lo, 0) / t["s_out"]) - 1)
             n_joint = math.ceil(Db / t["s_lo"]) if Db else 0
             sets = n_lo + n_mid + n_joint
+            if cd.get("circle"):
+                _circular_ties(bbs, cd, member, t, core_l, fck, lo, clear, Db)
+                continue
             hoop = 2 * (core_l + core_s) + 2 * hook(td) - 3 * 2 * td - 2 * 3 * td
             bbs.add("Column", member, cd["level"],
                     f"perimeter hoops ({n_lo} confining, {n_mid} mid, {n_joint} in joint)",
@@ -254,6 +282,96 @@ def columns(bbs: BBS, job):
 
 
 # ---------------------------------------------------------------------- slabs
+def _ribbed(bbs: BBS, s: dict, member: str, fck: float):
+    """A ribbed or waffle panel on beams: per rib the bottom bars (all straight into the supports, so at least the half of cl 30.7(a)
+    arrives), top bars over a continuous support (0.3 L from the face, as the solid slab's) or the nominal quarter-of-span-steel
+    bars one tenth of the span long at a free edge (cl 30.7(b)), links near the supports, and the topping mesh both ways."""
+    basis = bbs.basis
+    rib, cont, D = s["rib"], s.get("continuity", {}), s["D"]
+    c = basis.cover_slab
+    wx, wy = (s["x1"] - s["x0"]) * 1000, (s["y1"] - s["y0"]) * 1000
+    short_x = s.get("short_along", "X") == "X"
+    for name, d in rib["dirs"].items():
+        along_x = short_x if name == "x" else not short_x           # "x" is the short-span direction of the record
+        length, across = (wx, wy) if along_x else (wy, wx)
+        n_ribs = math.floor(across / rib["s"]) + 1                  # a rib on each edge parallel to the span (cl 30.5)
+        label = "X" if along_x else "Y"
+        edges = ("W", "E") if along_x else ("S", "N")
+        b, t, band, lk = d["bottom"], d["top"], d["band"], d["links"]
+        if b:
+            bbs.add("Slab", member, s["level"], f"rib bottom bars along {label}, {b['n']} per rib, {n_ribs} ribs @ {rib['s']:.0f}", "straight",
+                    b["dia"], n_ribs * b["n"], length, fck)
+        for e in edges:
+            if cont.get(e) and (t or band):
+                if t:
+                    bbs.add("Slab", member, s["level"], f"rib top bars over the continuous {e} support, {t['n']} per rib", "straight", t["dia"],
+                            n_ribs * t["n"], 0.3 * length + 115, fck)
+                else:
+                    sp = band["spacing"]
+                    bbs.add("Slab", member, s["level"], f"top bars over the {e} support (solid band {band['length']:.0f} mm), {band['bars']}",
+                            "straight", band["dia"], math.floor(across / sp) + 1, 0.3 * length + 115, fck)
+            elif b:
+                req = 0.25 * b["area"]                              # cl 30.7(b): a quarter of the span steel over a support left free
+                dia = 10 if req <= 2 * math.pi * 25 else 12
+                n = max(1, math.ceil(req / (math.pi * dia * dia / 4) - 1e-9))
+                bbs.add("Slab", member, s["level"], f"rib top bars at the {e} edge, {n} per rib (a quarter of the span steel, cl 30.7(b))",
+                        "L, one 90° bend", dia, n_ribs * n, 0.1 * length + (D - 2 * c) + 150 - 2 * dia, fck)
+        if lk:
+            n_each = math.ceil(lk["zone"] / lk["spacing"]) + 1
+            bbs.add("Slab", member, s["level"], f"rib links {lk['dia']} mm 2-legged @ {lk['spacing']:.0f}, both ends of {n_ribs} ribs along {label}",
+                    "closed link", lk["dia"], n_ribs * 2 * n_each, 2 * ((rib["bw"] - 2 * c) + (D - 2 * c)) + 20 * lk["dia"], fck)
+    _topping(bbs, s, member, fck)
+
+
+def _topping(bbs: BBS, s: dict, member: str, fck: float):
+    tp = (s.get("rib") or {}).get("topping") or {}
+    if not tp.get("dia"):
+        return
+    wx, wy = (s["x1"] - s["x0"]) * 1000, (s["y1"] - s["y0"]) * 1000
+    sp = tp["spacing"]
+    bbs.add("Slab", member, s["level"], f"topping mesh bars along X, {tp['dia']} @ {sp:.0f}", "straight", tp["dia"], math.floor(wy / sp) + 1, wx, fck)
+    bbs.add("Slab", member, s["level"], f"topping mesh bars along Y, {tp['dia']} @ {sp:.0f}", "straight", tp["dia"], math.floor(wx / sp) + 1, wy, fck)
+
+
+def _flat_slab(bbs: BBS, s: dict, member: str, fck: float):
+    """A flat slab or plate panel: bottom bars in the column and middle strips, then top bars over each support with the
+    extensions of IS 456 Fig 16 from the face of the support (straight bars: half of a column strip's to 0.30 ln, 0.33 ln
+    with a drop panel, the rest to 0.20 ln; a middle strip's to 0.22 ln), a hook down into the column at an exterior
+    support, and the two layers' bottom bars run 150 mm into the support. Distances are taken for the panel's own side of the
+    support, so a support between two panels is the sum of their pieces."""
+    basis = bbs.basis
+    D, drop = s["D"], s["flat"].get("drop", 0.0)
+    far = 0.33 if drop > 0 else 0.30
+    for axis, along in (("x", "X"), ("y", "Y")):
+        ax = s["flat"][axis]
+        ln, w_cs, w_ms, l1, h = ax["ln"], ax["w_cs"], ax["w_ms"], ax["l1"], ax["l2"]
+        supp = max((l1 - ln), 0.0)                        # the support width the clear span leaves, both ends together
+        for strip, width in (("column strip", w_cs), ("middle strip", w_ms)):
+            if width <= 1:
+                continue
+            key = "cs" if strip == "column strip" else "ms"
+            b = ax[key]["pos"]
+            n = math.ceil(width / b["s"]) * (b["n"] if b.get("rib") else 1)         # a waffle: that many bars in each rib
+            bbs.add("Slab", member, s["level"], f"bottom bars along {along}, {strip}" + (f", {b['spec']}" if b.get("rib") else ""), "straight",
+                    b["dia"], n, ln + 2 * 150, fck)
+            for k in range(2):
+                t = ax[key]["neg"][k]
+                n = math.ceil(width / t["s"])
+                ext = ax["ends"][k] == "ext"
+                half_c = supp / 2.0 / 2.0                 # half a support (to its centre-line) of this end
+                if key == "cs":
+                    for frac, share in ((far, 0.5), (0.20, 0.5)):
+                        bbs.add("Slab", member, s["level"], f"top bars over the {'exterior' if ext else 'interior'} support, {strip}, "
+                                f"{'far' if frac == far else 'near'} half, along {along} end {k + 1}",
+                                "L, one 90° bend" if ext else "straight", t["dia"], max(1, math.ceil(n * share)),
+                                frac * ln + half_c + ((D - 2 * basis.cover_slab) if ext else 0.0), fck)
+                else:
+                    bbs.add("Slab", member, s["level"], f"top bars over the {'exterior' if ext else 'interior'} support, {strip}, "
+                            f"along {along} end {k + 1}", "L, one 90° bend" if ext else "straight", t["dia"], n,
+                            0.22 * ln + half_c + ((D - 2 * basis.cover_slab) if ext else 0.0), fck)
+    _topping(bbs, s, member, fck)
+
+
 def slabs(bbs: BBS, job):
     basis = bbs.basis
     fck = basis.fck_slab
@@ -277,6 +395,12 @@ def slabs(bbs: BBS, job):
                         math.floor(span / sp) + 1, width, fck)
             continue
         if s["kind"] != "slab":
+            continue
+        if s.get("flat"):
+            _flat_slab(bbs, s, member, fck)
+            continue
+        if s.get("rib"):
+            _ribbed(bbs, s, member, fck)
             continue
         lx = min(wx, wy)
         bot = {"x": _parse_spacing(st.get("x_mid")), "y": _parse_spacing(st.get("y_mid"))}
@@ -326,6 +450,17 @@ def slabs(bbs: BBS, job):
                 bbs.add("Slab", member, s["level"], f"torsion mesh at {a}{b} corner, 4 layers", "straight",
                         dia, n, m, fck, laps_ok=False)
 
+    for level, cols in (getattr(job.model, "flat", {}) or {}).get("punch", {}).items():       # punching shear links (cl 31.6.3.2)
+        for cid, r in cols.items():
+            lk = r["links"]
+            if not lk:
+                continue
+            dia = 10
+            n = math.ceil(lk["Asv"] / (2 * math.pi * dia ** 2 / 4)) * lk["lines"]
+            Dt = r["d"] + basis.cover_slab + 14
+            bbs.add("Slab", f"{level}/{cid}", level, f"punching shear links round {cid}, 2-legged, {lk['lines']} perimeter"
+                    f"{'s' if lk['lines'] != 1 else ''}", "closed link", dia, n, 2 * (Dt - 2 * basis.cover_slab) + 20 * dia, fck)
+
 
 # ---------------------------------------------------------------------- footings
 def footings(bbs: BBS, job):
@@ -334,13 +469,146 @@ def footings(bbs: BBS, job):
     c = basis.cover_footing
     for f in job.footings:
         member = f["id"]
+        kind = f.get("type", "fdn.isolated.pad")
+        if kind == "fdn.strap" and f.get("strap"):
+            _strap_footing(bbs, f, c, fck)
+            continue
+        if kind == "fdn.raft.flat" and ((f.get("detail") or {}).get("raft") or {}).get("bars"):
+            _raft_footing(bbs, f, c, fck)
+            continue
+        if kind == "fdn.pile.cap" and (f.get("detail") or {}).get("piles"):
+            _pile_cap(bbs, f, fck)
+            continue
+        if kind != "fdn.isolated.pad" and (f.get("bars") or {}).get("detail"):
+            _combined_footing(bbs, f, c, fck)
+            continue
         for axis, across in (("x", f["By"]), ("y", f["Bx"])):
+            if not f["bars"].get(axis):
+                continue
             dia, sp = f["bars"][axis]
             span = (f["Bx"] if axis == "x" else f["By"]) * 1000
             leg = max(12 * dia, 150.0)
             n = math.floor((across * 1000 - 2 * c) / sp) + 1
             bbs.add("Footing", member, "Foundation", f"bottom mesh bars along {axis.upper()}", "U, two 90° bends",
                     dia, n, span - 2 * c + 2 * leg - 2 * 2 * dia, fck, laps_ok=False)
+
+
+def _pile_cap(bbs, f, fck):
+    """A pile cap: bottom bars each way (cover 60 mm, 90 deg legs), a nominal top mesh, and per pile the longitudinal bars
+    (full length plus the run into the cap), 8 mm circular links at 150 mm and 16 mm stiffener rings at 1.5 m (IS 2911 6.11)."""
+    member, d = f["id"], f["detail"]
+    cap, pg = d["cap"], d["piles"]
+    c = 60.0
+    for axis, across, span in (("x", f["By"], f["Bx"]), ("y", f["Bx"], f["By"])):
+        b = (cap.get("bars") or {}).get(axis)
+        if b:
+            leg = max(12 * b["dia"], 150.0)
+            bbs.add("Footing", member, "Foundation", f"cap bottom bars along {axis.upper()} ({b['n']}-{b['dia']})", "U, two 90° bends",
+                    b["dia"], b["n"], span * 1000 - 2 * c + 2 * leg - 2 * 2 * b["dia"], fck, laps_ok=False)
+        t = cap["top"]
+        n = math.floor((across * 1000 - 2 * c) / t["spacing"]) + 1
+        bbs.add("Footing", member, "Foundation", f"cap top mesh along {axis.upper()} ({t['dia']} @ {t['spacing']:.0f}, nominal)", "straight",
+                t["dia"], n, span * 1000 - 2 * c, fck, laps_ok=False)
+    sh, L, Dp, k = pg["shaft"], pg["L"] * 1000, pg["D"], pg["n"]
+    if not sh.get("n"):
+        return
+    pfck = pg.get("fck", fck)
+    bbs.add("Pile", member, "Foundation", f"pile bars ({sh['n']}-{sh['dia']} per pile, {k} piles)", "straight", sh["dia"], sh["n"] * k,
+            L + f["D"] - 60, pfck, laps_ok=True)
+    lk = sh["links"]
+    ring = math.pi * (Dp - 2 * (50 - lk["dia"])) + 2 * hook(lk["dia"])
+    bbs.add("Pile", member, "Foundation", f"pile links {lk['dia']} mm circular @ {lk['pitch']}", "closed circular link, 135° hooks", lk["dia"],
+            (math.floor(L / lk["pitch"]) + 1) * k, ring, pfck, laps_ok=False)
+    bbs.add("Pile", member, "Foundation", "pile stiffener rings 16 mm @ 1500", "circular ring", 16, (math.floor(L / 1500.0) + 1) * k,
+            math.pi * (Dp - 2 * 58) + 300, pfck, laps_ok=False)
+
+
+def _raft_footing(bbs, f, c, fck):
+    """A raft: a mesh on each face in each direction, bars cover to cover with 90 deg legs (so the 'U' bars of the pads);
+    the same mesh over the whole raft, from the governing strip. Laps and curtailment are for the detailer."""
+    member = f["id"]
+    bars = f["detail"]["raft"]["bars"]
+    for axis, across, span in (("x", f["By"], f["Bx"]), ("y", f["Bx"], f["By"])):
+        for face in ("bottom", "top"):
+            b = (bars.get(axis) or {}).get(face)
+            if not b:
+                continue
+            dia, sp = b[0], b[1]
+            leg = max(12 * dia, 150.0)
+            n = math.floor((across * 1000 - 2 * c) / sp) + 1
+            bbs.add("Footing", member, "Foundation", f"{face} bars along {axis.upper()} ({dia} @ {sp:.0f})", "U, two 90° bends",
+                    dia, n, span * 1000 - 2 * c + 2 * leg - 2 * 2 * dia, fck, laps_ok=True)
+
+
+def _link_length(b, h, dia, c):
+    """A closed rectangular link b x h (mm, outside), 135 deg hooks."""
+    return 2 * ((b - 2 * c) + (h - 2 * c)) + 2 * hook(dia) - 3 * dia
+
+
+def _combined_footing(bbs, f, c, fck):
+    """Combined and trapezoidal footings from the structured bars: longitudinal bottom and top bars cover to cover with
+    90 deg legs, links, the transverse bands under each column and the distribution bars between them.
+    Trapezoids use the width at each column for the bands and the mean width elsewhere; links are taken as closed
+    rectangles across the mean width; the detailer should confirm laps, curtailment and link arrangement."""
+    member, d = f["id"], f["detail"]
+    bars = d["bars"]
+    L = d["length"] * 1000
+    Bm = (d["B0"] + d["B1"]) / 2 * 1000
+    D = f["D"]
+    for key, label in (("bottom", "bottom"), ("top", "top")):
+        g = bars[key]
+        leg = max(12 * g["dia"], 150.0)
+        bbs.add("Footing", member, "Foundation", f"{label} longitudinal bars", "U, two 90° bends", g["dia"], g["n"],
+                L - 2 * c + 2 * leg - 2 * 2 * g["dia"], fck, laps_ok=True)
+    st = bars.get("stirrups")
+    if st:
+        legs = int(st.get("legs", 2))
+        per = max(legs // 2, 1)
+        n = (math.floor((L - 2 * c) / st["spacing"]) + 1) * per
+        bbs.add("Footing", member, "Foundation", f"links {st['dia']} mm, {legs} legs @ {st['spacing']:.0f}", "closed link",
+                st["dia"], n, _link_length(Bm / per, D, st["dia"], c), fck, laps_ok=False)
+    for b in bars["bands"]:
+        leg = max(12 * b["dia"], 150.0)
+        bbs.add("Footing", member, "Foundation", f"transverse bars under {b['column']} ({b['dia']} @ {b['spacing']:.0f})",
+                "U, two 90° bends", b["dia"], b["count"], b["B"] * 1000 - 2 * c + 2 * leg - 2 * 2 * b["dia"], fck, laps_ok=False)
+    g = bars["dist"]
+    leg = max(12 * g["dia"], 150.0)
+    bbs.add("Footing", member, "Foundation", f"transverse distribution bars ({g['dia']} @ {g['spacing']:.0f})", "U, two 90° bends",
+            g["dia"], g["count"], Bm - 2 * c + 2 * leg - 2 * 2 * g["dia"], fck, laps_ok=False)
+
+
+def _strap_footing(bbs, f, c, fck):
+    """Strap footing: both pads' bending bars and distribution bars, and the strap beam (top and bottom bars from the far edge
+    of pad 1 to the far edge of pad 2, links)."""
+    member, d = f["id"], f["detail"]
+    bars = d["bars"]
+    (a1, t1), (a2, t2) = d["pad1"], d["pad2"]
+    p1, p2 = bars["pad1"], bars["pad2"]
+    if p1.get("across"):
+        g = p1["across"]
+        leg = max(12 * g["dia"], 150.0)
+        bbs.add("Footing", member, "Foundation", f"pad 1 bars across the strap ({g['dia']} @ {g['spacing']:.0f})", "U, two 90° bends",
+                g["dia"], math.floor((a1 * 1000 - 2 * c) / g["spacing"]) + 1, t1 * 1000 - 2 * c + 2 * leg - 4 * g["dia"], fck, laps_ok=False)
+        g = p1["distribution"]
+        bbs.add("Footing", member, "Foundation", f"pad 1 distribution bars ({g['dia']} @ {g['spacing']:.0f})", "straight",
+                g["dia"], math.floor((t1 * 1000 - 2 * c) / g["spacing"]) + 1, a1 * 1000 - 2 * c, fck, laps_ok=False)
+    for key, along, across in (("along", a2, t2), ("across", t2, a2)):
+        g = p2.get(key)
+        if g:
+            leg = max(12 * g["dia"], 150.0)
+            bbs.add("Footing", member, "Foundation", f"pad 2 bars {key} the strap ({g['dia']} @ {g['spacing']:.0f})", "U, two 90° bends",
+                    g["dia"], math.floor((across * 1000 - 2 * c) / g["spacing"]) + 1, along * 1000 - 2 * c + 2 * leg - 4 * g["dia"],
+                    fck, laps_ok=False)
+    s = bars["strap"]
+    st = f["strap"]
+    length = math.hypot(st["x2"] - st["x1"], st["y2"] - st["y1"]) * 1000 + (a1 + a2) * 1000 / 2 - 2 * c
+    for key, label in (("top", "top"), ("bottom", "bottom")):
+        bbs.add("Footing", member, "Foundation", f"strap {label} bars", "straight", s[key]["dia"], s[key]["n"], length, fck, laps_ok=True)
+    if s.get("links"):
+        k = s["links"]
+        span = length - 2 * c
+        bbs.add("Footing", member, "Foundation", f"strap links {k['dia']} mm @ {k['spacing']:.0f}", "closed link", k["dia"],
+                math.floor(span / k["spacing"]) + 1, _link_length(s["b"] * 1000, s["D"], k["dia"], c), fck, laps_ok=False)
 
 
 def build(job) -> BBS:
