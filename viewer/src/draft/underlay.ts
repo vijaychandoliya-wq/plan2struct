@@ -1,6 +1,6 @@
 /**
- * A drawing under the plan to trace over: a DXF (line work in metres, read by the server) or an
- * image (pixels). Either is placed by a transform, model = origin + scale · R(rot) · local, which
+ * A drawing under the plan to trace over: a DXF or an architect's IFC (line work in metres, read by
+ * the server) or an image (pixels). Either is placed by a transform, model = origin + scale · R(rot) · local, which
  * CALIBRATE (two points and their real distance) and ALIGN (a point and where it belongs) adjust.
  * Underlays are a drawing aid: they are not part of the project document.
  */
@@ -24,6 +24,12 @@ export interface DxfData {
   points: number;
   graph: PlanGraph | null;
   graph_info: { walls: number; openings: number; rooms: number; warnings: string[] } | null;
+  /** only from an IFC: the storey shown, all the storeys, the turn that squared the model up, and what was not read */
+  source?: 'ifc';
+  storey?: string;
+  storeys?: { name: string; elevation: number; walls: number; openings: number; rooms: number }[];
+  rotation?: number;
+  ignored?: Record<string, number>;
 }
 
 export interface Underlay {
@@ -35,6 +41,8 @@ export interface Underlay {
   opacity: number;
   visible: boolean;
   dxf?: DxfData;
+  /** the IFC the data came from, kept so that UNDERLAY STOREY can read another storey of it */
+  file?: File;
   image?: { url: string; w: number; h: number };
 }
 
@@ -91,14 +99,18 @@ export function placedGraph(u: Underlay): PlanGraph | null {
   };
 }
 
-/** Read a picked file into an underlay. DXF goes to the server; images stay in the browser. */
-export async function readUnderlay(file: File): Promise<Underlay> {
+/** Read a picked file into an underlay. DXF and IFC go to the server; images stay in the browser. */
+export async function readUnderlay(file: File, storey?: string): Promise<Underlay> {
   const lower = file.name.toLowerCase();
   if (lower.endsWith('.dxf')) {
     const dxf = await apiUpload<DxfData>('/api/underlay/dxf', file);
     return { kind: 'dxf', name: file.name, xf: IDENTITY, xf0: IDENTITY, opacity: 0.55, visible: true, dxf };
   }
-  if (!/\.(png|jpe?g|webp|gif|bmp)$/.test(lower)) throw new Error(`${file.name}: an underlay is a .dxf or an image (PNG, JPEG, WebP)`);
+  if (lower.endsWith('.ifc')) {
+    const dxf = await apiUpload<DxfData>(`/api/underlay/ifc${storey ? `?storey=${encodeURIComponent(storey)}` : ''}`, file);
+    return { kind: 'dxf', name: file.name, xf: IDENTITY, xf0: IDENTITY, opacity: 0.55, visible: true, dxf, file };
+  }
+  if (!/\.(png|jpe?g|webp|gif|bmp)$/.test(lower)) throw new Error(`${file.name}: an underlay is a .dxf, an .ifc or an image (PNG, JPEG, WebP)`);
   const url = URL.createObjectURL(file);
   const size = await new Promise<{ w: number; h: number }>((ok, fail) => {
     const img = new Image();

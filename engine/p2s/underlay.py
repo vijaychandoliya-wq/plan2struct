@@ -13,6 +13,7 @@ from ezdxf import recover
 from ezdxf.disassemble import recursive_decompose
 
 from .doc import graph_from_plan
+from .ingest import ifc_plan
 from .ingest.dxf_plan import UNIT_SCALE, _unit_scale, read_plan
 
 MAX_POINTS = 400_000
@@ -105,4 +106,51 @@ def dxf_underlay(data: bytes, name: str, units: str | None = None) -> dict:
         "repairs": len(auditor.fixes) if auditor else 0,
         "graph": graph,
         "graph_info": info,
+    }
+
+
+def ifc_underlay(data: bytes, name: str, storey: str | None = None) -> dict:
+    """An architect's IFC as an underlay, the shape `dxf_underlay` gives: one storey's walls, openings, rooms and zones
+    as line work to trace over, and as a plan graph to put on a sheet. `storey` picks it by name (default: the one with
+    the most walls); `storeys` lists them all."""
+    ifc_plan.require()
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "model.ifc"
+        f.write_bytes(data)
+        plans = ifc_plan.read(f)
+    if not plans.storeys:
+        raise ValueError("the IFC has no walls or rooms that Stambh3D can read (IfcWall, IfcSpace)")
+    sp = plans.pick(storey)
+    paths, layers = [], Counter()
+    x0 = y0 = float("inf")
+    x1 = y1 = float("-inf")
+    for layer, pts, closed in sp.shapes:
+        paths.append({"layer": layer, "pts": [list(p) for p in pts], "closed": closed})
+        layers[layer] += 1
+        for x, y in pts:
+            x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+    if not paths:
+        raise ValueError(f"storey {sp.name!r} has nothing to show")
+    graph, info = None, None
+    if sp.plan.walls:
+        g = graph_from_plan(sp.plan).model_dump(mode="json", by_alias=True)
+        graph = g
+        info = {"walls": len(g["walls"]), "openings": len(g["openings"]), "rooms": len(g["rooms"]), "warnings": plans.warnings[:10]}
+    return {
+        "name": name,
+        "source": "ifc",
+        "units": "m",
+        "paths": paths,
+        "texts": sp.texts[:MAX_TEXTS],
+        "layers": dict(layers.most_common()),
+        "bounds": [[x0, y0], [x1, y1]],
+        "points": sum(len(p["pts"]) for p in paths),
+        "repairs": 0,
+        "graph": graph,
+        "graph_info": info,
+        "storey": sp.name,
+        "storeys": [{"name": s.name, "elevation": round(s.elevation, 3), "walls": len(s.plan.walls),
+                     "openings": sum(len(w.openings) for w in s.plan.walls), "rooms": len(s.plan.labels)} for s in plans.storeys.values()],
+        "rotation": plans.rotation,
+        "ignored": plans.ignored,
     }

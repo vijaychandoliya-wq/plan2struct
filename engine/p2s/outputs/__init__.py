@@ -7,6 +7,7 @@ import os
 from . import bbs as _bbs
 from . import boq as _boq
 from . import drawings as _drawings
+from . import ids as _ids
 from . import ifc as _ifc
 from . import pdf as _pdf
 from . import plan_dxf  # noqa: F401  (the architecture export: used by the API and the command line)
@@ -65,6 +66,9 @@ def write_all(job, out_dir: str, drawings: bool = True, pdf: bool = False) -> di
         try:
             info = _ifc.write(doc, out("model.ifc"))
             manifest["ifc"] = {k: info[k] for k in ("schema", "entities", "sha256")}
+            if _ids.AVAILABLE:                                  # the IDS check of the export: is what a receiver needs in it?
+                s = _ids.summary(out("model.ifc"))
+                manifest["ifc"]["ids"] = {k: s[k] for k in ("specifications", "passed", "failed", "checked")}
         except Exception as e:                                  # a failed export must not lose the design deliverables
             files.remove("model.ifc")
             manifest["ifc"] = {"error": f"{type(e).__name__}: {e}"}

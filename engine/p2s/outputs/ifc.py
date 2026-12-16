@@ -470,12 +470,15 @@ def _footings(m: _Model):
                     e.ConstructionType = "CAST_IN_PLACE"
                 solid = m.solid(m.profile("circle", f"{f['id']} pile", r=r), part["depth"])
                 m.put(e, level, m.storey_placement(level, cx, cy, part["z_top"] - part["depth"]), m.shape([solid]), mat)
+                m.concrete_psets(e, basis.get("fck_footing"))
                 m.props(e, f"{APP}_Design", {"Mark": f"{f['id']}-P{i}", "Footing": f["id"], "Status": f.get("status")})
             elif role == "strap":
                 e = box(part["profile"], part["z_top"], part["depth"], f"footing:{f['id']}:strap", "IfcFooting", "FOOTING_BEAM", f"{f['id']}-S")
+                m.concrete_psets(e, basis.get("fck_footing"), basis.get("cover_footing"))
                 m.props(e, f"{APP}_Design", {"Mark": f"{f['id']}-S", "Footing": f["id"], "Status": f.get("status")})
             else:                                               # the second pad of a strap footing
                 e = box(part["profile"], part["z_top"], part["depth"], f"footing:{f['id']}:pad{i}", "IfcFooting", "PAD_FOOTING", f"{f['id']}-{i + 1}")
+                m.concrete_psets(e, basis.get("fck_footing"), basis.get("cover_footing"))
                 m.props(e, f"{APP}_Design", {"Mark": f"{f['id']}-{i + 1}", "Footing": f["id"], "Status": f.get("status")})
 
 

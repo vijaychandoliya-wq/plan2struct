@@ -213,11 +213,30 @@ Click something to select it; drag a box to select several. A box dragged **left
 
 If you have the architect's plan, you do not need to redraw it.
 
-1. In Draw, press **Underlay** (`UNDERLAY`) and choose a `.dxf`, `.png`, `.jpg` or `.webp` file. DXF needs the server.
+1. In Draw, press **Underlay** (`UNDERLAY`) and choose a `.dxf`, `.ifc`, `.png`, `.jpg` or `.webp` file. DXF and IFC need the server (and IFC needs `ifcopenshell` installed on it).
 2. **Scale it.** `CALIBRATE`: click two points a known distance apart on the underlay, then type that distance in metres. A DXF arrives in its own units (the command line shows them), so it is usually right already; calibrate it if the size looks wrong. An image is placed 20 m wide as a guess, so it always needs this.
 3. **Position it.** `ALIGN`: click a point on the underlay, then where that point should be. `UNDERLAY ROTATE 90` turns it. `UNDERLAY RESET` puts it back as it arrived.
-4. **Either trace it** with the wall tools, **or import it**. If the DXF has walls on the usual layers, the command line says how many walls, openings and room names it found. `IMPORT` puts them on the sheet for you to edit. `IMPORT !` replaces walls already there; `UNDO` brings them back.
+4. **Either trace it** with the wall tools, **or import it**. If the DXF has walls on the usual layers (or the IFC has walls), the command line says how many walls, openings and room names it found. `IMPORT` puts them on the sheet for you to edit. `IMPORT !` replaces walls already there; `UNDO` brings them back.
 5. `UNDERLAY FADE 0.3` makes it fainter, `UNDERLAY OFF` hides it, `UNDERLAY REMOVE` takes it away. Underlays are kept in memory, not in `project.json`, so you attach them again after reopening a project.
+
+### An architect's IFC
+
+An IFC underlay shows **one storey at a time**: the one with the most walls, unless you name another. The command line lists the storeys with their wall counts; `UNDERLAY STOREY First floor` shows another one (the name is not case sensitive), and `IMPORT` then puts that storey's walls on the sheet. For a building with several different floors, make one sheet per floor and import each.
+
+What it reads, per storey:
+
+| In the IFC | On the sheet |
+|---|---|
+| `IfcWall` (and the standard case) | A wall on its centre-line, the thickness of the footprint |
+| `IfcDoor`, `IfcWindow` in an opening, or an opening with nothing in it | A door, window or plain opening, with its sill and head heights from the model |
+| A door or window that fills no opening | The same, put in the wall it stands in; left out, with a note, if it stands in none |
+| `IfcSpace` | A room name (the long name if there is one), placed inside the room |
+| A space named balcony, veranda, parking, garage or driveway | A zone of that kind (no room name for these: they have no walls round them) |
+| An `IfcStair`, a lift (`IfcTransportElement` ELEVATOR) or a space named stair or lift | A stair or lift zone. A name with lobby, foyer or machine in it is a room, not the shaft |
+
+The geometry is read from the model's solids, so it does not matter how the architect drew a wall. Walls that lie on other walls are merged into them (with their openings). Three things are changed to fit the engine, and the command line says so each time: a building drawn at an angle is **turned to put its walls on the X and Y axes**; a model far from the origin (georeferenced) is **moved to it**; and a wall that is still more than 3 degrees off an axis, under 0.5 m high (parapets, kerbs), thicker than 1 m or shorter than 0.2 m is **left out**, with a count. Columns, beams, slabs and footings in the IFC are not read: the engine designs its own, and the line tells you how many there were. IFC2X3, IFC4 and IFC4X3 files are read; a file bigger than 100 MB is refused.
+
+From a terminal, `p2s ifc-plan building.ifc --out plans` writes one architectural DXF per storey (`plan-<storey>.dxf`, with `--storey name` for one), which `p2s run` and the DXF importer read like any other.
 
 **DXF layers the importer reads:** walls on `A-WALL` (or `WALL`, `WALLS`) as pairs of parallel face lines, 90 to 400 mm apart; doors on `A-DOOR`; windows on `A-GLAZ`, `A-WIND` or `WINDOW`; room names as text on `A-ANNO-ROOM` (or `ROOM`, `ROOM-NAME`, `A-AREA-IDEN`); zones as closed rectangles on `A-BALC`, `A-STAIR`, `A-LIFT`, `A-PARK` or `A-PLOT`.
 
@@ -610,6 +629,8 @@ Every design run also writes `model.ifc` (IFC4, or IFC4X3 with `p2s ifc --schema
 
 Geometry is in metres as swept solids, placed relative to the storey. Each element carries the concrete grade (`Pset_ConcreteElementGeneral`: strength class `M25`, reinforcement `Fe500`, cover), the usual common property set (`Pset_ColumnCommon` …) and a `Stambh3D_Design` set with its status, utilisation, reinforcement text and failing checks; the project carries the design basis. GlobalIds are made from the member marks, so exporting the same design twice gives the same ids and an edited design updates the elements it had. The file is checked against the schema, including its WHERE rules, by `p2s ifc results.json --check`.
 
+That command also runs the **IDS** (Information Delivery Specification) of the export, `engine/p2s/outputs/stambh3d.ids`, if `ifctester` is installed (`pip install ifctester`). Valid IFC says nothing about what a receiver gets; the IDS says it: every column, beam, slab, footing and pile has its concrete and steel grade (`M25`, `Fe500`), its design record (mark, status), a name, a material and a storey; beams have a span; columns and beams a utilisation; slabs say floor, roof or base slab; storeys have an elevation; the project has its design basis. It is plain IDS 1.0 XML, so a BIM coordinator can run it in Solibri, BIMcollab or Bonsai without Stambh3D, and `p2s run` records the result in `manifest.json` (`ifc.ids`). Run another party's IDS on our export with `ids.check(file, "theirs.ids")` in Python.
+
 **Not in the IFC yet:** reinforcement bars (the bar schedule is a table, not bar geometry), the structural analysis model, lintels, walls and openings.
 
 ### Architecture DXF (phase H2)
@@ -643,6 +664,7 @@ Make a folder with `project.json` and one DXF per distinct floor plan, as in `sa
 ### Other commands
 
 ```bash
+.venv/bin/python -m p2s ifc-plan building.ifc --out plans    # an architect's IFC: one architectural DXF per storey
 .venv/bin/python -m p2s serve --port 8765     # the web app and API
 .venv/bin/python -m p2s schema --check        # are the generated schema and types current?
 .venv/bin/python -m p2s ifc out/results.json --check          # the IFC model of a finished design, validated
@@ -684,7 +706,7 @@ Type `HELP` for this list in the app. Aliases are in brackets.
 | `WALL [t]` (`W`), `ROOMRECT` (`RR`), `ROOM` (`RM`), `ZONE [kind]` (`ZN`) | Draw |
 | `DOOR`, `WINDOW`, `OPENING` (`DR`, `WN`, `OP`) | Place openings |
 | `MOVE`, `COPY`, `ROTATE`, `MIRROR`, `OFFSET`, `TRIM`, `EXTEND`, `SPLIT`, `JOIN`, `ERASE` | Modify |
-| `UNDERLAY`, `CALIBRATE`, `ALIGN`, `IMPORT [!]` | Trace a DXF or image |
+| `UNDERLAY [STOREY name]`, `CALIBRATE`, `ALIGN`, `IMPORT [!]` | Trace a DXF, an IFC (one storey at a time) or an image |
 | `ORTHO`, `POLAR [deg\|OFF]`, `GRID`, `SNAP`, `CHECK` | Aids and checks |
 
 **Frame**
@@ -752,7 +774,7 @@ Know these before relying on a result.
 - **Piles and pile caps (phase G3).** Bored cast-in-situ piles only, two to six under one column, never chosen by the engine. The capacity comes from the soil profile in the design basis by the **static formula**, which the standard wants confirmed by an initial load test: Nq, the adhesion factor and the depth-of-fixity curve were **read off the printed figures** and are marked VERIFY, as are K = 1 for bored piles, the lower ends of the nh and k1 tables, the pile weight (15 kN/m³), the 5 mm lateral limit, the 0.9 lever arm of the cap's tie and the 10 % for cap and fill. Settlement of a pile and of the group is **not** checked, nor is negative skin friction, downdrag or scour. Block failure is checked only for piles in clay throughout. The lateral check takes the top layer's modulus for the whole length and the moment reduction of Annex C Fig. 5 as 1 (conservative); the group's effect on lateral stiffness is not applied. The frame is analysed on a fixed base at the pile cap; pile-head springs are not in the model. The soil above the cap is ignored. A column at the plot edge usually gets a cap that crosses the plot line and is flagged: use a strap, a smaller group or a tie to a neighbour.
 - **Flat slabs (phase G4).** The direct design method only: a layout outside cl 31.4.1 is flagged, and the equivalent frame method, openings near columns, the marginal-beam reduction (cl 31.3.2) and shear heads or studs are not designed. The slab strips give the frame its lateral stiffness at half the frame width and a quarter of the gross inertia, a practice value; the strips carry no gravity load. Punching takes the whole tributary reaction (an edge beam's share is not taken off) with a 1.15 continuity factor at the first interior column, also a practice value; "1.5 τc" is read as 1.5 × 0.25 √fck without ks. The bar lengths follow Fig 16 as best read from the scan; the engine treats a column head as the support only where it is wider than the column.
 - **Ribbed and waffle slabs (phase G5).** The rib dimensions (`bw`, `s`, `Df`) are your inputs; only the depth is searched, and one depth serves a whole floor level unless you fix a panel's `t`. Ribs run along the short span only (no choice of direction), a balcony on a long edge of a ribbed panel is not designed (it says so on the panel), and cross ribs (bridging), openings, the contribution of block walls to the rib width in shear (cl 30.3) and floor vibration are not designed. A waffle's strip stiffness for the frame is the equal-inertia solid slab. These are marked **VERIFY**: the shear of a rib is taken without the depth factor k of cl 40.2.1.1 and with half of the bottom steel; the topping minimum of 50 mm or a tenth of the clear spacing; 0.85 bw d / fy as the minimum rib steel; the quarter-span fall of the hogging moment from a solid head and the ribs-only share bw/s at the head's edge, with ks τc unchanged; 0.9 for the waffle's span to depth without a drop; the solid heads' default size (a third of the span); and the 150 to 300 mm spacing the topping mesh gets from cl 26.3.3 with the cover of a slab, which makes the mesh heavier (6 mm at 75 mm) than builders usually put in a thin topping.
-- **Interoperability (phase H).** The IFC export has no reinforcement bars, analysis model, lintels, walls or openings, and uses arbitrary or standard profiles (no `IfcRelVoidsElement`). IFC4X3 is written with the same classes and checked, but few tools read it. The plan DXF is orthogonal walls only and loses what a DXF cannot hold (sill and head heights, door swing side, a plain opening wider than 2 m). DWG input (an ACadSharp sidecar), reading an IFC back in, and the Pascal scene importer are not built. The PDF is a rendering of the DXF sheets, not a plotted layout with viewports and scales.
+- **Interoperability (phase H).** The IFC export has no reinforcement bars, analysis model, lintels, walls or openings, and uses arbitrary or standard profiles (no `IfcRelVoidsElement`). IFC4X3 is written with the same classes and checked, but few tools read it. The plan DXF is orthogonal walls only and loses what a DXF cannot hold (sill and head heights, door swing side, a plain opening wider than 2 m). DWG input (an ACadSharp sidecar) and the Pascal scene importer are not built. Reading an IFC takes walls, openings, rooms and zones only (no curved or sloping walls, no columns or slabs), and a storey is read at a time. The PDF is a rendering of the DXF sheets, not a plotted layout with viewports and scales.
 - **Fixed sizes are not grown.** The engine never enlarges a fixed size, so a fixed member can fail where an Auto one would have been enlarged. That is intended: fixed means "check this".
 - **Undo is per session.** `UNDO` works until you reload the page. Revisions on the server are your longer history.
 - The details of what each type will do, and when, are in `docs/plan-member-types-and-plan-editor.md`.

@@ -84,11 +84,11 @@ export function DraftRibbon(p: DraftRibbonProps) {
             </Stack>
           </Group>
           <Group label="Underlay">
-            <Big icon="underlay" label="Underlay" onClick={() => p.run('UNDERLAY')} title="Put a DXF or an image under this sheet to trace over (UNDERLAY)" />
+            <Big icon="underlay" label="Underlay" onClick={() => p.run('UNDERLAY')} title="Put a DXF, an architect's IFC or an image under this sheet to trace over (UNDERLAY)" />
             <Stack>
               <Small icon="calibrate" label="Calibrate" onClick={() => p.run('CALIBRATE')} title="Pick two points on the underlay and type their real distance (CALIBRATE)" />
               <Small icon="move" label="Align" onClick={() => p.run('ALIGN')} title="Move the underlay: a point on it, then where it belongs (ALIGN)" />
-              <Small icon="download" label="Import walls" onClick={() => p.run('IMPORT')} title="Put a DXF underlay's walls, openings and room names on this sheet (IMPORT)" />
+              <Small icon="download" label="Import walls" onClick={() => p.run('IMPORT')} title="Put a DXF or IFC underlay's walls, openings and room names on this sheet (IMPORT)" />
             </Stack>
           </Group>
           <Group label="Walls">

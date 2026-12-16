@@ -1,8 +1,9 @@
-"""Command line: python -m p2s run <project folder or project@2 JSON> [--out DIR] | serve [--port N] | schema [--check] | ifc <results.json> | plan-dxf <project.json> | pdf <folder>."""
+"""Command line: python -m p2s run <project folder or project@2 JSON> [--out DIR] | serve [--port N] | schema [--check] | ifc <results.json> | plan-dxf <project.json> | ifc-plan <model.ifc> | pdf <folder>."""
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 
 
@@ -25,6 +26,10 @@ def main(argv=None):
     i.add_argument("--out", default=None, help="IFC file to write (default model.ifc next to results.json)")
     i.add_argument("--schema", default="IFC4", choices=("IFC4", "IFC4X3"))
     i.add_argument("--check", action="store_true", help="validate the file against the schema and exit 1 if it has errors")
+    ip = sub.add_parser("ifc-plan", help="read the walls, openings and rooms of an architect's IFC into one architectural DXF per storey")
+    ip.add_argument("ifc", help="an .ifc file")
+    ip.add_argument("--out", default=None, help="folder for the DXF files (default next to the IFC)")
+    ip.add_argument("--storey", action="append", default=None, help="a storey to read (default: all; repeat for several)")
     q = sub.add_parser("pdf", help="make one PDF of the DXF drawings in a folder (a run's out folder, or its drawings folder)")
     q.add_argument("folder")
     q.add_argument("--out", default=None, help="PDF to write (default drawings.pdf in the drawings folder)")
@@ -73,7 +78,41 @@ def main(argv=None):
             for b in bad[:20]:
                 print(b.splitlines()[0], file=sys.stderr)
             print(f"validation: {len(bad)} error{'s' if len(bad) != 1 else ''}")
-            return 1 if bad else 0
+            from .outputs import ids
+            lines: list[str] = []
+            if ids.AVAILABLE:
+                s = ids.summary(out)
+                lines = s["failures"]
+                for ln in lines[:20]:
+                    print(ln, file=sys.stderr)
+                print(f"IDS: {s['passed']} of {s['specifications']} specifications pass ({s['checked']} elements checked)")
+            else:
+                print("IDS: not checked (pip install ifctester)")
+            return 1 if bad or lines else 0
+        return 0
+    if a.cmd == "ifc-plan":
+        from .ingest import ifc_plan
+        from .outputs import plan_dxf
+        if not ifc_plan.AVAILABLE:
+            print("reading an IFC needs ifcopenshell: pip install ifcopenshell", file=sys.stderr)
+            return 1
+        try:
+            plans = ifc_plan.read(a.ifc)
+            if not plans.storeys:
+                raise ValueError("the IFC has no walls or rooms that Stambh3D can read (IfcWall, IfcSpace)")
+            chosen = [plans.pick(n) for n in a.storey] if a.storey else list(plans.storeys.values())
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        out = a.out or os.path.dirname(os.path.abspath(a.ifc))
+        os.makedirs(out, exist_ok=True)
+        for sp in chosen:
+            safe = re.sub(r"[^A-Za-z0-9._-]+", "-", sp.name).strip("-") or "storey"
+            counts = plan_dxf.write(sp.plan, os.path.join(out, f"plan-{safe}.dxf"))
+            print(f"wrote plan-{safe}.dxf: storey {sp.name} (+{sp.elevation:g} m), {len(sp.plan.walls)} walls, "
+                  f"{sum(len(w.openings) for w in sp.plan.walls)} openings, {len(sp.plan.labels)} rooms")
+        for n in plans.warnings:
+            print(f"note: {n}")
         return 0
     if a.cmd == "pdf":
         from .outputs import pdf

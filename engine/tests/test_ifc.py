@@ -367,6 +367,9 @@ def test_write_all_adds_the_model_to_the_manifest(piled):                       
     man = write_all(job, str(out) + "-ifc", drawings=False)
     assert "model.ifc" in man["files"] and man["ifc"]["schema"] == "IFC4" and man["ifc"]["entities"]["IfcPile"] > 0
     assert (Path(str(out) + "-ifc") / "model.ifc").is_file()
+    from p2s.outputs import ids as ids_mod
+    if ids_mod.AVAILABLE:                                                          # the IDS check, with the piles' concrete grade in it
+        assert man["ifc"]["ids"]["failed"] == 0 and man["ifc"]["ids"]["checked"] > 100
 
 
 def test_the_command_line_exports_and_checks(res, tmp_path, capsys):
@@ -375,4 +378,6 @@ def test_the_command_line_exports_and_checks(res, tmp_path, capsys):
     assert main(["ifc", str(SAMPLE_RESULTS), "--out", str(out), "--check"]) == 0
     text = capsys.readouterr().out
     assert "IfcColumn 144" in text and "validation: 0 errors" in text and out.is_file()
+    from p2s.outputs import ids as ids_mod
+    assert ("IDS: 10 of 10 specifications pass" in text) == ids_mod.AVAILABLE
     assert main(["ifc", str(SAMPLE_RESULTS), "--out", str(tmp_path / "y.ifc"), "--schema", "IFC4X3"]) == 0

@@ -12,6 +12,7 @@ import threading
 import uuid
 from pathlib import Path
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -25,7 +26,7 @@ from .pipeline import StructureProblems, run
 from .projects import MAX_DOC, Conflict, Invalid, NotFound, ProjectStore, check_doc
 from .setup_project import build_config, inspect_sheets
 from .types import catalog
-from .underlay import dxf_underlay
+from .underlay import dxf_underlay, ifc_underlay
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "samples"
@@ -33,6 +34,7 @@ JOBS = ROOT / "jobs"
 PROJECTS = Path(os.environ.get("P2S_PROJECTS") or ROOT / "projects")   # saved projects and their revisions
 VIEWER = ROOT / "viewer" / "dist"
 MAX_FILE = 20 * 1024 * 1024
+MAX_IFC = 100 * 1024 * 1024        # an architect's IFC is bigger than a DXF plan
 MAX_FILES = 20
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 JOB_ID = re.compile(r"^[0-9a-f]{12}$")
@@ -220,6 +222,24 @@ async def underlay_dxf(file: UploadFile = File(...), units: str | None = None):
         raise HTTPException(413, f"{name} is larger than {MAX_FILE // 2 ** 20} MB")
     try:
         return dxf_underlay(data, Path(name).stem, units)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/underlay/ifc")
+async def underlay_ifc(file: UploadFile = File(...), storey: str | None = None):
+    """An architect's IFC as an underlay: one storey's walls, openings, room names and zones, as line work and as a plan
+    graph. `storey` picks the storey by name; the default is the one with the most walls."""
+    name = Path(file.filename or "").name
+    if not SAFE_NAME.match(name) or not name.lower().endswith(".ifc"):
+        raise HTTPException(400, f"not accepted: {name or '(no name)'}; send one .ifc file")
+    data = await file.read(MAX_IFC + 1)
+    if len(data) > MAX_IFC:
+        raise HTTPException(413, f"{name} is larger than {MAX_IFC // 2 ** 20} MB")
+    try:
+        return await run_in_threadpool(ifc_underlay, data, Path(name).stem, storey)
+    except RuntimeError as exc:                                 # ifcopenshell is not installed
+        raise HTTPException(501, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

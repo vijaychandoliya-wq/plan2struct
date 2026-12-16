@@ -430,14 +430,14 @@ COMMANDS.push(
     run: (args, ctx) => (args[0]?.toUpperCase() === 'DXF' ? ctx.draft.exportDxf(args[1] ?? null) : ctx.draft.exportDoc()),
   },
   {
-    name: 'UNDERLAY', alias: ['UL', 'TRACE'], usage: 'UNDERLAY [ON | OFF | FADE n | ROTATE deg | RESET | REMOVE]',
-    help: 'Put a DXF or an image under this sheet to trace over',
-    args: () => ['ON', 'OFF', 'FADE', 'ROTATE', 'RESET', 'REMOVE'],
+    name: 'UNDERLAY', alias: ['UL', 'TRACE'], usage: 'UNDERLAY [ON | OFF | FADE n | ROTATE deg | RESET | STOREY name | REMOVE]',
+    help: 'Put a DXF, an architect\'s IFC or an image under this sheet to trace over',
+    args: () => ['ON', 'OFF', 'FADE', 'ROTATE', 'RESET', 'STOREY', 'REMOVE'],
     run: (args, ctx) => ctx.draft.underlay(args),
   },
   { name: 'CALIBRATE', alias: ['CAL'], usage: 'CALIBRATE', help: 'Scale the underlay: pick two points and type their real distance', run: (a, ctx) => ctx.draft.start('calibrate', a) },
   { name: 'ALIGN', alias: ['UA'], usage: 'ALIGN', help: 'Move the underlay: pick a point on it, then where it belongs', run: (a, ctx) => ctx.draft.start('ualign', a) },
-  { name: 'IMPORT', alias: ['IM'], usage: 'IMPORT [!]', help: "Put the DXF underlay's walls, openings and room names on this sheet", run: (a, ctx) => ctx.draft.importDxf(a[0] === '!') },
+  { name: 'IMPORT', alias: ['IM'], usage: 'IMPORT [!]', help: "Put the DXF or IFC underlay's walls, openings and room names on this sheet", run: (a, ctx) => ctx.draft.importDxf(a[0] === '!') },
   {
     name: 'SAVE', alias: [], usage: 'SAVE [NEW]', help: 'Save to the Stambh3D server as a new revision (NEW: as a new project)',
     args: () => ['NEW'],

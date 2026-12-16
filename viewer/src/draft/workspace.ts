@@ -314,28 +314,42 @@ export function useDraftWorkspace({ print, view }: Options) {
     },
     underlay: (args) => {
       const name = store.sheetName;
+      /** what an underlay is, in a few lines: its size, its walls, and for an IFC the storeys and what was not read */
+      const describe = (nu: Underlay, file: string): string[] => {
+        const lines = [`Underlay on ${name}: ${file}`];
+        if (nu.dxf) {
+          const [[x0, y0], [x1, y1]] = nu.dxf.bounds;
+          if (nu.dxf.source === 'ifc') {
+            const st = nu.dxf.storey ?? '';
+            lines.push(`  Storey ${st}: ${nu.dxf.paths.length} shapes, ${nu.dxf.texts.length} room names, ${(x1 - x0).toFixed(2)} × ${(y1 - y0).toFixed(2)} m`);
+            if (nu.dxf.storeys && nu.dxf.storeys.length > 1) {
+              lines.push(`  Storeys: ${nu.dxf.storeys.map((s) => `${s.name} (${s.walls} walls)`).join(', ')}. UNDERLAY STOREY <name> shows another.`);
+            }
+            if (nu.dxf.graph_info) lines.push(`  It has ${nu.dxf.graph_info.walls} walls, ${nu.dxf.graph_info.openings} openings and ${nu.dxf.graph_info.rooms} room names: IMPORT puts them on this sheet to edit.`);
+            for (const w of nu.dxf.graph_info?.warnings ?? []) lines.push(`  Note: ${w}`);
+          } else {
+            lines.push(`  ${nu.dxf.paths.length} lines, ${nu.dxf.texts.length} texts, ${(x1 - x0).toFixed(2)} × ${(y1 - y0).toFixed(2)} m (drawn in ${nu.dxf.units})`);
+            if (nu.dxf.graph_info) lines.push(`  It has ${nu.dxf.graph_info.walls} walls, ${nu.dxf.graph_info.openings} openings and ${nu.dxf.graph_info.rooms} room names on plan layers: IMPORT puts them on this sheet to edit.`);
+          }
+        } else lines.push(`  ${nu.image!.w} × ${nu.image!.h} px, placed 20 m wide as a guess: CALIBRATE sets its real scale, ALIGN moves it.`);
+        return lines;
+      };
       const u = ulRef.current[name];
       const word = (args[0] ?? '').toUpperCase();
       const set = (patch: Partial<Underlay>) => setUnderlays({ ...ulRef.current, [name]: { ...u!, ...patch } });
       if (!word) {
-        pickFile('.dxf,.png,.jpg,.jpeg,.webp').then((file) => {
+        pickFile('.dxf,.ifc,.png,.jpg,.jpeg,.webp').then((file) => {
           if (!file) return;
           print([`Reading ${file.name}…`], 'out');
           readUnderlay(file)
             .then((nu) => {
               disposeUnderlay(ulRef.current[name]);
               setUnderlays({ ...ulRef.current, [name]: nu });
-              const lines = [`Underlay on ${name}: ${file.name}`];
-              if (nu.dxf) {
-                const [[x0, y0], [x1, y1]] = nu.dxf.bounds;
-                lines.push(`  ${nu.dxf.paths.length} lines, ${nu.dxf.texts.length} texts, ${(x1 - x0).toFixed(2)} × ${(y1 - y0).toFixed(2)} m (drawn in ${nu.dxf.units})`);
-                if (nu.dxf.graph_info) lines.push(`  It has ${nu.dxf.graph_info.walls} walls, ${nu.dxf.graph_info.openings} openings and ${nu.dxf.graph_info.rooms} room names on plan layers: IMPORT puts them on this sheet to edit.`);
-              } else lines.push(`  ${nu.image!.w} × ${nu.image!.h} px, placed 20 m wide as a guess: CALIBRATE sets its real scale, ALIGN moves it.`);
-              print(lines, 'out');
+              print(describe(nu, file.name), 'out');
             })
             .catch((e: Error) => print([`Underlay not read: ${e.message}`], 'err'));
         });
-        return 'Choose a DXF or an image to trace over…';
+        return 'Choose a DXF, an IFC or an image to trace over…';
       }
       if (!u) return 'This sheet has no underlay: UNDERLAY (with no word after it) puts one under it.';
       const n = Number(args[1]);
@@ -354,6 +368,18 @@ export function useDraftWorkspace({ print, view }: Options) {
           set({ xf: rotateAbout(u.xf, [(x0 + x1) / 2, (y0 + y1) / 2], n) });
           return `Underlay rotated ${n}°`;
         }
+        case 'STOREY': {
+          if (!u.file || !u.dxf?.storeys) return 'UNDERLAY STOREY works on an IFC underlay: UNDERLAY (with no word after it) puts one under this sheet.';
+          const want = args.slice(1).join(' ').trim();
+          if (!want) return `Storeys: ${u.dxf.storeys.map((s) => `${s.name} (+${s.elevation} m, ${s.walls} walls)`).join(', ')}. Showing ${u.dxf.storey}; UNDERLAY STOREY <name> shows another.`;
+          readUnderlay(u.file, want)
+            .then((nu) => {
+              setUnderlays({ ...ulRef.current, [name]: { ...u, dxf: nu.dxf } });
+              print(describe(nu, u.name), 'out');
+            })
+            .catch((e: Error) => print([`Storey not read: ${e.message}`], 'err'));
+          return `Reading storey ${want}…`;
+        }
         case 'REMOVE': {
           disposeUnderlay(u);
           const next = { ...ulRef.current };
@@ -362,7 +388,7 @@ export function useDraftWorkspace({ print, view }: Options) {
           return 'Underlay removed';
         }
         default:
-          return 'UNDERLAY [ON | OFF | FADE n | ROTATE deg | RESET | REMOVE]';
+          return 'UNDERLAY [ON | OFF | FADE n | ROTATE deg | RESET | STOREY name | REMOVE]';
       }
     },
     importDxf: (force) => {
