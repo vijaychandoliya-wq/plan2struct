@@ -1064,16 +1064,30 @@
    "family": "slab",
    "label": "Flat plate",
    "group": "Column-supported",
-   "status": "planned",
+   "status": "designed",
    "target": "designed",
-   "phase": "G",
-   "params": [],
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 125,
+     "max": 450,
+     "choices": [],
+     "help": "one thickness per floor level, from span/depth (the longer span, times 0.9 without drops) and from punching shear; 125 mm at least",
+     "clause": "IS 456 cl 31.2.1, 31.6",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
    "shapes": [],
    "codes": [
     "IS 456:2000 cl 31"
    ],
    "analysis": "frame",
-   "summary": "Uniform slab on columns; punching governs",
+   "summary": "Uniform slab on columns, no beams inside: direct design method with column and middle strips, punching shear with moment transfer; shear reinforcement up to 1.5 times the concrete's strength",
    "rules": [
     "no_beams_inside"
    ]
@@ -1083,16 +1097,56 @@
    "family": "slab",
    "label": "Flat slab (drops, column heads)",
    "group": "Column-supported",
-   "status": "planned",
+   "status": "designed",
    "target": "designed",
-   "phase": "G",
-   "params": [],
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Thickness",
+     "unit": "mm",
+     "default": "auto",
+     "min": 125,
+     "max": 450,
+     "choices": [],
+     "help": "one thickness per floor level, from span/depth (the longer span, times 0.9 without drops) and from punching shear; 125 mm at least",
+     "clause": "IS 456 cl 31.2.1, 31.6",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "drop",
+     "label": "Drop panel",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 300,
+     "choices": [],
+     "help": "how far the drop panel stands below the slab's soffit; its plan is a third of the span each way, centred on the column (half that outward at an edge). auto = none until punching or the span/depth check needs one; 0 = none",
+     "clause": "IS 456 cl 31.2.2, 31.7.2",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "head",
+     "label": "Column head",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 2500,
+     "choices": [],
+     "help": "side of the square column head at the soffit, flared at 45 degrees; only the part inside a 90 degree cone counts (cl 31.2.3). auto or 0 = none; a size under the column's own is ignored",
+     "clause": "IS 456 cl 31.2.3",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
    "shapes": [],
    "codes": [
     "IS 456:2000 cl 31"
    ],
    "analysis": "frame",
-   "summary": "Direct design or equivalent frame; drop panels",
+   "summary": "As a flat plate, with drop panels and column heads that thicken the slab and widen the punching section at the columns (the equivalent frame method is not built: outside the direct design limits it is flagged)",
    "rules": [
     "no_beams_inside"
    ]

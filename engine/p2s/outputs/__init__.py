@@ -20,7 +20,8 @@ def write_all(job, out_dir: str, drawings: bool = True) -> dict:
     qty = _boq.build(job, bars)
     extras = {
         "schedules": {"columns": sched["columns"]["types"], "beams": sched["beams"], "slabs": sched["slabs"],
-                      "footings": sched["footings"]["types"]},
+                      "footings": sched["footings"]["types"],
+                      **({"punching": sched["punching"]} if sched.get("punching") else {})},
         "quantities": qty,
         "bbs_summary": {"rows": len(bars.rows), "total_kg": bars.total_kg(), "by_dia": bars.by_dia(),
                         "by_type": bars.by_type()},
@@ -42,6 +43,8 @@ def write_all(job, out_dir: str, drawings: bool = True) -> dict:
     _sched.write_csv(out("schedule-beams.csv"), sched["beams"])
     _sched.write_csv(out("schedule-slabs.csv"), sched["slabs"])
     _sched.write_csv(out("schedule-footings.csv"), sched["footings"]["rows"])
+    if sched.get("punching"):
+        _sched.write_csv(out("schedule-punching.csv"), sched["punching"])
     _sched.write_csv(out("bbs.csv"), bars.rows)
     _sched.write_csv(out("boq.csv"), qty["rows"])
     with open(out("report.html"), "w", encoding="utf-8") as fh:

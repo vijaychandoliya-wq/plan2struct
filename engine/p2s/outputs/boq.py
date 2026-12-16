@@ -82,6 +82,10 @@ def build(job, bbs) -> dict:
         item = "Balcony cantilever slabs" if s["kind"] == "cantilever" else "Floor and roof slabs"
         conc[(item, _grade(basis.fck_slab))] += area * s["D"] / 1000
         form[item + " (soffit)"] += area
+        drop = (s.get("flat") or {}).get("drop", 0.0)
+        if drop:                                     # four quarter drops of a sixth of the span each way: a ninth of the panel
+            conc[("Drop panels", _grade(basis.fck_slab))] += area / 9.0 * drop / 1000
+            form["Drop panels (soffit)"] += area / 9.0
 
     rows = []
     n = 0
@@ -95,7 +99,7 @@ def build(job, bbs) -> dict:
         "depth from plinth level; adjust for natural ground level")
     add("Concrete", "PCC M10 (1:3:6) below footings, 100 mm", "m3", pcc)
     for (item, grade), v in sorted(conc.items(), key=lambda kv: ["Footings", "Piles", "Columns", "Plinth beams",
-                                                               "Floor beams (below slab)", "Floor and roof slabs",
+                                                               "Floor beams (below slab)", "Floor and roof slabs", "Drop panels",
                                                                "Balcony cantilever slabs"].index(kv[0][0])):
         add("Concrete", f"RCC {grade} in {item.lower()}", "m3", v)
     steel_types = bbs.by_type()

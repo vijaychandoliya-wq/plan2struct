@@ -15,6 +15,8 @@ from .frame3d import Diaphragm, Element, Frame, LoadCase, Releases, circle_secti
 TOL = 0.01
 G_ACC = 9.81
 BEAM_TORSION_FACTOR = 0.10     # IS 456 cl 41.1: compatibility torsion may be neglected
+STRIP_WIDTH = 0.5              # a flat slab's lateral frame: slab strips of this fraction of the frame width l2 (practice value, VERIFY)
+STRIP_CRACK = 0.25             # and the share of their gross stiffness they keep when cracked (practice value, ACI 318 6.6.3.1.2)
 
 
 @dataclass
@@ -25,6 +27,9 @@ class Model:
     levels: list
     slab_t: dict
     beam_el: dict = field(default_factory=dict)        # "Level:Bk" -> element index
+    strip_el: dict = field(default_factory=dict)       # "Level:STRIPk" -> element index: slab strips of a flat slab (stiffness only, no loads, not designed)
+    slab_col_moments: dict = field(default_factory=dict)   # (column key, "bottom"|"top") -> {"mux", "muy"}: (dead, live) kN.m a flat slab puts into the column end
+    flat: dict = field(default_factory=dict)           # results of the flat slab design: {"punch": {level: {column id: record}}, "drop": {level: mm}}
     end_kind: dict = field(default_factory=dict)       # "Level:Bk" -> (start, far): rigid | pinned | free
     eq_torque: dict = field(default_factory=dict)      # element -> largest line torque (kN.m/m) a slab hangs on it
     col_el: dict = field(default_factory=dict)         # "Level:Ck" (bottom level) -> element index
@@ -44,9 +49,13 @@ def _note(m: Model, severity, code, message, where=""):
 def initial_slab_thickness(panels: list[Panel], fy: float) -> float:
     """IS 456 cl 24.1 Note 2 span/overall-depth 32 (continuous) x 0.8 for Fe500 -> lx/28 conservatively,
     minimum 125 mm, in 25 mm steps; refined by the slab design check."""
-    lx = max((p.lx for p in panels if p.kind == "slab"), default=3.0)
+    lx = max((p.lx for p in panels if p.kind == "slab" and not p.flat), default=3.0)
     ratio = 32 * (0.8 if fy >= 500 else 1.0)
-    return max(0.125, math.ceil(lx / ratio / 0.025 - 1e-9) * 0.025)
+    t = max(0.125, math.ceil(lx / ratio / 0.025 - 1e-9) * 0.025)
+    for p in panels:                        # a flat slab spans its longer side with no beams: about span/28 to start (cl 31.2.1)
+        if p.kind == "slab" and p.flat:
+            t = max(t, math.ceil(p.ly / 28.0 / 0.025 - 1e-9) * 0.025)
+    return t
 
 
 def column_area(c) -> float:
@@ -120,6 +129,7 @@ class _Builder:
         default_t = initial_slab_thickness(scheme.panels, self.b.fy)
         self.slab_t = {lv.name: round((slab_t or {}).get(lv.name, default_t), 3) for lv in levels if lv.kind in ("floor", "roof")}
         self.m = Model(project, scheme, self.f, levels, self.slab_t, base_z=self.base_z)
+        self._col_id = {(round(c.x, 3), round(c.y, 3)): c.id for c in scheme.columns}
 
     # ---------------------------------------------------------------- geometry
     def build_geometry(self):
@@ -164,7 +174,50 @@ class _Builder:
                 m.beam_el[f"{lv.name}:{bm.id}"] = e
                 made.append((bm, e))
             self._end_conditions(lv, made)
+            if lv.kind in ("floor", "roof"):
+                self._flat_strips(li, lv)
 
+
+    def _flat_strips(self, li, lv):
+        """Slab strips along the column lines of column-supported slabs, for the lateral stiffness of the slab-column
+        frame (IS 456 cl 31.5.1: equivalent frames on column lines). A strip is a beam of the slab's thickness and
+        STRIP_WIDTH of the frame width (the panel half on each side of the line), cracked to STRIP_CRACK. It carries no
+        load, so the gravity design (direct design method) and the column loads do not depend on it, and it is not in
+        beam_el, so no beam design, resizing or pattern run sees it. A column line that has a beam gets no strip."""
+        flat = [p for p in self.s.panels if p.kind == "slab" and p.flat]
+        if not flat:
+            return
+        f, m = self.f, self.m
+        Es = is456.ec(self.b.fck_slab) * 1e3
+        seen, k = set(), 0
+        for p in flat:
+            for side in "SNWE":
+                horiz = side in "SN"
+                coord = {"S": p.y0, "N": p.y1, "W": p.x0, "E": p.x1}[side]
+                lo, hi = (p.x0, p.x1) if horiz else (p.y0, p.y1)
+                on = sorted((c.x if horiz else c.y) for c in self.s.columns
+                            if abs((c.y if horiz else c.x) - coord) < TOL and lo - TOL <= (c.x if horiz else c.y) <= hi + TOL)
+                for a, b in zip(on, on[1:]):
+                    key = (horiz, round(coord, 3), round(a, 3), round(b, 3))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    if any(True for _ in self._beams_on(lv, horiz, coord, a, b)):
+                        continue
+                    frame_w = 0.0                     # the frame is bounded by the centre-line of the panel on each side of the line
+                    for q in flat:
+                        qc = (q.y0, q.y1) if horiz else (q.x0, q.x1)
+                        qa, qb = (q.x0, q.x1) if horiz else (q.y0, q.y1)
+                        if min(qb, b) - max(qa, a) > TOL and any(abs(coord - v) < TOL for v in qc):
+                            frame_w += (qc[1] - qc[0]) / 2
+                    t = p.t if p.t is not None else self.slab_t.get(lv.name, 0.15)
+                    n1 = self._node(li, a if horiz else coord, coord if horiz else a)
+                    n2 = self._node(li, b if horiz else coord, coord if horiz else b)
+                    sec = rect_section(STRIP_WIDTH * frame_w, t)
+                    sec.J *= BEAM_TORSION_FACTOR
+                    name = f"{lv.name}:STRIP{k}"
+                    m.strip_el[name] = f.add(Element(n1, n2, Es, Es / 2.4, sec, "beam", name, STRIP_CRACK))
+                    k += 1
 
     def _end_conditions(self, lv, made):
         """End conditions of the beams of one level. A beam end that touches no column and no other beam
@@ -292,7 +345,10 @@ class _Builder:
                     elif occ == "toilet" and lv.kind != "roof":
                         dead += b.sunk_fill
                     dead += partition.get(p.id, 0.0) / area
-                    mode = "oneway" if p.spanning == "one_way" or p.ly / p.lx > 2.0 else "twoway"
+                    if p.flat == "slab":                 # the drop panels, a ninth of the panel at their depth (a sixth of the span each way)
+                        drop = p.drop if p.drop is not None else getattr(self.s, "flat_drop", {}).get(lv.name, 0.0)
+                        dead += rcc * drop / 9.0
+                    mode = "oneway" if (p.spanning == "one_way" or p.ly / p.lx > 2.0) and not p.flat else "twoway"
                 tank = self.p.tank
                 if tank and tank["level"] == lv.name:
                     r = tank["rect"]
@@ -301,7 +357,9 @@ class _Builder:
                 live = is875.IMPOSED.get(occ, 2.0)
                 m.panel_loads.append({"level": lv.name, "panel": p.id, "kind": p.kind, "occupancy": occ,
                                       "rooms": names, "dead": round(dead, 3), "live": live, "mode": mode,
-                                      "t": t_slab if p.t is None else p.t, "partition": round(partition.get(p.id, 0.0), 2)})
+                                      "t": t_slab if p.t is None else p.t, "partition": round(partition.get(p.id, 0.0), 2),
+                                      "flat": p.flat, "drop": (p.drop if p.drop is not None else getattr(self.s, "flat_drop", {}).get(lv.name, 0.0)) * 1000
+                                      if p.flat == "slab" else 0.0})
                 if dead > 0:
                     ratio_ll_dl.append((live / dead, f"{lv.name}:{p.id}"))
                 for case, w in ((DL, dead), (LL, live)):
@@ -311,7 +369,9 @@ class _Builder:
                         horiz = side in "SN"
                         coord = {"S": p.y0, "N": p.y1, "W": p.x0, "E": p.x1}[side]
                         lost = self._apply_line(case, lv, horiz, coord, pcs)
-                        if lost > 0.01 * max(1e-9, w * area):
+                        if p.flat:                       # no beam under this edge: its load goes to the columns at its ends
+                            self._to_columns(li, lv, p, case, side, lost)
+                        elif lost > 0.01 * max(1e-9, w * area):
                             _note(m, "warning", "LD-EDGE", f"{lost:.1f} kN of {case.name} on {p.id} edge {side} at "
                                   f"{lv.name} has no beam under it", p.id)
                 frac = is1893.imposed_fraction(live, lv.kind == "roof")
@@ -326,6 +386,22 @@ class _Builder:
                     n = m.node_at[(lj, round(c.x, 3), round(c.y, 3))]
                     DL.add_nodal(n, [0, 0, -w / 2, 0, 0, 0])
                     self._mass(lj, w / 2, c.x, c.y, 0.0)
+    def _to_columns(self, li, lv, p, case, side, kn):
+        """Load of a flat slab's edge that no beam takes, kN: half to the column at each end of the edge (the reactions of
+        the strip load, which is symmetric about the edge's mid-point)."""
+        if kn <= 1e-9:
+            return
+        ends = {"S": ((p.x0, p.y0), (p.x1, p.y0)), "N": ((p.x0, p.y1), (p.x1, p.y1)),
+                "W": ((p.x0, p.y0), (p.x0, p.y1)), "E": ((p.x1, p.y0), (p.x1, p.y1))}[side]
+        for x, y in ends:
+            cid = self._col_id.get((round(x, 3), round(y, 3)))
+            if cid is None:
+                _note(self.m, "warning", "LD-EDGE", f"{kn / 2:.1f} kN of {case.name} on {p.id} edge {side} at {lv.name} has "
+                      f"neither a beam nor a column at ({x:g}, {y:g})", p.id)
+                continue
+            n = self.m.node_at[(li, round(x, 3), round(y, 3))]
+            case.add_nodal(n, [0, 0, -kn / 2, 0, 0, 0])
+
     def _mass(self, li, W, x, y, own):
         self.mass_items[li].append((W, x, y, own))
 
@@ -506,6 +582,9 @@ def build_model(project: Project, scheme: Scheme, slab_t: dict | None = None, ba
     bld = _Builder(project, scheme, slab_t, base_springs)
     bld.build_geometry()
     bld.gravity()
+    if any(p.flat for p in scheme.panels):            # the gravity moments flat slabs put into their columns (cl 31.4.5)
+        from ..design import flatslab
+        bld.m.slab_col_moments = flatslab.column_moments(bld.m)
     bld.diaphragms()
     bld.wind()
     return bld.m

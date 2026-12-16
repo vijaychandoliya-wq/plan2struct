@@ -90,6 +90,12 @@ RULES = {
     "no_beams_inside": {"text": "A flat slab rests on columns: no beams on its edges inside the building", "clause": "IS 456 cl 31"},
 }
 
+# slab types that only make sense where the structure has no interior beams: set per panel, never as the project default
+NOT_A_DEFAULT = {"slab.flat_plate": "a flat slab needs a structure without interior beams, so give it to the slab panels in the "
+                                    "structure editor; every panel of the project cannot be one",
+                 "slab.flat_slab": "a flat slab needs a structure without interior beams, so give it to the slab panels in the "
+                                   "structure editor; every panel of the project cannot be one"}
+
 
 MULTI_COLUMN_RULES = ("two_or_more_columns", "two_columns", "all_columns")   # a type with one of these needs a group
 
@@ -143,6 +149,19 @@ _RAFT = (
        clause="IS 2950 cl 5.1"),
 )
 _SLAB_T = (_p("t", "Thickness", "mm", min=100, max=300, help="one thickness per floor level", clause="IS 456 cl 23.2.1"),)
+_FLAT_T = (_p("t", "Thickness", "mm", min=125, max=450,
+              help="one thickness per floor level, from span/depth (the longer span, times 0.9 without drops) and from punching shear; "
+                   "125 mm at least", clause="IS 456 cl 31.2.1, 31.6"),)
+_FLAT_SLAB = _FLAT_T + (
+    _p("drop", "Drop panel", "mm", min=0, max=300,
+       help="how far the drop panel stands below the slab's soffit; its plan is a third of the span each way, centred on the column "
+            "(half that outward at an edge). auto = none until punching or the span/depth check needs one; 0 = none",
+       clause="IS 456 cl 31.2.2, 31.7.2"),
+    _p("head", "Column head", "mm", min=0, max=2500,
+       help="side of the square column head at the soffit, flared at 45 degrees; only the part inside a 90 degree cone counts "
+            "(cl 31.2.3). auto or 0 = none; a size under the column's own is ignored",
+       clause="IS 456 cl 31.2.3"),
+)
 _SLAB_PANEL = _SLAB_T + (
     _p("sunk", "Sunk depth", "mm", min=0, max=600,
        help="how far the slab is dropped below the floor (a toilet, a shower tray); the drop is filled up to floor level, "
@@ -259,10 +278,16 @@ TYPES: tuple[MemberType, ...] = (
                        "are continuous, with live-load patterns"),
     MemberType("slab.two_way", "slab", "RC, two-way (forced)", "Beam-supported", phase="F",
                codes=("IS 456:2000 Annex D",), summary="Annex D with edge conditions set by the user"),
-    MemberType("slab.flat_plate", "slab", "Flat plate", "Column-supported", phase="G",
-               codes=("IS 456:2000 cl 31",), summary="Uniform slab on columns; punching governs", rules=("no_beams_inside",)),
-    MemberType("slab.flat_slab", "slab", "Flat slab (drops, column heads)", "Column-supported", phase="G",
-               codes=("IS 456:2000 cl 31",), summary="Direct design or equivalent frame; drop panels", rules=("no_beams_inside",)),
+    MemberType("slab.flat_plate", "slab", "Flat plate", "Column-supported", status="designed", params=_FLAT_T,
+               codes=("IS 456:2000 cl 31",), designer="p2s.design.slabs:design_slabs",
+               summary="Uniform slab on columns, no beams inside: direct design method with column and middle strips, punching "
+                       "shear with moment transfer; shear reinforcement up to 1.5 times the concrete's strength",
+               rules=("no_beams_inside",)),
+    MemberType("slab.flat_slab", "slab", "Flat slab (drops, column heads)", "Column-supported", status="designed", params=_FLAT_SLAB,
+               codes=("IS 456:2000 cl 31",), designer="p2s.design.slabs:design_slabs",
+               summary="As a flat plate, with drop panels and column heads that thicken the slab and widen the punching section "
+                       "at the columns (the equivalent frame method is not built: outside the direct design limits it is flagged)",
+               rules=("no_beams_inside",)),
     MemberType("slab.ribbed", "slab", "Ribbed (one-way joist)", "Ribbed", phase="G",
                codes=("IS 456:2000 cl 30",), summary="T-ribs with topping"),
     MemberType("slab.waffle", "slab", "Waffle (grid)", "Ribbed", phase="G",
@@ -318,6 +343,8 @@ def check_defaults(defaults: dict) -> dict:
                 when = f" (phase {t.phase})" if t.phase else ""
                 raise ValueError(f"defaults.{family}: {key} is {t.status}, not designed yet{when}; "
                                  "only designed types can be used")
+            if key in NOT_A_DEFAULT:
+                raise ValueError(f"defaults.{family}: {key}: {NOT_A_DEFAULT[key]}")
             multi = [RULES[r]["text"] for r in t.rules if r in MULTI_COLUMN_RULES]
             if multi:
                 raise ValueError(f"defaults.{family}: {key} stands under two or more columns ({multi[0].lower()}), so it cannot be "

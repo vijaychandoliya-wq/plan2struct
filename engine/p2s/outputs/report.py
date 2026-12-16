@@ -375,6 +375,15 @@ def build(doc: dict, sched: dict, boq: dict, bbs) -> str:
     a(f"<details><summary>{len(rows)} slab panels</summary>")
     a(_table(["Level", "Panel", "Room", "lx", "ly", "D", "Case", "Bottom X", "Bottom Y", "Top X", "Top Y", "Status"], rows))
     a("</details>")
+    if sched.get("punching"):
+        a("<p>Flat slabs: direct design method (cl 31.4) with the column strip (CS) and middle strip (MS) shares of cl 31.5.5; "
+          "punching shear (cl 31.6) with the moment transferred by eccentricity of shear. Every connection:</p>")
+        prow = [{"cells": [E(r["level"]), E(r["column"]), E(r["position"]), E(r["support"]), str(r["drop"]), str(r["d"]), str(r["V_kN"]),
+                           f"{r['stress']:.2f}", f"{r['allowed']:.2f}", E(r["shear_reinforcement"]), _status(r["status"])],
+                 "_cls": "bad" if r["status"] != "ok" else ""} for r in sched["punching"]]
+        a(f"<details><summary>{len(prow)} punching checks</summary>")
+        a(_table(["Level", "Column", "Position", "Support (mm)", "Drop", "d", "V (kN)", "Stress (N/mm2)", "ks tau_c", "Shear reinforcement", "Status"], prow))
+        a("</details>")
 
     a("<h3>6.4 Footings (IS 456 cl 34)</h3>")
     a(f"<p>Isolated pad footings for the service-load envelope; seismic combinations checked on the Meyerhof effective area at "

@@ -282,6 +282,44 @@ def columns(bbs: BBS, job):
 
 
 # ---------------------------------------------------------------------- slabs
+def _flat_slab(bbs: BBS, s: dict, member: str, fck: float):
+    """A flat slab or plate panel: bottom bars in the column and middle strips, then top bars over each support with the
+    extensions of IS 456 Fig 16 from the face of the support (straight bars: half of a column strip's to 0.30 ln, 0.33 ln
+    with a drop panel, the rest to 0.20 ln; a middle strip's to 0.22 ln), a hook down into the column at an exterior
+    support, and the two layers' bottom bars run 150 mm into the support. Distances are taken for the panel's own side of the
+    support, so a support between two panels is the sum of their pieces."""
+    basis = bbs.basis
+    D, drop = s["D"], s["flat"].get("drop", 0.0)
+    far = 0.33 if drop > 0 else 0.30
+    for axis, along in (("x", "X"), ("y", "Y")):
+        ax = s["flat"][axis]
+        ln, w_cs, w_ms, l1, h = ax["ln"], ax["w_cs"], ax["w_ms"], ax["l1"], ax["l2"]
+        supp = max((l1 - ln), 0.0)                        # the support width the clear span leaves, both ends together
+        for strip, width in (("column strip", w_cs), ("middle strip", w_ms)):
+            if width <= 1:
+                continue
+            key = "cs" if strip == "column strip" else "ms"
+            b = ax[key]["pos"]
+            n = math.ceil(width / b["s"])
+            bbs.add("Slab", member, s["level"], f"bottom bars along {along}, {strip}", "straight", b["dia"], n,
+                    ln + 2 * 150, fck)
+            for k in range(2):
+                t = ax[key]["neg"][k]
+                n = math.ceil(width / t["s"])
+                ext = ax["ends"][k] == "ext"
+                half_c = supp / 2.0 / 2.0                 # half a support (to its centre-line) of this end
+                if key == "cs":
+                    for frac, share in ((far, 0.5), (0.20, 0.5)):
+                        bbs.add("Slab", member, s["level"], f"top bars over the {'exterior' if ext else 'interior'} support, {strip}, "
+                                f"{'far' if frac == far else 'near'} half, along {along} end {k + 1}",
+                                "L, one 90° bend" if ext else "straight", t["dia"], max(1, math.ceil(n * share)),
+                                frac * ln + half_c + ((D - 2 * basis.cover_slab) if ext else 0.0), fck)
+                else:
+                    bbs.add("Slab", member, s["level"], f"top bars over the {'exterior' if ext else 'interior'} support, {strip}, "
+                            f"along {along} end {k + 1}", "L, one 90° bend" if ext else "straight", t["dia"], n,
+                            0.22 * ln + half_c + ((D - 2 * basis.cover_slab) if ext else 0.0), fck)
+
+
 def slabs(bbs: BBS, job):
     basis = bbs.basis
     fck = basis.fck_slab
@@ -305,6 +343,9 @@ def slabs(bbs: BBS, job):
                         math.floor(span / sp) + 1, width, fck)
             continue
         if s["kind"] != "slab":
+            continue
+        if s.get("flat"):
+            _flat_slab(bbs, s, member, fck)
             continue
         lx = min(wx, wy)
         bot = {"x": _parse_spacing(st.get("x_mid")), "y": _parse_spacing(st.get("y_mid"))}
@@ -353,6 +394,17 @@ def slabs(bbs: BBS, job):
                 n = (math.floor(m / spc) + 1) * 4
                 bbs.add("Slab", member, s["level"], f"torsion mesh at {a}{b} corner, 4 layers", "straight",
                         dia, n, m, fck, laps_ok=False)
+
+    for level, cols in (getattr(job.model, "flat", {}) or {}).get("punch", {}).items():       # punching shear links (cl 31.6.3.2)
+        for cid, r in cols.items():
+            lk = r["links"]
+            if not lk:
+                continue
+            dia = 10
+            n = math.ceil(lk["Asv"] / (2 * math.pi * dia ** 2 / 4)) * lk["lines"]
+            Dt = r["d"] + basis.cover_slab + 14
+            bbs.add("Slab", f"{level}/{cid}", level, f"punching shear links round {cid}, 2-legged, {lk['lines']} perimeter"
+                    f"{'s' if lk['lines'] != 1 else ''}", "closed link", dia, n, 2 * (Dt - 2 * basis.cover_slab) + 20 * dia, fck)
 
 
 # ---------------------------------------------------------------------- footings

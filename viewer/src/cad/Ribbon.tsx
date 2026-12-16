@@ -331,6 +331,7 @@ export function Ribbon(p: RibbonProps) {
             <Big icon="slab" label="Slabs" onClick={() => p.schedule('slabs')} />
             <Big icon="footing" label="Footings" onClick={() => p.schedule('footings')} />
             {!!p.data.lintels?.length && <Big icon="beam" label="Lintels" onClick={() => p.schedule('lintels')} />}
+            {!!p.data.punching?.length && <Big icon="slab" label="Punching" onClick={() => p.schedule('punching')} />}
             {p.data.quantities && <Big icon="quantities" label="Quantities" onClick={() => p.schedule('quantities')} />}
           </Group>
           <Group label="Review">

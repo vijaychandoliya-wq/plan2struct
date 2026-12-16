@@ -499,6 +499,92 @@ export interface Slab extends Typed {
   steps?: Partial<Record<'N' | 'S' | 'E' | 'W', { mm: number; panels: string[] }>>;
   /** phase F2: one-way panels side by side, designed as a continuous strip */
   continuous?: SlabStrip;
+  /** phase G4: a flat slab or plate, designed by the direct design method (IS 456 cl 31) */
+  flat?: FlatSlab;
+}
+
+/** Bars for one strip at one section (phase G4): per metre of strip, M in kN·m/m, d in mm, areas in mm²/m. */
+export interface FlatBar {
+  M: number;
+  d: number;
+  req: number;
+  min: number;
+  dia: number;
+  s: number;
+  area: number;
+  spec: string;
+  ok: boolean;
+  /** negative moment sections: the thickness there, mm (the drop panel's, when there is one) */
+  D?: number;
+}
+
+/** One direction of a flat panel: the design strip's span and moments, and the bars of the column and middle strips. */
+export interface FlatAxis {
+  /** mm */
+  l1: number;
+  l2: number;
+  ln: number;
+  w_cs: number;
+  w_ms: number;
+  /** kN·m: the static moment, the design negative moments at the two ends and the positive moment */
+  M0: number;
+  neg: number[];
+  pos: number;
+  /** each end: an interior or an exterior support */
+  ends: ('int' | 'ext' | string)[];
+  alpha_c: number[];
+  /** cl 31.4.6: multiplier of the positive moments for pattern loading */
+  beta: number;
+  cs: { pos: FlatBar; neg: FlatBar[] };
+  ms: { pos: FlatBar; neg: FlatBar[] };
+}
+
+export interface FlatSlab {
+  type: 'plate' | 'slab' | string;
+  /** mm projection below the soffit, mm column head size, mm thickness at the drop */
+  drop: number;
+  head: number;
+  D_drop: number;
+  x: FlatAxis;
+  y: FlatAxis;
+  /** reasons the layout is outside the direct design method (cl 31.4.1); empty when inside */
+  limits: string[];
+  /** the columns whose punching shear this panel's slab takes */
+  punch: string[];
+  defl: { actual: number; allowed: number; axis: string; ok: boolean };
+}
+
+/** Punching shear at a column under a flat slab (IS 456 cl 31.6), phase G4. Stresses in N/mm², forces kN, moments kN·m, lengths mm. */
+export interface Punching {
+  id: string;
+  level: string;
+  x: number;
+  y: number;
+  position: 'interior' | 'edge' | 'corner' | string;
+  /** the load combination that governed */
+  combo: string;
+  support: [number, number];
+  d: number;
+  b0: number;
+  V: number;
+  tau: number;
+  ks_tc: number;
+  tau_max: number;
+  tc: number;
+  tau_v: number;
+  tau_m: number;
+  /** the share of the unbalanced moment carried by flexure, per direction */
+  alpha: [number, number];
+  /** the moment about the centroid of the critical section, per direction */
+  M_c: [number, number];
+  drop: number;
+  /** x0, y0, x1, y1 in m */
+  drop_rect?: [number, number, number, number] | null;
+  links: { Asv: number; lines: number; reach: number; b0: number; carry: number; fyv: number } | null;
+  edge_check: { d: number; b0: number; tau: number; ks_tc: number; V: number; ok: boolean } | null;
+  ok: boolean;
+  ratio: number;
+  continuity?: boolean;
 }
 
 export interface SlabStrip {
@@ -937,6 +1023,8 @@ export interface Results {
   /** phase F2 */
   joint_shear?: JointShear[];
   lintels?: Lintel[];
+  /** phase G4: punching shear at the columns of flat slabs */
+  punching?: Punching[];
   analysis: Analysis;
   model3d: Model3D;
   summary: Summary;

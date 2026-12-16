@@ -33,6 +33,14 @@ LIMITATIONS = [
     "Code tables were transcribed for this prototype and are marked VERIFY; they must be checked against licensed BIS copies.",
 ]
 
+FLAT_TYPES = {"slab.flat_plate": "plate", "slab.flat_slab": "slab"}
+FLAT_LIMITATION = ("Flat slabs and plates are designed by the direct design method (IS 456 cl 31.4) with punching shear and the moment "
+                   "transferred to the column (cl 31.3.3, 31.6); a panel outside the limits of cl 31.4.1 is flagged with the reason and "
+                   "the equivalent frame method (cl 31.5) is not built. The slab strips on the column lines give the frame its lateral "
+                   "stiffness only (half the frame width, cracked to a quarter) and carry no gravity load, so the slab's own bending "
+                   "moments are the direct design ones, not the frame's. Openings near columns, marginal-beam reduction (cl 31.3.2) "
+                   "and shear-head or stud reinforcement are not designed; the perimeter beams take their own edge load, and the first "
+                   "interior column over a discontinuous edge carries a 1.15 continuity factor (practice value).")
 MAX_PASS = 4                # passes of the foundation loop when the basis puts the building on soil springs
 MAX_BEAM_D = 0.75
 DEEPEN_UP_TO = 0.60        # then widen
@@ -156,6 +164,10 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
             spec = slab_specs.get(p.id)
             a = types.for_member("slab", spec.type if spec is not None else "", family_types, "slab")
             p.spanning = "one_way" if a is not None and a.type == "slab.one_way" else "auto"
+            p.flat = FLAT_TYPES.get(a.type, "") if a is not None else ""
+            if p.flat == "plate":                    # a flat plate has no drop panel and no column head, whatever the document says
+                p.drop, p.head = 0.0, 0.0
+    scheme.flat_drop = {}                   # level -> m: the drop panels the flat slab search has settled on, carried between passes
     for c in scheme.columns:                # a column left on "default" takes its family's type
         if not c.type:
             c.type = family_types["column"].type
@@ -183,7 +195,7 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
             cmb = combos(res.vec)
             beams = design["beam"](model, res, combos(res.vec, res.patterns.names))   # beams see the live-load patterns
             cols, scwb = design["column"](model, res, cmb, beams)
-            slabs, need_t = design["slab"](model, model.slab_t)
+            slabs, need_t = design["slab"](model, model.slab_t, res, cmb)
             changes = []
             grown = set()
             # beam re-sizing: the top of an open storey gets its own size; other levels share one size
@@ -254,6 +266,10 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
                     new_t[lvl] = t / 1000
                     changes.append(f"slab {lvl} -> {t:.0f}")
             slab_t = new_t
+            for lvl, mm in model.flat.get("drop", {}).items():      # drop panels only deepen, like the thickness, so the passes settle
+                if mm / 1000 > scheme.flat_drop.get(lvl, 0.0) + 1e-9:
+                    scheme.flat_drop[lvl] = mm / 1000
+                    changes.append(f"drop panels {lvl} -> {mm:.0f}")
             fails = {"beams": sum(b["status"] != "ok" for b in beams.values()),
                      "columns": sum(c["status"] != "ok" for c in cols.values()),
                      "slabs": sum(s["status"] != "ok" for s in slabs)}

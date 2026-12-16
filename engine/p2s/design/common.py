@@ -27,18 +27,18 @@ def combos(vec: dict, patterns: list[str] | None = None) -> list[dict]:
     EX, EY = vec["EX"], vec["EY"]
     WX, WY = np.abs(vec["WLX"]), np.abs(vec["WLY"])
     E1, E2 = EX + 0.3 * EY, 0.3 * EX + EY
-    out = [{"name": "1.5(DL+LL)", "g": 1.5 * (D + L), "e": None, "f": 0.0, "seismic": False}]
+    out = [{"name": "1.5(DL+LL)", "g": 1.5 * (D + L), "e": None, "f": 0.0, "seismic": False, "gd": 1.5, "gl": 1.5}]
     for en, E in (("EX+0.3EY", E1), ("0.3EX+EY", E2)):
         out += [
-            {"name": f"1.2(DL+LL±{en})", "g": 1.2 * (D + L), "e": E, "f": 1.2, "seismic": True},
-            {"name": f"1.5(DL±{en})", "g": 1.5 * D, "e": E, "f": 1.5, "seismic": True},
-            {"name": f"0.9DL±1.5({en})", "g": 0.9 * D, "e": E, "f": 1.5, "seismic": True},
+            {"name": f"1.2(DL+LL±{en})", "g": 1.2 * (D + L), "e": E, "f": 1.2, "seismic": True, "gd": 1.2, "gl": 1.2},
+            {"name": f"1.5(DL±{en})", "g": 1.5 * D, "e": E, "f": 1.5, "seismic": True, "gd": 1.5, "gl": 0.0},
+            {"name": f"0.9DL±1.5({en})", "g": 0.9 * D, "e": E, "f": 1.5, "seismic": True, "gd": 0.9, "gl": 0.0},
         ]
     for wn, W in (("WLX", WX), ("WLY", WY)):
         out += [
-            {"name": f"1.5(DL±{wn})", "g": 1.5 * D, "e": W, "f": 1.5, "seismic": False},
-            {"name": f"1.2(DL+LL±{wn})", "g": 1.2 * (D + L), "e": W, "f": 1.2, "seismic": False},
-            {"name": f"0.9DL±1.5{wn}", "g": 0.9 * D, "e": W, "f": 1.5, "seismic": False},
+            {"name": f"1.5(DL±{wn})", "g": 1.5 * D, "e": W, "f": 1.5, "seismic": False, "gd": 1.5, "gl": 0.0},
+            {"name": f"1.2(DL+LL±{wn})", "g": 1.2 * (D + L), "e": W, "f": 1.2, "seismic": False, "gd": 1.2, "gl": 1.2},
+            {"name": f"0.9DL±1.5{wn}", "g": 0.9 * D, "e": W, "f": 1.5, "seismic": False, "gd": 0.9, "gl": 0.0},
         ]
     with_live = [c for c in out if "LL" in c["name"]]
     for name in patterns or ():

@@ -273,10 +273,14 @@ def design_columns(model, res, cmb, beams_design) -> dict:
             g = cb["g"][sl]
             E = cb["e"][sl] * cb["f"] if cb["e"] is not None else np.zeros(12)
             for end, (ip, imx, imy, sgn) in (("bottom", (0, 4, 5, 1)), ("top", (6, 10, 11, -1))):
+                sm = model.slab_col_moments.get((key, end))        # a flat slab's gravity moment into the column (IS 456 cl 31.4.5)
                 for s in ((1, -1) if cb["e"] is not None else (1,)):
                     pu = (sgn * g[ip] + s * E[ip]) * 1e3
                     mux = (abs(g[imx]) + E[imx]) * 1e6
                     muy = (abs(g[imy]) + E[imy]) * 1e6
+                    if sm:
+                        mux += (cb["gd"] * sm["mux"][0] + cb["gl"] * sm["mux"][1]) * 1e6
+                        muy += (cb["gd"] * sm["muy"][0] + cb["gl"] * sm["muy"][1]) * 1e6
                     if is456.is_slender(lex, d):
                         mux += is456.additional_moment(max(pu, 0), lex, d)
                     if is456.is_slender(ley, b):

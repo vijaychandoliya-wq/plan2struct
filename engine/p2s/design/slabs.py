@@ -7,7 +7,7 @@ such. Units N, mm."""
 from __future__ import annotations
 
 from ..codes import is456
-from . import continuous
+from . import continuous, flatslab
 from .common import BAR_AREA, slab_bars
 
 TOL = 0.01
@@ -108,7 +108,9 @@ def _need(need_t: dict, level: str, p, D: float):
         need_t[level] = max(need_t.get(level, 0), D + 25)
 
 
-def design_slabs(model, slab_t: dict) -> tuple[list, dict]:
+def design_slabs(model, slab_t: dict, res=None, cmb=None) -> tuple[list, dict]:
+    """`res` and `cmb` (the analysis and its load combinations) are for flat slabs, whose punching shear takes the lateral
+    moments the frame gives the slab-column joints; without them only gravity is checked."""
     basis = model.project.basis
     fck, fy = basis.fck_slab, basis.fy
     cover = basis.cover_slab
@@ -118,7 +120,16 @@ def design_slabs(model, slab_t: dict) -> tuple[list, dict]:
     by_level = {}
     for pl in model.panel_loads:
         by_level.setdefault(pl["level"], []).append(pl)
+    lat = None
+    names = [lv.name for lv in model.levels]
     for level, pls in by_level.items():
+        flat_pls = [pl for pl in pls if pl["kind"] == "slab" and pl.get("flat")]
+        if flat_pls:                                       # column-supported panels: IS 456 cl 31, not the beam-supported rules
+            lat = flatslab.lateral_moments(model, res, cmb) if lat is None else lat
+            recs, need = flatslab.design_flat_level(model, level, names.index(level), flat_pls, lat)
+            out.extend(recs)
+            if need:
+                need_t[level] = max(need_t.get(level, 0), need)
         at_level = [panels[pl["panel"]] for pl in pls if pl["kind"] == "slab"]
         load_of = {pl["panel"]: pl for pl in pls}
         chain_of = {}                      # panel id -> (chain, index in it, the strip's envelope)
@@ -138,7 +149,7 @@ def design_slabs(model, slab_t: dict) -> tuple[list, dict]:
                     cant_m[(pid, side)] = max(cant_m.get((pid, side), 0.0), mu)
         for pl in pls:
             p = panels[pl["panel"]]
-            if pl["kind"] not in ("slab", "cantilever"):
+            if pl["kind"] not in ("slab", "cantilever") or pl.get("flat"):
                 continue
             D = pl["t"] * 1000
             wu = 1.5 * (pl["dead"] + pl["live"])            # kN/m2 = N/mm per mm strip... use N/mm2 * 1e-3

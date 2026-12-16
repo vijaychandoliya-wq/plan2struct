@@ -171,6 +171,9 @@ class Panel:
     t: Optional[float] = None                                  # thickness the user fixed, m; else the level's
     sunk: Optional[float] = None                               # m the slab is dropped below the floor; None = not set (toilets: fill load only)
     spanning: str = "auto"                                     # "one_way": spans across its short side whatever the ratio
+    flat: str = ""                                             # "plate" | "slab": rests on columns, no beams inside (IS 456 cl 31); set from the type
+    drop: Optional[float] = None                               # flat slab: drop panel projection under the soffit, m; None = auto (none unless asked for)
+    head: float = 0.0                                          # flat slab: column head size at the soffit, m (0 = none)
 
     @property
     def lx(self) -> float:

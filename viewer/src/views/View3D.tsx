@@ -237,6 +237,28 @@ export function View3D(props: Props) {
         { transparent: true, edges: false },
       );
     }
+    // drop panels of flat slabs: a box under the slab round each column that has one
+    for (const pn of data.punching ?? []) {
+      const lv = idx.levelByName.get(pn.level);
+      const sl = data.slabs.find((x) => x.level === pn.level && x.flat?.punch.includes(pn.id));
+      if (!lv || !sl || !pn.drop || !pn.drop_rect) continue;
+      const [x0, y0, x1, y1] = pn.drop_rect;
+      const D = sl.D / 1000, dr = pn.drop / 1000;
+      addBox(
+        v3((x0 + x1) / 2, (y0 + y1) / 2, lv.z - D - dr / 2),
+        new THREE.Vector3(Math.abs(x1 - x0), dr, Math.abs(y1 - y0)),
+        0,
+        {
+          sel: { kind: 'slab', id: sl.id, level: sl.level },
+          kind: 'slab',
+          levelIdx: levelIndex.get(pn.level) ?? 0,
+          state: reviewState(sl.status, sl.checks),
+          util: null,
+          label: `drop panel at ${pn.id} @ ${pn.level} · ${pn.drop} mm below the soffit · punching ${fmt(pn.tau, 2)} / ${fmt(pn.ks_tc, 2)} N/mm²`,
+        },
+        { transparent: true, edges: false },
+      );
+    }
     // footings: top at the foundation level
     const fdn = idx.levels.find((l) => l.kind === 'foundation');
     const zf = fdn?.z ?? Math.min(...data.columns.flatMap((c) => c.storeys.map((s) => s.z0)));

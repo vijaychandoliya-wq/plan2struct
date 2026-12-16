@@ -405,11 +405,20 @@ function SlabPanel({ s, data, onSelect }: { s: Slab; data: Results; onSelect: (s
               : []),
             ...(edges ? ([['Edges', edges]] as [string, string][]) : []),
             ...(s.edge ? ([['Supported edge', s.edge]] as [string, string][]) : []),
+            ...(s.flat
+              ? ([[
+                'Flat slab',
+                `${s.flat.type === 'plate' ? 'plate' : s.flat.drop > 0 ? `drop panels ${fmtInt(s.flat.drop)} mm below the soffit (${fmtInt(s.flat.D_drop)} mm thick there)` : 'no drop panels'}${
+                  s.flat.head > 0 ? `, column heads ${fmtInt(s.flat.head)} mm` : ''
+                } · span/d ${fmt(s.flat.defl.actual, 1)} (limit ${fmt(s.flat.defl.allowed, 1)}, along ${s.flat.defl.axis.toUpperCase()})`,
+              ]] as [string, string][])
+              : []),
             ['wu (factored)', `${fmt(s.wu, 2)} kN/m²`],
           ]}
         />
       </div>
-      <h4>Steel and moments</h4>
+      {s.flat && <FlatSlabDetail s={s} data={data} />}
+      <h4>{s.flat ? 'Column strip steel and moments' : 'Steel and moments'}</h4>
       <table className="data dense">
         <thead>
           <tr><th>Position</th><th>Steel</th><th className="num">Mu (kN·m/m)</th></tr>
@@ -449,6 +458,86 @@ function SlabPanel({ s, data, onSelect }: { s: Slab; data: Results; onSelect: (s
 }
 
 /* ------------------------------------------------------------------ */
+
+/** A flat slab's strips (the direct design method, IS 456 cl 31.4, 31.5.5) and the punching shear at its columns (cl 31.6). */
+function FlatSlabDetail({ s, data }: { s: Slab; data: Results }) {
+  const f = s.flat!;
+  const punches = (data.punching ?? []).filter((p) => p.level === s.level && f.punch.includes(p.id));
+  const bar = (b: { spec: string; ok: boolean; M: number }) => `${b.spec} (${fmt(Math.abs(b.M), 1)})`;
+  return (
+    <>
+      <h4>Strips (direct design method)</h4>
+      <table className="data dense">
+        <thead>
+          <tr>
+            <th>Dir</th><th className="num">Span (mm)</th><th className="num">ln (mm)</th><th className="num">M0 (kN·m)</th>
+            <th>Ends</th><th className="num">αc</th><th className="num">−M (kN·m)</th><th className="num">+M (kN·m)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(['x', 'y'] as const).map((k) => (
+            <tr key={k}>
+              <td className="mono">{k.toUpperCase()}</td>
+              <td className="num">{fmtInt(f[k].l1)}</td>
+              <td className="num">{fmtInt(f[k].ln)}</td>
+              <td className="num">{fmt(f[k].M0, 1)}</td>
+              <td>{f[k].ends.map((e) => (e === 'ext' ? 'exterior' : 'interior')).join(' / ')}</td>
+              <td className="num">{f[k].alpha_c.map((a) => fmt(a, 2)).join(' / ')}</td>
+              <td className="num">{f[k].neg.map((m) => fmt(m, 1)).join(' / ')}</td>
+              <td className="num">{fmt(f[k].pos, 1)}{f[k].beta > 1.0001 ? ` (×${fmt(f[k].beta, 2)})` : ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h4>Column strip and middle strip bars (kN·m/m)</h4>
+      <table className="data dense">
+        <thead>
+          <tr><th>Dir</th><th>Strip</th><th className="num">Width (mm)</th><th>Bottom</th><th>Top, start</th><th>Top, end</th></tr>
+        </thead>
+        <tbody>
+          {(['x', 'y'] as const).flatMap((k) =>
+            (['cs', 'ms'] as const).map((st) => (
+              <tr key={`${k}${st}`}>
+                <td className="mono">{k.toUpperCase()}</td>
+                <td>{st === 'cs' ? 'column' : 'middle'}</td>
+                <td className="num">{fmtInt(st === 'cs' ? f[k].w_cs : f[k].w_ms)}</td>
+                <td>{bar(f[k][st].pos)}</td>
+                <td>{bar(f[k][st].neg[0])}</td>
+                <td>{bar(f[k][st].neg[1])}</td>
+              </tr>
+            )),
+          )}
+        </tbody>
+      </table>
+      {punches.length > 0 && (
+        <>
+          <h4>Punching shear (cl 31.6)</h4>
+          <table className="data dense">
+            <thead>
+              <tr>
+                <th>Column</th><th>Position</th><th className="num">V (kN)</th><th className="num">d (mm)</th>
+                <th className="num">τ</th><th className="num">ks·τc</th><th>Shear reinforcement</th>
+              </tr>
+            </thead>
+            <tbody>
+              {punches.map((p) => (
+                <tr key={p.id} className={p.ok ? '' : 'fail'} title={`${p.combo}: M transferred ${fmt(p.M_c[0], 0)} / ${fmt(p.M_c[1], 0)} kN·m on b0 = ${fmtInt(p.b0)} mm`}>
+                  <td className="mono">{p.id}</td>
+                  <td>{p.position}</td>
+                  <td className="num">{fmtInt(p.V)}</td>
+                  <td className="num">{fmtInt(p.d)}</td>
+                  <td className="num">{fmt(p.tau, 2)}</td>
+                  <td className="num">{fmt(p.ks_tc, 2)}</td>
+                  <td>{p.links ? `${fmtInt(p.links.Asv)} mm² on ${p.links.lines} perimeter${p.links.lines === 1 ? '' : 's'}` : p.ok ? 'none' : 'over 1.5 τc: thicken'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </>
+  );
+}
 
 /** Strap footings state the two soil reactions the design rests on: R1 = P1·l/(l − e) and R2 = P1 + P2 − R1. */
 function footingReactionRows(f: Footing): [ReactNode, ReactNode][] {

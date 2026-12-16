@@ -75,6 +75,15 @@ def slabs(job) -> list[dict]:
             bx = by = "-"
             tx = st.get("top_main", "-") if s.get("edge") in ("W", "E") else st.get("dist", "-")
             ty = st.get("top_main", "-") if s.get("edge") in ("N", "S") else st.get("dist", "-")
+        elif s.get("flat"):                                 # flat slab: column strip / middle strip, by direction
+            fx, fy = s["flat"]["x"], s["flat"]["y"]
+            def top(ax):
+                cs = max(ax["cs"]["neg"], key=lambda t: t["area"])["spec"]
+                ms = max(ax["ms"]["neg"], key=lambda t: t["area"])["spec"]
+                return f"CS {cs}; MS {ms}"
+            bx, by = (f"CS {fx['cs']['pos']['spec']}; MS {fx['ms']['pos']['spec']}",
+                      f"CS {fy['cs']['pos']['spec']}; MS {fy['ms']['pos']['spec']}")
+            tx, ty = top(fx), top(fy)
         else:
             bx, by = st.get("x_mid", "-"), st.get("y_mid", "-")
             tx, ty = st.get("x_sup", "-"), st.get("y_sup", "-")
@@ -126,8 +135,29 @@ def footings(job) -> dict:
     return {"types": types, "footing_type": {fid: t["type"] for t in types for fid in t["footings"]}, "rows": rows}
 
 
+def punching(job) -> list[dict]:
+    """Punching shear at the columns of flat slabs, one row per column and level (empty when the building has none)."""
+    order = _order(job)
+    rows = []
+    for level, cols in (getattr(job.model, "flat", {}) or {}).get("punch", {}).items():
+        for cid, r in cols.items():
+            lk = r["links"]
+            rows.append({"level": level, "column": cid, "position": r["position"], "support": f"{r['support'][0]:.0f} x {r['support'][1]:.0f}",
+                         "drop": round(float(r["drop"])), "d": round(float(r["d"])), "V_kN": round(float(r["V"])),
+                         "stress": round(float(r["tau"]), 2), "allowed": round(float(r["ks_tc"]), 2),
+                         "shear_reinforcement": (f"{lk['Asv']:.0f} mm2 on {lk['lines']} perimeters to {lk['reach']:.0f} mm"
+                                                 if lk else "none"),
+                         "status": "ok" if r["ok"] else "fail"})
+    rows.sort(key=lambda r: (order.index(r["level"]), natural(r["column"])))
+    return rows
+
+
 def build(job) -> dict:
-    return {"columns": columns(job), "beams": beams(job), "slabs": slabs(job), "footings": footings(job)}
+    out = {"columns": columns(job), "beams": beams(job), "slabs": slabs(job), "footings": footings(job)}
+    pun = punching(job)
+    if pun:
+        out["punching"] = pun
+    return out
 
 
 def write_csv(path, rows: list[dict]):

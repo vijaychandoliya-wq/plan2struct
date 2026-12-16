@@ -323,6 +323,10 @@ def scheme_from_structure(doc: ProjectDoc, project: Project) -> Scheme:
         sk = _num(s.params.get("sunk")) if s.kind == "slab" else None
         p = Panel(sid, s.x0, s.y0, s.x1, s.y1, s.kind, label=s.label, t=None if t is None else t / 1000,
                   sunk=None if sk is None else sk / 1000)
+        if s.kind == "slab":                                   # flat slab: the drop panel and the column head the user set
+            dr, hd = _num(s.params.get("drop")), _num(s.params.get("head"))
+            p.drop = None if dr is None else dr / 1000
+            p.head = 0.0 if hd is None else hd / 1000
         if s.kind == "cantilever":
             p.edge = s.edge
             near, edge = {"S": (s.y1, fp.y0), "N": (s.y0, fp.y1), "W": (s.x1, fp.x0), "E": (s.x0, fp.x1)}[s.edge]
@@ -366,6 +370,9 @@ def scheme_from_structure(doc: ProjectDoc, project: Project) -> Scheme:
 
 
 # --------------------------------------------------------------------------------------------- checks
+FLAT_SLAB_TYPES = ("slab.flat_plate", "slab.flat_slab")
+
+
 def _err(notes, code, message, where=""):
     _note(notes, "error", code, message, where)
 
@@ -546,6 +553,12 @@ def _check_geometry(st: StructureDoc, notes):
                       "there so they carry each other", f"{aid}, {bid}")
     floor_beams = [b for _, b in beams if b.group == "floor"]
     for sid, s in st.slabs.items():
+        if s.kind == "slab" and s.type in FLAT_SLAB_TYPES:        # rests on columns: an edge needs no beam, its corners need columns
+            for cx, cy in ((s.x0, s.y0), (s.x1, s.y0), (s.x1, s.y1), (s.x0, s.y1)):
+                if not any(_at(cx, cy, c.x, c.y) for _, c in cols):
+                    _err(notes, "GEO-FLAT-CORNER", f"{sid} is a flat slab, so it rests on a column at each corner, and there is "
+                         f"none at ({cx:g}, {cy:g}): add a column there or give the panel another type", sid)
+            continue
         for side, axis, coord, lo, hi in _edges(s):
             gap = _covered(_beam_intervals(floor_beams, axis, coord), lo, hi)
             if gap:

@@ -304,7 +304,8 @@ def framing_plan(job, sched, level, number, folder):
             _text(msp, f"{s['id']} {s['D']:.0f} THK  top {s['steel'].get('top_main', '')}", cx, cy, TXT_S, "S-TEXT")
             continue
         _text(msp, f"{s['id']}", cx, cy + 450, TXT, "S-TEXT")
-        _text(msp, f"{s['D']:.0f} THK", cx, cy, TXT_S, "S-TEXT")
+        dr = (s.get("flat") or {}).get("drop", 0.0)
+        _text(msp, f"{s['D']:.0f} THK" + (f" + {dr:.0f} DROP" if dr else ""), cx, cy, TXT_S, "S-TEXT")
         st = s["steel"]
         _text(msp, f"X {st.get('x_mid', '-').replace(' ', '')}  Y {st.get('y_mid', '-').replace(' ', '')}", cx, cy - 400,
               TXT_S * 0.9, "S-TEXT")

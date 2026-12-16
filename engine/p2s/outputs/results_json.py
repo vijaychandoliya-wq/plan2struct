@@ -16,7 +16,7 @@ import numpy as np
 from .. import __version__
 from .. import types as _types
 from ..codes import is456
-from ..pipeline import LIMITATIONS
+from ..pipeline import FLAT_LIMITATION, LIMITATIONS
 
 SCHEMA = "plan2struct/results@2"
 
@@ -173,7 +173,7 @@ def _beams(job):
 
 def _slabs(job):
     keep = ("id", "level", "kind", "label", "x0", "y0", "x1", "y1", "lx", "ly", "D", "case", "edge",
-            "steel", "Mu", "wu", "continuity", "status", "checks", "occupancy", "sunk", "steps", "continuous")
+            "steel", "Mu", "wu", "continuity", "status", "checks", "occupancy", "sunk", "steps", "continuous", "flat")
     plabel = {p.id: p.label for p in job.scheme.panels}
     fixed_t = {p.id for p in job.scheme.panels if p.t is not None}
     z = {lv.name: lv.z for lv in job.project.levels}
@@ -191,8 +191,18 @@ def _slabs(job):
         r["classification"] = {"spanning": "cantilever" if s["kind"] == "cantilever" else case.split(",")[0]}
         r["geometry3d"] = {"kind": "slab", "z_top": z[s["level"]], "t": s["D"] / 1000,
                            "poly": [[s["x0"], s["y0"]], [s["x1"], s["y0"]], [s["x1"], s["y1"]], [s["x0"], s["y1"]]]}
+        if s.get("flat") and s["flat"].get("drop"):
+            r["geometry3d"]["drop"] = s["flat"]["drop"] / 1000
         out.append(r)
     return out
+
+
+def _punching(job) -> list:
+    """Punching shear at each column under a flat slab (IS 456 cl 31.6), by level, in the order of the columns."""
+    rows = []
+    for level, cols in (getattr(job.model, "flat", {}) or {}).get("punch", {}).items():
+        rows += [dict(r) for r in cols.values()]
+    return rows
 
 
 CONVENTIONS = {
@@ -358,13 +368,15 @@ def build(job, extras: dict | None = None) -> dict:
         "summary": _summary(job),
         "history": job.history,
         "notes": job.notes,
-        "limitations": LIMITATIONS,
+        "limitations": LIMITATIONS + ([FLAT_LIMITATION] if getattr(job.model, "flat", None) and job.model.flat.get("punch") else []),
         "limits": {"drift_ratio": 0.004, "gravity_check_rel_tol": 1e-3, "scwb_ratio": 1.4, "joint_shear_ratio": 1.0},
         "conventions": CONVENTIONS,
         "types": {"catalog": _types.CATALOG_SCHEMA,
                   "defaults": dict(job.doc.defaults) if getattr(job, "doc", None) else None,
                   "families": {k: a.to_json() for k, a in getattr(job, "types", {}).items()}},
     }
+    if getattr(job.model, "flat", None) and job.model.flat.get("punch"):
+        doc["punching"] = _punching(job)
     if extras:
         doc.update(extras)
     return clean(doc)

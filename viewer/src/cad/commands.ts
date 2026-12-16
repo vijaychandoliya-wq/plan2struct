@@ -107,7 +107,7 @@ export interface CommandSpec {
 
 const ONOFF = ['ON', 'OFF'];
 const PRESETS: ViewPreset[] = ['iso', 'top', 'front', 'side'];
-const KINDS: SchedKind[] = ['columns', 'beams', 'slabs', 'footings', 'lintels', 'quantities'];
+const KINDS: SchedKind[] = ['columns', 'beams', 'slabs', 'footings', 'lintels', 'punching', 'quantities'];
 
 const norm = (s: string) => s.trim().toLowerCase();
 

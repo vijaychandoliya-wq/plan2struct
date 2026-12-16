@@ -42,8 +42,10 @@ def test_defaults_are_checked():
         check_defaults({"beam": "beam.glulam"})
     with pytest.raises(ValueError, match="is a slab type"):
         check_defaults({"footing": "slab.auto"})
-    with pytest.raises(ValueError, match="phase G"):
+    with pytest.raises(ValueError, match="needs a structure without interior beams"):
         check_defaults({"slab": "slab.flat_slab"})
+    with pytest.raises(ValueError, match="needs a structure without interior beams"):
+        check_defaults({"slab": "slab.flat_plate"})
 
 
 def test_resolve_explains_every_choice():
