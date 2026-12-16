@@ -13,7 +13,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "PyNiteFEA>=0.0.100", "matplotlib>=3.8"]
+dev = ["pytest>=8", "httpx>=0.27", "PyNiteFEA>=0.0.100", "matplotlib>=3.8", "ifcopenshell>=0.8"]
+ifc = ["ifcopenshell>=0.8"]   # LGPL-3.0-or-later; used server-side only, for the IFC export
+pdf = ["matplotlib>=3.8"]    # the PDF sheets (python -m p2s pdf)
 
 [project.scripts]
 p2s = "p2s.__main__:main"

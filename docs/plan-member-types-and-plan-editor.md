@@ -1080,11 +1080,19 @@ With two developers, tier 1 (A–F) is done in about **17 weeks (4 months)** and
 
 ### Phase H: Interoperability (3–4 wk)
 
-- IFC4 export with IfcOpenShell (mapping in 9.4), validated with `ifcopenshell.validate` and an IDS file in CI.
-- `plan.dxf` architecture export (round trip).
-- DWG input through an ACadSharp sidecar.
-- PDF sheets through the matplotlib backend.
-- Pascal Editor scene importer.
+- IFC4 export with IfcOpenShell (mapping in 9.4), validated with `ifcopenshell.validate` and an IDS file in CI. **Done (H1), except the IDS file.**
+- `plan.dxf` architecture export (round trip). **Done (H2).**
+- DWG input through an ACadSharp sidecar. **Not started.**
+- PDF sheets through the matplotlib backend. **Done (H3).**
+- Pascal Editor scene importer. **Not started.**
+
+**Result (H, 16 Dec 2026), branch `phase-h-interop` (off `phase-g5-ribbed`).** H is the output half of 9: the design as an IFC4 model, the drawn plan as an architectural DXF that the engine reads back, and the drawings as a PDF. Not in it: DWG input (needs an ACadSharp .NET sidecar), the Pascal Editor importer, IFC in (reading an architect's IFC), an IDS file with `ifctester`.
+
+- **IFC** (`outputs/ifc.py`). Built from a `results@2` document, so a saved design exports without being run again. IFC4, or IFC4X3 (file schema `IFC4X3_ADD2`) with the same classes. `IfcProject` > `IfcSite` > `IfcBuilding` > `IfcBuildingStorey` (the foundation level at its negative elevation), an `IfcGrid`, one `IfcColumn` per column per storey, `IfcBeam` (BEAM, SPANDREL, and USERDEFINED PLINTH_BEAM with the ElementType on the type: ifcopenshell nulls an occurrence's PredefinedType when a type is assigned), `IfcSlab` FLOOR or ROOF (ribs, quarter solid heads and drop panels as extra extruded solids; BASESLAB for a raft), `IfcFooting` PAD, STRIP, FOOTING_BEAM (a strap), PILE_CAP, and `IfcPile` BORED (CAST_IN_PLACE in IFC4). Swept solids from `geometry3d`, metres, with `IfcColumnType` / `IfcBeamType` carrying a material profile set and usages. GlobalIds are `uuid5` of the member mark, so an unchanged member keeps its id between exports. Property sets: `Pset_ConcreteElementGeneral`, the `Pset_*Common` of each class, a `Stambh3D_Design` set (status, utilisation, bars, case, failing checks) and `Stambh3D_DesignBasis` on the project. Validated with `ifcopenshell.validate.json_logger` **with `express_rules=True`** (without the WHERE rules it finds nothing). Written by `write_all` as `model.ifc` when ifcopenshell is installed, with `manifest["ifc"]`; `p2s ifc <results.json|out folder> [--out F] [--schema IFC4|IFC4X3] [--check]`; an **IFC** button in the Results ribbon, shown when the server's job has a `model.ifc`.
+- **Plan DXF** (`outputs/plan_dxf.py`). A sheet of the project (`PlanGraph` > `Plan`) in the layers the reader already uses: A-WALL (two face lines per wall piece, broken at openings), A-WALL-PATT (a solid hatch the reader ignores), A-DOOR (leaf and 90 degree arc), A-GLAZ (three lines), A-ANNO-ROOM (text at the seed), and the zone layers (closed polylines); `$INSUNITS` 6. Round trip DXF > `read_plan` > DXF > `read_plan` gives the same walls (centreline, thickness) and openings (kind, width), room names and zones on all three sheets of the G+4 sample, with no warnings. `POST /api/plan-dxf?sheet=` (stateless: the project@2 body in, a DXF download out), `p2s plan-dxf <project.json> [--out DIR] [--sheet NAME]`, and in the viewer `EXPORT DXF [sheet]` and a **DXF** button on the Draw ribbon.
+- **PDF** (`outputs/pdf.py`). The structural DXFs through ezdxf's drawing add-on and matplotlib's `PdfPages`: A3 landscape, black on white, a page per sheet. **Not PyMuPDF (AGPL)**, so no `ezdxf[draw]`. Slow (about 2 s a sheet) and large (about 1.2 MB a sheet, text as outlines), so only on request: `p2s run --pdf`, `p2s pdf <folder>`, `write_all(..., pdf=True)`; matplotlib is an optional dependency (`pdf` extra).
+- **Tests.** `test_ifc.py` (32): validity of both schemas and detection of a deliberately broken file, element counts, the spatial tree and elevations, units, grid tags, stable unique GlobalIds, the bounding box of a column, X and Y beams, a slab and a footing against `geometry3d`, predefined types, types and profile sets, psets, and hand-made raft, combined, strip, strap, circular, size-changing, piled, ribbed and waffle-flat cases; `test_interop.py` (15): the round trip, both wall directions with openings near either end, the 2 m rule, layers and symbols, the door swing, the fill, the API route, the CLI, PDF pages and the folder command. The bounding-box tests found a G5 bug, fixed in both the IFC and the 3D view: the edge ribs of a ribbed panel stuck out by half a rib width.
+- **Not done / VERIFY:** the IDS file (`ifctester` is not installed); IFC has no reinforcement bars, structural analysis model (`IfcStructuralAnalysisModel`), lintels, walls or openings, and no quantity sets (Qto); the slab's rib and drop geometry is modelled as extra solids, not a profile with a void (a viewer such as Solibri may count the solids as separate volumes); IFC4X3 is written and validated but not opened in a second program; no real BIM tool (Revit, ArchiCAD, BlenderBIM) was available here to open `model.ifc`, so only the schema, the WHERE rules and the geometry bounding boxes were checked; the plan DXF loses sill and head heights (the reader derives them), the door swing side, and a plain opening wider than 2 m reads back as a break in the wall; only orthogonal walls are written (others are left out with a note); the PDF is a rendering of the DXF model space, not a layout with viewports and plot scales; ifcopenshell (LGPL) is an optional server-side dependency, about 164 MB installed.
 
 ### Phase I: Other materials (tier 3, on demand)
 
@@ -1108,7 +1116,7 @@ Until then these types are selectable, drawn, carried in the analysis, and repor
 | B | — | `immer`; dev: `vitest`, `@playwright/test`; maybe `@pascal-app/core` (pinned, after the spike) | MIT |
 | E | test: `structuralcodes`, `concreteproperties`; runtime: `sectionproperties` | — | Apache-2.0, MIT, MIT |
 | G | `PyNiteFEA` moves from dev to runtime (3.2.2 and numpy 2.5.5 already installed) | — | MIT |
-| H | `ifcopenshell` (server only) | — | LGPL-3.0+ (fine server-side, not bundled) |
+| H | `ifcopenshell` (server only) | 0.9.0.post1 installed, optional (`ifc` extra) | LGPL-3.0+ (fine server-side, not bundled) |
 | H | ACadSharp sidecar (.NET) | — | MIT |
 
 ---

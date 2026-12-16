@@ -10,7 +10,7 @@ import { PROJECT_SCHEMA, type ProjectDoc } from './model';
 import { loadStored, selCount, useDraftStore } from './store';
 import { type ToolId } from './tools';
 import { addStorey } from './levels';
-import { ApiError, apiJson } from './api';
+import { ApiError, apiBlob, apiJson } from './api';
 import { disposeUnderlay, placedGraph, readUnderlay, rotateAbout, underlayBounds, type Underlay, type Xf } from './underlay';
 import { TEMPLATES, templateDoc, templateKey, type TemplateKey } from './templates';
 import { useDraftTools } from './useTools';
@@ -54,6 +54,17 @@ function readAids(): DraftAids {
 
 function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
@@ -251,6 +262,19 @@ export function useDraftWorkspace({ print, view }: Options) {
       download(`${slug(doc.name)}.project.json`, `${JSON.stringify(doc, null, 2)}\n`);
       store.markSaved();
       return `Saved ${slug(doc.name)}.project.json. Run it with: p2s run ${slug(doc.name)}.project.json`;
+    },
+    exportDxf: (sheetArg) => {
+      const names = Object.keys(store.doc.sheets);
+      const name = sheetArg === null ? store.sheetName
+        : names.find((n) => n.toLowerCase() === sheetArg.toLowerCase()) ?? names.find((n) => n.toLowerCase().startsWith(sheetArg.toLowerCase()));
+      if (!name) return `No sheet "${sheetArg}". Sheets: ${names.join(', ')}`;
+      apiBlob(`/api/plan-dxf?sheet=${encodeURIComponent(name)}`, store.doc)
+        .then(({ blob, filename }) => {
+          downloadBlob(filename, blob);
+          print([`Saved ${filename}: sheet ${name} with its walls, openings, room names and zones. Open it in any CAD program, or trace it back with UNDERLAY.`], 'out');
+        })
+        .catch((e: ApiError) => print([`Not exported: ${e.message}`], 'err'));
+      return `Exporting sheet ${name} as a DXF…`;
     },
     saveDoc: (asNew) => {
       const known = server.current;

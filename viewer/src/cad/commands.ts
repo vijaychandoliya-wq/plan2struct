@@ -28,6 +28,8 @@ export interface DraftCommands {
   addStorey(): string;
   templates: string[];
   exportDoc(): string;
+  /** download a sheet as an architectural DXF (needs the server); null: the sheet on screen */
+  exportDxf(sheet: string | null): string;
   underlay(args: string[]): string;
   importDxf(force: boolean): string;
   /** save to the Stambh3D server: a new revision, or a new project with `asNew` */
@@ -422,7 +424,11 @@ COMMANDS.push(
     run: (args, ctx) => ctx.draft.newDoc(args.length ? args.join(' ') : null),
   },
   { name: 'STOREY', alias: ['LEVEL+', 'ADDLEVEL'], usage: 'STOREY', help: 'Add a 3 m storey under the roof', run: (_, ctx) => ctx.draft.addStorey() },
-  { name: 'EXPORT', alias: ['SAVEAS'], usage: 'EXPORT', help: 'Download the project as project.json', run: (_, ctx) => ctx.draft.exportDoc() },
+  {
+    name: 'EXPORT', alias: ['SAVEAS'], usage: 'EXPORT [DXF [sheet]]',
+    help: 'Download the project as project.json, or a sheet as an architectural DXF (EXPORT DXF)',
+    run: (args, ctx) => (args[0]?.toUpperCase() === 'DXF' ? ctx.draft.exportDxf(args[1] ?? null) : ctx.draft.exportDoc()),
+  },
   {
     name: 'UNDERLAY', alias: ['UL', 'TRACE'], usage: 'UNDERLAY [ON | OFF | FADE n | ROTATE deg | RESET | REMOVE]',
     help: 'Put a DXF or an image under this sheet to trace over',

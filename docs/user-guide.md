@@ -230,6 +230,7 @@ If you have the architect's plan, you do not need to redraw it.
 | `PROJECTS` | Lists the projects saved on the server |
 | `PROJECTS id` or `PROJECTS id 2` | Opens a project (the latest revision, or revision 2). Add `!` to drop unsaved changes |
 | `EXPORT` | Downloads `project.json`. It works without a server, and holds the plan and the structure |
+| `EXPORT DXF [sheet]` (the **DXF** button) | Downloads a sheet as an architectural DXF (the sheet on screen, or the one you name). Needs the server (section 11, "Architecture DXF") |
 | `OPEN` | Opens a `project.json` or a `results.json`. Dropping a file on the window does the same |
 
 - **Revisions.** Each `SAVE` keeps the older ones. A design run always belongs to one revision, so a result can be traced back to exactly what was designed.
@@ -591,6 +592,33 @@ A design run also writes a full-document report, schedules, a bar bending schedu
 | `project.p2s.json` | The project that was designed |
 | `schedule-*.csv`, `bbs.csv`, `boq.csv` | Schedules, bar bending schedule, bill of quantities |
 | `drawings/*.dxf` | S-101 column layout, S-102 foundation plan, S-103 plinth beams, S-104 onward framing plans |
+| `model.ifc` | The structure as an IFC4 model, for Revit, ArchiCAD, Solibri and the like (see below). The **IFC** button in the Results ribbon downloads it |
+| `drawings/drawings.pdf` | The drawings as one PDF, A3 landscape, a page per sheet. Made only on request: `p2s run --pdf` or `p2s pdf <folder>` |
+
+### IFC model (phase H1)
+
+Every design run also writes `model.ifc` (IFC4, or IFC4X3 with `p2s ifc --schema IFC4X3`), if IfcOpenShell is installed (`pip install ifcopenshell`; the engine works without it and leaves the file out). It is built from `results.json`, so a finished design can be exported again without running it.
+
+| In the building | IFC |
+|---|---|
+| Levels | `IfcProject` > `IfcSite` > `IfcBuilding` > `IfcBuildingStorey`, the foundation level at its negative elevation |
+| Grid | `IfcGrid` with the axis tags (1, 2, … and A, B, …) |
+| Columns | `IfcColumn`, one per column per storey, rectangle or circle profile; an `IfcColumnType` for each size, with its material profile set |
+| Beams | `IfcBeam`: `BEAM`, `SPANDREL`, or `USERDEFINED` with `PLINTH_BEAM` for plinth beams |
+| Slabs | `IfcSlab`, `FLOOR` or `ROOF`; ribs, solid heads and drop panels are part of the body, and the topping and ribs are separate solids; a raft is `BASESLAB` |
+| Footings | `IfcFooting`: `PAD_FOOTING`, `STRIP_FOOTING`, `PILE_CAP`, a strap as two pads and a `FOOTING_BEAM`; piles as `IfcPile` `BORED` |
+
+Geometry is in metres as swept solids, placed relative to the storey. Each element carries the concrete grade (`Pset_ConcreteElementGeneral`: strength class `M25`, reinforcement `Fe500`, cover), the usual common property set (`Pset_ColumnCommon` …) and a `Stambh3D_Design` set with its status, utilisation, reinforcement text and failing checks; the project carries the design basis. GlobalIds are made from the member marks, so exporting the same design twice gives the same ids and an edited design updates the elements it had. The file is checked against the schema, including its WHERE rules, by `p2s ifc results.json --check`.
+
+**Not in the IFC yet:** reinforcement bars (the bar schedule is a table, not bar geometry), the structural analysis model, lintels, walls and openings.
+
+### Architecture DXF (phase H2)
+
+`EXPORT DXF` writes a sheet of the project (walls, openings, room names, zones) as a DXF the engine's own reader takes back: the round trip DXF → project → DXF → project gives the same walls, openings, rooms and zones. Layers are `A-WALL` (two face lines per wall piece, broken at openings), `A-WALL-PATT` (the fill), `A-DOOR` (leaf and swing), `A-GLAZ` (three lines), `A-ANNO-ROOM` (room names) and the zone layers `A-BALC`, `A-STAIR`, `A-LIFT`, `A-PARK`, `A-DRIVE`, `A-PLOT`; units are metres. A DXF cannot carry everything: sill and head heights are worked out again by the reader, a plain opening wider than 2 m reads back as a break in the wall, and doors always swing the same way. Walls off the X and Y axes are left out, with a note. From a terminal: `p2s plan-dxf project.json --out folder [--sheet name]`; the API route is `POST /api/plan-dxf?sheet=name` with the project as the body.
+
+### PDF sheets (phase H3)
+
+`p2s run … --pdf`, or `p2s pdf <out folder>` afterwards, draws the structural DXFs through ezdxf's drawing add-on and matplotlib (not PyMuPDF, which is AGPL) into `drawings/drawings.pdf`: A3 landscape, black on white, a page per sheet. It is slow (about two seconds a sheet) and large (about a megabyte a sheet, because text is drawn as outlines), which is why it is off by default. It needs matplotlib (`pip install matplotlib`).
 
 ## 12. Use it without the viewer
 
@@ -617,6 +645,9 @@ Make a folder with `project.json` and one DXF per distinct floor plan, as in `sa
 ```bash
 .venv/bin/python -m p2s serve --port 8765     # the web app and API
 .venv/bin/python -m p2s schema --check        # are the generated schema and types current?
+.venv/bin/python -m p2s ifc out/results.json --check          # the IFC model of a finished design, validated
+.venv/bin/python -m p2s plan-dxf project.json --out plans     # every sheet as an architectural DXF
+.venv/bin/python -m p2s pdf out                               # the drawings of a run as one PDF
 ```
 
 ## 13. Command reference
@@ -642,7 +673,7 @@ Type `HELP` for this list in the app. Aliases are in brackets.
 | Command | |
 |---|---|
 | `NEW [BLANK\|1BHK\|2BHK\|3BHK\|SHOPS\|G4]` | New project from a template |
-| `OPEN`, `EXPORT`, `SAVE [NEW]`, `PROJECTS [id [rev]] [!]` | Open, download, save, list |
+| `OPEN`, `EXPORT [DXF [sheet]]`, `SAVE [NEW]`, `PROJECTS [id [rev]] [!]` | Open, download (the project, or a sheet as DXF), save, list |
 | `UNDO` (`U`), `REDO` | Undo and redo (plan and structure) |
 | `STOREY`, `SHEET [name]` | Add a floor; switch the sheet |
 
@@ -721,6 +752,7 @@ Know these before relying on a result.
 - **Piles and pile caps (phase G3).** Bored cast-in-situ piles only, two to six under one column, never chosen by the engine. The capacity comes from the soil profile in the design basis by the **static formula**, which the standard wants confirmed by an initial load test: Nq, the adhesion factor and the depth-of-fixity curve were **read off the printed figures** and are marked VERIFY, as are K = 1 for bored piles, the lower ends of the nh and k1 tables, the pile weight (15 kN/m³), the 5 mm lateral limit, the 0.9 lever arm of the cap's tie and the 10 % for cap and fill. Settlement of a pile and of the group is **not** checked, nor is negative skin friction, downdrag or scour. Block failure is checked only for piles in clay throughout. The lateral check takes the top layer's modulus for the whole length and the moment reduction of Annex C Fig. 5 as 1 (conservative); the group's effect on lateral stiffness is not applied. The frame is analysed on a fixed base at the pile cap; pile-head springs are not in the model. The soil above the cap is ignored. A column at the plot edge usually gets a cap that crosses the plot line and is flagged: use a strap, a smaller group or a tie to a neighbour.
 - **Flat slabs (phase G4).** The direct design method only: a layout outside cl 31.4.1 is flagged, and the equivalent frame method, openings near columns, the marginal-beam reduction (cl 31.3.2) and shear heads or studs are not designed. The slab strips give the frame its lateral stiffness at half the frame width and a quarter of the gross inertia, a practice value; the strips carry no gravity load. Punching takes the whole tributary reaction (an edge beam's share is not taken off) with a 1.15 continuity factor at the first interior column, also a practice value; "1.5 τc" is read as 1.5 × 0.25 √fck without ks. The bar lengths follow Fig 16 as best read from the scan; the engine treats a column head as the support only where it is wider than the column.
 - **Ribbed and waffle slabs (phase G5).** The rib dimensions (`bw`, `s`, `Df`) are your inputs; only the depth is searched, and one depth serves a whole floor level unless you fix a panel's `t`. Ribs run along the short span only (no choice of direction), a balcony on a long edge of a ribbed panel is not designed (it says so on the panel), and cross ribs (bridging), openings, the contribution of block walls to the rib width in shear (cl 30.3) and floor vibration are not designed. A waffle's strip stiffness for the frame is the equal-inertia solid slab. These are marked **VERIFY**: the shear of a rib is taken without the depth factor k of cl 40.2.1.1 and with half of the bottom steel; the topping minimum of 50 mm or a tenth of the clear spacing; 0.85 bw d / fy as the minimum rib steel; the quarter-span fall of the hogging moment from a solid head and the ribs-only share bw/s at the head's edge, with ks τc unchanged; 0.9 for the waffle's span to depth without a drop; the solid heads' default size (a third of the span); and the 150 to 300 mm spacing the topping mesh gets from cl 26.3.3 with the cover of a slab, which makes the mesh heavier (6 mm at 75 mm) than builders usually put in a thin topping.
+- **Interoperability (phase H).** The IFC export has no reinforcement bars, analysis model, lintels, walls or openings, and uses arbitrary or standard profiles (no `IfcRelVoidsElement`). IFC4X3 is written with the same classes and checked, but few tools read it. The plan DXF is orthogonal walls only and loses what a DXF cannot hold (sill and head heights, door swing side, a plain opening wider than 2 m). DWG input (an ACadSharp sidecar), reading an IFC back in, and the Pascal scene importer are not built. The PDF is a rendering of the DXF sheets, not a plotted layout with viewports and scales.
 - **Fixed sizes are not grown.** The engine never enlarges a fixed size, so a fixed member can fail where an Auto one would have been enlarged. That is intended: fixed means "check this".
 - **Undo is per session.** `UNDO` works until you reload the page. Revisions on the server are your longer history.
 - The details of what each type will do, and when, are in `docs/plan-member-types-and-plan-editor.md`.

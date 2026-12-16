@@ -59,6 +59,8 @@ export interface RibbonProps {
   setAmp: (a: number) => void;
   schedule: (k: SchedKind) => void;
   openFile: () => void;
+  /** the IFC model of a design run on the server, when it wrote one */
+  ifcUrl?: string | null;
 }
 
 /* ---------------- building blocks ---------------- */
@@ -161,6 +163,19 @@ export function Ribbon(p: RibbonProps) {
         <>
           <Group label="File">
             <Big icon="open" label="Open" onClick={p.openFile} title="Open a results.json, or drop one anywhere (OPEN)" />
+            {p.ifcUrl && (
+              <Small
+                icon="download"
+                label="IFC"
+                onClick={() => {
+                  const a = document.createElement('a');
+                  a.href = p.ifcUrl!;
+                  a.download = 'model.ifc';
+                  a.click();
+                }}
+                title="Download this design as an IFC4 model (columns, beams, slabs, footings, grid, with the design as properties)"
+              />
+            )}
           </Group>
           <Group label="Level">
             <div className="rb-fields">

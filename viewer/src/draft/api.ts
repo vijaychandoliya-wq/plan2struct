@@ -31,6 +31,26 @@ export async function apiJson<T>(path: string, method = 'GET', body?: unknown): 
   return j as T;
 }
 
+/** POST a JSON body and take the answer as a file (the plan DXF export). Same "no server" wording as apiJson. */
+export async function apiBlob(path: string, body: unknown): Promise<{ blob: Blob; filename: string }> {
+  const noServer = 'this copy of Stambh3D has no server behind it, and exporting a DXF needs one. '
+    + 'For the full app, run `p2s serve` and open http://127.0.0.1:8765/viewer/';
+  let r: Response;
+  try {
+    r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  } catch {
+    throw new ApiError(noServer);
+  }
+  if (!r.ok) {
+    const ct = r.headers.get('content-type') ?? '';
+    const j = ct.includes('json') ? await r.json().catch(() => null) : null;
+    const d = j?.detail;
+    throw new ApiError(typeof d === 'string' && !/^Not Found$/.test(d) ? d : r.status === 404 ? noServer : `the server answered ${r.status}`, r.status, d);
+  }
+  const m = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '');
+  return { blob: await r.blob(), filename: m?.[1] ?? 'plan.dxf' };
+}
+
 /** Upload one file as multipart form data. */
 export async function apiUpload<T>(path: string, file: File): Promise<T> {
   const fd = new FormData();

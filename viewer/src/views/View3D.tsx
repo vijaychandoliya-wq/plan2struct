@@ -242,14 +242,14 @@ export function View3D(props: Props) {
         if (alongX) {                      // ribs running along X, spaced across Y
           const n = nAcross(h);
           for (let i = 0; i <= n; i++) {
-            const y = sl.y0 + (h * i) / n;
+            const y = sl.y0 + rb.bw / 2 + ((h - rb.bw) * i) / n;     // the edge ribs sit inside the panel edge
             addBox(v3(cx, y, lv.z - rb.df - depth / 2), new THREE.Vector3(w, depth, rb.bw), 0, info, { transparent: true, edges: false });
           }
         }
         if (alongY) {
           const n = nAcross(w);
           for (let i = 0; i <= n; i++) {
-            const x = sl.x0 + (w * i) / n;
+            const x = sl.x0 + rb.bw / 2 + ((w - rb.bw) * i) / n;
             addBox(v3(x, cy, lv.z - rb.df - depth / 2), new THREE.Vector3(rb.bw, depth, h), 0, info, { transparent: true, edges: false });
           }
         }

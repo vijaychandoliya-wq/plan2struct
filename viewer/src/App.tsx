@@ -132,6 +132,19 @@ export function App() {
   const [data, setData] = useState<Results | null>(null);
   const [version, setVersion] = useState(0);
   const [source, setSource] = useState('');
+  // a design run on the server may have written an IFC model beside its results: offer it
+  const [ifcUrl, setIfcUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setIfcUrl(null);
+    const m = /^(.*\/api\/jobs\/[^/]+)\/files\/results\.json$/.exec(source);
+    if (!m) return undefined;
+    const ac = new AbortController();
+    fetch(m[1], { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { files?: string[] } | null) => { if (j?.files?.includes('model.ifc')) setIfcUrl(`${m[1]}/files/model.ifc`); })
+      .catch(() => undefined);
+    return () => ac.abort();
+  }, [source]);
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -667,6 +680,7 @@ export function App() {
 
       {results && data && idx && summary && (
         <Ribbon
+          ifcUrl={ifcUrl}
           data={data}
           idx={idx}
           summary={summary}

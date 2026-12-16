@@ -35,6 +35,11 @@ def test_run_sample_end_to_end():
         assert j["summary"]["all_pass"]
         assert client.get(j["results"]).status_code == 200
         assert client.get(f"/api/jobs/{j['job']}/files/../input/project.json").status_code == 404
+        from p2s.outputs import ifc
+        if ifc.AVAILABLE:                                     # the IFC model is a job file like any other
+            assert "model.ifc" in client.get(f"/api/jobs/{j['job']}").json()["files"]
+            got = client.get(f"/api/jobs/{j['job']}/files/model.ifc")
+            assert got.status_code == 200 and got.content.startswith(b"ISO-10303-21;")
     finally:
         shutil.rmtree(api.JOBS / j["job"], ignore_errors=True)
 

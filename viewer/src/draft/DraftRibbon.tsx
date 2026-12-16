@@ -65,6 +65,7 @@ export function DraftRibbon(p: DraftRibbonProps) {
               <Small icon="newDoc" label="New" onClick={() => p.run('NEW')} title="Start a new, empty project (NEW)" />
               <Small icon="open" label="Open" onClick={() => p.run('OPEN')} title="Open a project.json or results.json (OPEN)" />
               <Small icon="download" label="Export" onClick={() => p.run('EXPORT')} title="Download the project as project.json (EXPORT)" />
+              <Small icon="download" label="DXF" onClick={() => p.run('EXPORT DXF')} title="Download this sheet as an architectural DXF: walls, openings, room names and zones (EXPORT DXF)" />
             </Stack>
             <div className="rb-fields">
               <label className="rb-field">

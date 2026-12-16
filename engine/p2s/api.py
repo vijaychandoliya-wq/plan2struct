@@ -13,14 +13,14 @@ import uuid
 from pathlib import Path
 
 from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .doc import SCHEMA as PROJECT_SCHEMA
 from .doc import ProjectDoc
 from .frame import check, frame
-from .outputs import write_all
+from .outputs import plan_dxf, write_all
 from .pipeline import StructureProblems, run
 from .projects import MAX_DOC, Conflict, Invalid, NotFound, ProjectStore, check_doc
 from .setup_project import build_config, inspect_sheets
@@ -307,6 +307,25 @@ def _checked(doc: ProjectDoc) -> dict:
     notes = check(doc)
     return {"notes": notes, "errors": sum(n["severity"] == "error" for n in notes),
             "warnings": sum(n["severity"] == "warning" for n in notes)}
+
+
+@app.post("/api/plan-dxf")
+async def plan_dxf_export(request: Request, sheet: str | None = None):
+    """One sheet of a project@2 document (saved or not) as an architectural DXF the engine reads back: walls, openings,
+    room names and zones. `sheet` defaults to the first; the file is returned as a download."""
+    doc = _as_doc(await _doc_body(request))
+    name = sheet or next(iter(doc.sheets))
+    if name not in doc.sheets:
+        raise HTTPException(400, f"no sheet named {name!r}; the sheets are {', '.join(doc.sheets)}")
+    drawing, notes = plan_dxf.from_graph(doc.sheets[name], name)
+    import io
+    buf = io.StringIO()
+    drawing.write(buf)
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{doc.name}-{name}").strip("-") or "plan"
+    headers = {"Content-Disposition": f'attachment; filename="{safe}.dxf"'}
+    if notes:
+        headers["X-Plan-Notes"] = "; ".join(notes)[:500].encode("ascii", "replace").decode()
+    return Response(buf.getvalue(), media_type="application/dxf", headers=headers)
 
 
 @app.post("/api/frame")
