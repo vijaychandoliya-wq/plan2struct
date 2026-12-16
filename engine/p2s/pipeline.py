@@ -15,7 +15,7 @@ from .design.lintels import design_lintels
 from .frame import MIN_STRUCTURE_WALL, check, errors, floors, generate_checked, scheme_from_structure  # noqa: F401
 from .project import load
 from .scheme import preliminary_column_sizes
-from .design import soil
+from .design import ribs, soil
 
 LIMITATIONS = [
     "Floors are rigid diaphragms; the plinth level is not.",
@@ -33,7 +33,7 @@ LIMITATIONS = [
     "Code tables were transcribed for this prototype and are marked VERIFY; they must be checked against licensed BIS copies.",
 ]
 
-FLAT_TYPES = {"slab.flat_plate": "plate", "slab.flat_slab": "slab"}
+FLAT_TYPES = {"slab.flat_plate": "plate", "slab.flat_slab": "slab", "slab.waffle_flat": "slab"}
 FLAT_LIMITATION = ("Flat slabs and plates are designed by the direct design method (IS 456 cl 31.4) with punching shear and the moment "
                    "transferred to the column (cl 31.3.3, 31.6); a panel outside the limits of cl 31.4.1 is flagged with the reason and "
                    "the equivalent frame method (cl 31.5) is not built. The slab strips on the column lines give the frame its lateral "
@@ -41,6 +41,13 @@ FLAT_LIMITATION = ("Flat slabs and plates are designed by the direct design meth
                    "moments are the direct design ones, not the frame's. Openings near columns, marginal-beam reduction (cl 31.3.2) "
                    "and shear-head or stud reinforcement are not designed; the perimeter beams take their own edge load, and the first "
                    "interior column over a discontinuous edge carries a 1.15 continuity factor (practice value).")
+RIB_LIMITATION = ("Ribbed and waffle slabs (IS 456 cl 30) are analysed as the solid slab they replace, with the weight of the ribs and topping, "
+                  "and each rib takes its spacing's share of the moment and shear; the ribs' stiffness is not put into the beam-supported "
+                  "analysis. The rib width, spacing and topping are inputs (only the overall depth is searched), a solid band is designed over a "
+                  "support where the ribs alone cannot carry the hogging moment, and cross ribs, openings, the contribution of block walls to "
+                  "shear and stiffness (cl 30.3), vibration and the fire rating are not designed. A waffle on columns (cl 31.1) takes its moments "
+                  "from the direct design method with the stiffness of its T ribs, and its solid heads are sized by the punching check at "
+                  "the head's edge, where only the ribs that cross the perimeter carry the shear.")
 MAX_PASS = 4                # passes of the foundation loop when the basis puts the building on soil springs
 MAX_BEAM_D = 0.75
 DEEPEN_UP_TO = 0.60        # then widen
@@ -167,7 +174,14 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
             p.flat = FLAT_TYPES.get(a.type, "") if a is not None else ""
             if p.flat == "plate":                    # a flat plate has no drop panel and no column head, whatever the document says
                 p.drop, p.head = 0.0, 0.0
+            kind = ribs.RIB_TYPES.get(a.type) if a is not None else None
+            p.rib = ribs.from_params(kind, spec.params if spec is not None else {}) if kind else None
+            if p.rib is not None:
+                if a.type == "slab.ribbed":          # ribs span the short side, whatever the ratio
+                    p.spanning = "one_way"
+                p.drop, p.head = 0.0, 0.0            # a waffle has solid heads (rib['head']), not drops or column heads
     scheme.flat_drop = {}                   # level -> m: the drop panels the flat slab search has settled on, carried between passes
+    scheme.flat_head = {}                   # level -> m: the solid heads of waffle slabs on columns, carried between passes
     for c in scheme.columns:                # a column left on "default" takes its family's type
         if not c.type:
             c.type = family_types["column"].type
@@ -266,6 +280,10 @@ def run(folder, max_iter: int = 8, log=print) -> Job:
                     new_t[lvl] = t / 1000
                     changes.append(f"slab {lvl} -> {t:.0f}")
             slab_t = new_t
+            for lvl, mm in model.flat.get("head", {}).items():      # solid heads of waffles only grow, for the same reason
+                if mm / 1000 > scheme.flat_head.get(lvl, 0.0) + 1e-9:
+                    scheme.flat_head[lvl] = mm / 1000
+                    changes.append(f"solid heads {lvl} -> {mm:.0f}")
             for lvl, mm in model.flat.get("drop", {}).items():      # drop panels only deepen, like the thickness, so the passes settle
                 if mm / 1000 > scheme.flat_drop.get(lvl, 0.0) + 1e-9:
                     scheme.flat_drop[lvl] = mm / 1000

@@ -1156,34 +1156,238 @@
    "family": "slab",
    "label": "Ribbed (one-way joist)",
    "group": "Ribbed",
-   "status": "planned",
+   "status": "designed",
    "target": "designed",
-   "phase": "G",
-   "params": [],
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Overall depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 150,
+     "max": 600,
+     "choices": [],
+     "help": "one depth per floor level, topping included; the engine grows it in 25 mm steps until span/depth, bending and shear pass and the rib stays within 4 x its width (cl 30.5)",
+     "clause": "IS 456 cl 30.4, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "bw",
+     "label": "Rib width",
+     "unit": "mm",
+     "default": "auto",
+     "min": 65,
+     "max": 400,
+     "choices": [],
+     "help": "at least 65 mm. auto = 150 mm",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "s",
+     "label": "Rib spacing",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 1500,
+     "choices": [],
+     "help": "centre to centre, at most 1.5 m. auto = 600 mm (one-way) or 900 mm (waffle, both ways)",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "Df",
+     "label": "Topping",
+     "unit": "mm",
+     "default": "auto",
+     "min": 50,
+     "max": 150,
+     "choices": [],
+     "help": "thickness of the slab over the ribs: at least 50 mm and a tenth of the clear rib spacing. auto = 60 mm (one-way) or 75 mm (waffle)",
+     "clause": "IS 456 cl 26.5.2.1, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "block",
+     "label": "Filler blocks",
+     "unit": "kN/m3",
+     "default": "auto",
+     "min": 0,
+     "max": 25,
+     "choices": [],
+     "help": "unit weight of permanent hollow blocks between the ribs (clay about 8, concrete about 12); 0 or auto = removable forms, no blocks. Blocks must crush at 14 N/mm2 or more on the net section (cl 30.6)",
+     "clause": "IS 456 cl 30.6",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
    "shapes": [],
    "codes": [
     "IS 456:2000 cl 30"
    ],
    "analysis": "frame",
-   "summary": "T-ribs with topping",
+   "summary": "T-ribs under a topping, spanning the short side between beams or walls; the slab is analysed as the solid slab it replaces and each rib takes its spacing's share; solid band over a support where the ribs alone cannot carry the hogging moment",
    "rules": []
   },
   {
    "key": "slab.waffle",
    "family": "slab",
-   "label": "Waffle (grid)",
+   "label": "Waffle (grid on beams)",
    "group": "Ribbed",
-   "status": "planned",
+   "status": "designed",
    "target": "designed",
-   "phase": "G",
-   "params": [],
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Overall depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 150,
+     "max": 600,
+     "choices": [],
+     "help": "one depth per floor level, topping included; the engine grows it in 25 mm steps until span/depth, bending and shear pass and the rib stays within 4 x its width (cl 30.5)",
+     "clause": "IS 456 cl 30.4, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "bw",
+     "label": "Rib width",
+     "unit": "mm",
+     "default": "auto",
+     "min": 65,
+     "max": 400,
+     "choices": [],
+     "help": "at least 65 mm. auto = 150 mm",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "s",
+     "label": "Rib spacing",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 1500,
+     "choices": [],
+     "help": "centre to centre, at most 1.5 m. auto = 600 mm (one-way) or 900 mm (waffle, both ways)",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "Df",
+     "label": "Topping",
+     "unit": "mm",
+     "default": "auto",
+     "min": 50,
+     "max": 150,
+     "choices": [],
+     "help": "thickness of the slab over the ribs: at least 50 mm and a tenth of the clear rib spacing. auto = 60 mm (one-way) or 75 mm (waffle)",
+     "clause": "IS 456 cl 26.5.2.1, 30.5",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
    "shapes": [],
    "codes": [
-    "IS 456:2000 cl 30, 31.6"
+    "IS 456:2000 cl 30, Annex D"
    ],
    "analysis": "frame",
-   "summary": "Two-way ribs with solid heads",
+   "summary": "Ribs both ways on a square grid, beams on every edge; moments from Annex D as for the solid panel, each rib taking its spacing's share",
    "rules": []
+  },
+  {
+   "key": "slab.waffle_flat",
+   "family": "slab",
+   "label": "Waffle flat slab (solid heads)",
+   "group": "Column-supported",
+   "status": "designed",
+   "target": "designed",
+   "phase": "",
+   "params": [
+    {
+     "name": "t",
+     "label": "Overall depth",
+     "unit": "mm",
+     "default": "auto",
+     "min": 150,
+     "max": 600,
+     "choices": [],
+     "help": "one depth per floor level, topping included; the engine grows it in 25 mm steps until span/depth, bending and shear pass and the rib stays within 4 x its width (cl 30.5)",
+     "clause": "IS 456 cl 30.4, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "bw",
+     "label": "Rib width",
+     "unit": "mm",
+     "default": "auto",
+     "min": 65,
+     "max": 400,
+     "choices": [],
+     "help": "at least 65 mm. auto = 150 mm",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "s",
+     "label": "Rib spacing",
+     "unit": "mm",
+     "default": "auto",
+     "min": 300,
+     "max": 1500,
+     "choices": [],
+     "help": "centre to centre, at most 1.5 m. auto = 600 mm (one-way) or 900 mm (waffle, both ways)",
+     "clause": "IS 456 cl 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "Df",
+     "label": "Topping",
+     "unit": "mm",
+     "default": "auto",
+     "min": 50,
+     "max": 150,
+     "choices": [],
+     "help": "thickness of the slab over the ribs: at least 50 mm and a tenth of the clear rib spacing. auto = 60 mm (one-way) or 75 mm (waffle)",
+     "clause": "IS 456 cl 26.5.2.1, 30.5",
+     "status": "designed",
+     "phase": ""
+    },
+    {
+     "name": "head",
+     "label": "Solid head",
+     "unit": "mm",
+     "default": "auto",
+     "min": 0,
+     "max": 4000,
+     "choices": [],
+     "help": "side of the square solid (no pockets) head round each column. auto = the smallest that passes punching shear at the head's edge, where only the ribs carry the shear",
+     "clause": "IS 456 cl 31.6, 30.1",
+     "status": "designed",
+     "phase": ""
+    }
+   ],
+   "shapes": [],
+   "codes": [
+    "IS 456:2000 cl 31.1, 31.4, 31.6, 30"
+   ],
+   "analysis": "frame",
+   "summary": "Ribs both ways on columns, no beams inside, solid heads round the columns: direct design method for the moments, ribs for the steel, punching shear at the solid head's edge where only the ribs carry the shear",
+   "rules": [
+    "no_beams_inside"
+   ]
   },
   {
    "key": "slab.voided",

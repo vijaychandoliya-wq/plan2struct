@@ -23,6 +23,7 @@ import numpy as np
 
 from ..codes import is456
 from . import punching as pn
+from . import ribs
 from .common import BAR_AREA, slab_bars
 
 TOL = 0.05                       # m: panel edges and columns that line up within this are on one line
@@ -31,6 +32,8 @@ INNER = 14.0                     # mm further to the inner layer (a 12 to 16 mm 
 D_PUNCH = 14.0                   # mm from cover to the mean of the two layers, for punching (practice value)
 DIAS = (10, 12, 16, 20)
 T_MAX = 450                      # mm, the largest thickness the engine grows to (the registry's range)
+T_MAX_RIBS = 600                 # a waffle is deeper for the same span (its ribs, not a solid slab)
+HEAD_STEPS = (0, 200, 400, 600, 800, 1000, 1500)   # mm added to the default solid head when a waffle's head is auto
 T_STEP = 25
 DROPS = (0, 50, 75, 100, 125, 150, 200)    # mm projections the engine tries when a flat slab's drop is auto
 CONT = 1.15                      # column reaction of the first interior column over a discontinuous edge (practice value, VERIFY)
@@ -108,6 +111,12 @@ class FP:
     head: float              # m
     wd: float = 0.0          # kN/m2 service dead, with the change of the slab's own weight and the drops
     wl: float = 0.0
+    rib: dict | None = None  # waffle on columns: bw, s, df in mm and the solid head's side `head` in mm, as this evaluation tries it
+
+    @property
+    def Ds(self) -> float:
+        """Thickness of the solid slab with the same stiffness (mm): the thickness itself unless the slab is a waffle."""
+        return ribs.stiff_depth(self.rib, self.D) if self.rib else self.D
 
     @property
     def wu(self) -> float:
@@ -249,7 +258,7 @@ class Level:
         ends = _END_SIDE[axis]
         s.ends = tuple("int" if self.adjacent(f, e) else "ext" for e in ends)
         # alpha_c: the columns' stiffness over the slab's, at each end
-        ks_own = self.ks(l1, s.l2, f.D)
+        ks_own = self.ks(l1, s.l2, f.Ds)
         ac = []
         for k in range(2):
             c = (ca, cb)[k]
@@ -261,7 +270,7 @@ class Level:
             else:
                 q = self.adjacent(f, ends[k])[0][0]
                 qu0, qu1, _, _ = _view(q.p, axis)
-                ac.append(self.kc(c, axis) / (ks_own + self.ks(qu1 - qu0, s.l2, q.D)))
+                ac.append(self.kc(c, axis) / (ks_own + self.ks(qu1 - qu0, s.l2, q.Ds)))
         s.alpha_c = tuple(ac)
         # negative and positive design moments (cl 31.4.3)
         int_a, int_b = s.ends[0] == "int", s.ends[1] == "int"
@@ -425,8 +434,14 @@ def design_panel(lv: Level, f: FP) -> dict:
         h, l1 = v1 - v0, u1 - u0
         hc = 0.25 * min(l1, h)
         d = _layer_d(lv, f.D, axis)
-        pos_cs = steel(lv, max(s0.cs_pos, s1.cs_pos), f.D, d)
-        pos_ms = steel(lv, 0.5 * (s0.ms_pos + s1.ms_pos), f.D, d)
+        if f.rib:                                           # the ribs take the sagging moment as T sections
+            off = INNER if axis == "y" else 0.0
+            pos_cs = ribs.strip_positive(f.rib, f.D, max(s0.cs_pos, s1.cs_pos), l1 * 1e3, lv.fck, lv.fy, lv.cover, off)
+            pos_ms = ribs.strip_positive(f.rib, f.D, 0.5 * (s0.ms_pos + s1.ms_pos), l1 * 1e3, lv.fck, lv.fy, lv.cover, off)
+        else:
+            pos_cs = steel(lv, max(s0.cs_pos, s1.cs_pos), f.D, d)
+            pos_ms = steel(lv, 0.5 * (s0.ms_pos + s1.ms_pos), f.D, d)
+        head_edge = []
         cs_neg, ms_neg = [], []
         for k in range(2):
             col = s0.cols[k] or s1.cols[k]
@@ -435,11 +450,16 @@ def design_panel(lv: Level, f: FP) -> dict:
             dn = _layer_d(lv, Dn, axis)
             cs_neg.append(dict(steel(lv, max(s0.cs_neg[k], s1.cs_neg[k]), f.D, dn), D=float(Dn)))
             ms_neg.append(steel(lv, 0.5 * (s0.ms_neg[k] + s1.ms_neg[k]), f.D, d))
+            if f.rib:                                        # solid head: the hogging bars sit in it; beyond its edge the ribs carry what is left
+                a = max(f.rib["head"] / 2.0 - cu * 1e3 / 2.0, 0.0)
+                head_edge.append(ribs.head_edge_check(f.rib, f.D, max(s0.cs_neg[k], s1.cs_neg[k]), s0.ln * 1e3, a, lv.fck, lv.fy, lv.cover))
         out[axis] = {"l1": l1 * 1e3, "l2": h * 1e3, "ln": float(s0.ln * 1e3), "M0": float(max(s0.M0, s1.M0)),
                      "ends": list(s0.ends), "alpha_c": [float(a) for a in s0.alpha_c], "beta": float(max(s0.beta, s1.beta)),
                      "w_cs": float(2 * hc * 1e3), "w_ms": float(max(h - 2 * hc, 0.0) * 1e3),
                      "neg": [float(max(s0.neg[k], s1.neg[k])) for k in range(2)], "pos": float(max(s0.pos, s1.pos)),
                      "cs": {"pos": pos_cs, "neg": cs_neg}, "ms": {"pos": pos_ms, "neg": ms_neg}}
+        if f.rib:
+            out[axis]["head_edge"] = head_edge
     return out
 
 
@@ -459,7 +479,14 @@ def deflection(lv: Level, f: FP, d: dict) -> tuple[bool, float, float, str]:
     L = d[axis]["l1"]
     dd = _layer_d(lv, f.D, axis)
     prov, req = _mean_area(d[axis], axis, f.p)
-    ok, actual, allowed = is456.span_depth_ok(L, dd, "continuous", 100 * prov / (1000 * dd), max(req, 1.0), prov, lv.fy)
+    if f.rib:                                          # a flanged beam: pt on the web, the flange factor of Fig 6 (cl 30.4)
+        dd = d[axis]["cs"]["pos"]["d"]
+        k = f.rib["s"] / 1000.0
+        bf = d[axis]["cs"]["pos"].get("bf", f.rib["s"])
+        ok, actual, allowed = is456.span_depth_ok(L, dd, "continuous", 100 * prov * k / (f.rib["bw"] * dd), max(req, 1.0), prov, lv.fy,
+                                                  kf=is456.kf_flanged(f.rib["bw"], bf))
+    else:
+        ok, actual, allowed = is456.span_depth_ok(L, dd, "continuous", 100 * prov / (1000 * dd), max(req, 1.0), prov, lv.fy)
     fac = 1.0 if f.drop > 0 else 0.9
     allowed *= fac
     return actual <= allowed + 1e-9, actual, allowed, axis
@@ -578,11 +605,15 @@ def lateral_moments(model, res, cmb) -> dict:
 def _drop_rect(lv: Level, c, panels: list[FP], quad: dict, sup: tuple) -> tuple | None:
     """The drop panel round column c, mm: a sixth of the panel's span each way from the column's centre-line towards the
     slab, only to the face towards a free edge (cl 31.2.2)."""
-    if max((g.drop for g in panels), default=0.0) <= 0:
+    solid = max((g.rib["head"] for g in panels if g.rib), default=0.0)       # a waffle's solid head: a square of this side, mm
+    if max((g.drop for g in panels), default=0.0) <= 0 and solid <= 0:
         return None
     lx = max(g.p.x1 - g.p.x0 for g in panels)
     ly = max(g.p.y1 - g.p.y0 for g in panels)
-    hx, hy = max(lx / 6.0, sup[0] / 2.0), max(ly / 6.0, sup[1] / 2.0)
+    if solid > 0:
+        hx, hy = max(solid / 2e3, sup[0] / 2.0), max(solid / 2e3, sup[1] / 2.0)
+    else:
+        hx, hy = max(lx / 6.0, sup[0] / 2.0), max(ly / 6.0, sup[1] / 2.0)
     west = hx if (quad["NW"] or quad["SW"]) else sup[0] / 2.0
     east = hx if (quad["NE"] or quad["SE"]) else sup[0] / 2.0
     south = hy if (quad["SW"] or quad["SE"]) else sup[1] / 2.0
@@ -591,12 +622,16 @@ def _drop_rect(lv: Level, c, panels: list[FP], quad: dict, sup: tuple) -> tuple 
 
 
 def _section_check(lv: Level, rect: tuple, quad: dict, Dt: float, V: float, M: tuple, w: float, col_xy: tuple,
-                   dims: tuple) -> dict:
+                   dims: tuple, eta: float = 1.0) -> dict:
     """The stress at the critical section round `rect` (mm), a slab Dt mm thick there: V N, M = (Mx, My) N.mm, w N/mm2."""
     d = Dt - lv.cover - D_PUNCH
     segs = pn.critical_section(rect, d, quad)
     v = max(V - w * pn._area_inside(rect, d / 2.0, quad), 0.0)
     st = pn.stress(v, M[0], M[1], segs, d, col_xy)
+    if eta < 1.0:                                     # a waffle outside its solid head: only the ribs that cross the perimeter carry the shear
+        for key in ("tau", "tau_v", "tau_mx", "tau_my"):
+            if key in st:
+                st[key] = st[key] / eta
     ks_tc, tc, tmax = pn.strength(lv.fck, *dims)
     st.update({"d": d, "V": v, "ks_tc": ks_tc, "tc": tc, "tau_max": tmax, "segs": segs})
     return st
@@ -632,7 +667,8 @@ def punch(lv: Level, c, V_d: float, V_l: float, mom: dict, lat: list, f_ref: lis
         dchk = None
         if drect is not None:
             dd = (drect[2] - drect[0], drect[3] - drect[1])
-            dchk = _section_check(lv, drect, quad, D, V, (mx, my), w, col_xy, dd)
+            rib = next((g.rib for g in f_ref if g.rib), None)
+            dchk = _section_check(lv, drect, quad, D, V, (mx, my), w, col_xy, dd, eta=(rib["bw"] / rib["s"]) if rib else 1.0)
             dchk["name"] = name
             score = max(score, dchk["tau"] / dchk["ks_tc"])
         if best is None or score > best[0]:
@@ -653,7 +689,8 @@ def punch(lv: Level, c, V_d: float, V_l: float, mom: dict, lat: list, f_ref: lis
         out["links"]["fyv"] = fyv
     if dchk is not None:
         out["edge_check"] = {"d": dchk["d"], "b0": dchk["b0"], "tau": dchk["tau"], "ks_tc": dchk["ks_tc"],
-                             "V": dchk["V"] / 1e3, "ok": dchk["tau"] <= dchk["ks_tc"] + 1e-9}
+                             "V": dchk["V"] / 1e3, "ok": dchk["tau"] <= dchk["ks_tc"] + 1e-9,
+                             "eta": (rib["bw"] / rib["s"]) if rib else 1.0}
         if not out["edge_check"]["ok"]:
             out["ok"] = False
     out["ratio"] = max(chk["tau"] / chk["ks_tc"], (dchk["tau"] / dchk["ks_tc"]) if dchk else 0.0)
@@ -663,7 +700,7 @@ def punch(lv: Level, c, V_d: float, V_l: float, mom: dict, lat: list, f_ref: lis
 
 
 # ------------------------------------------------------------------------------------------------ one evaluation
-def _fps(model, pls: list[dict], t_try, drop_try) -> list[FP]:
+def _fps(model, pls: list[dict], t_try, drop_try, head_try=None) -> list[FP]:
     """The level's flat panels with the thickness and drop being tried: a panel whose thickness (drop) the user fixed keeps
     it, the others take t_try (drop_try). The loads are the build's, adjusted for the slab's and the drops' own weight."""
     panels = {p.id: p for p in model.scheme.panels}
@@ -681,7 +718,15 @@ def _fps(model, pls: list[dict], t_try, drop_try) -> list[FP]:
             drop = getattr(model.scheme, "flat_drop", {}).get(pl["level"], 0.0) * 1e3
         # the loads in the model are at its own thickness and drop; the weight of the difference goes on
         wd = pl["dead"] + RCC * (D - pl["t"] * 1e3) / 1e3 + RCC * (drop - pl.get("drop", 0.0)) / 1e3 / 9.0
-        out.append(FP(p, pl, float(D), drop, p.head, wd, pl["live"]))
+        rib = None
+        if p.rib and p.flat:                                       # a waffle: the ribs' weight instead of a solid slab's, and the head tried
+            area = (p.x1 - p.x0) * (p.y1 - p.y0)
+            head_mm = p.rib["head"] if p.rib.get("head") else (head_try if head_try is not None else pl["rib"]["head"])
+            rib = dict(p.rib, head=float(head_mm))
+            was = ribs.self_weight(pl["rib"], pl["t"] * 1e3, RCC) + ribs.head_weight(pl["rib"], pl["t"] * 1e3, area, pl["rib"]["head"] / 1e3, RCC)
+            now = ribs.self_weight(rib, D, RCC) + ribs.head_weight(rib, D, area, head_mm / 1e3, RCC)
+            wd = pl["dead"] - was + now
+        out.append(FP(p, pl, float(D), drop, p.head, wd, pl["live"], rib))
     return out
 
 
@@ -692,10 +737,10 @@ def _first_interior(lv: Level, c) -> bool:
     return any(c in s.cols and s.ends[1 - s.cols.index(c)] == "ext" for s in lv.strips.values())
 
 
-def evaluate(model, name: str, li: int, pls: list[dict], t_try, drop_try, lat: dict) -> dict:
+def evaluate(model, name: str, li: int, pls: list[dict], t_try, drop_try, lat: dict, head_try=None) -> dict:
     """Design every flat panel and punching connection of a level at one thickness and drop. Returns the panel records,
     the punching records and whether every check passes."""
-    fps = _fps(model, pls, t_try, drop_try)
+    fps = _fps(model, pls, t_try, drop_try, head_try)
     lv = Level(model, name, li, fps)
     lv.resolve()
     limits = lv.limits()
@@ -721,45 +766,67 @@ def evaluate(model, name: str, li: int, pls: list[dict], t_try, drop_try, lat: d
         steel_ok = all(x["ok"] for ax in d.values() for x in (ax["cs"]["pos"], ax["ms"]["pos"], *ax["cs"]["neg"], *ax["ms"]["neg"]))
         mine = [r for cid, r in punches.items() if f in _adjacent_panels(lv, cols[cid])]
         punch_ok = all(r["ok"] for r in mine)
-        fail = (not steel_ok) or (not defl[0]) or (not punch_ok)
+        rib_ok = True
+        if f.rib:                                          # cl 30.5 sizes, the ribs beyond the solid head, the topping mesh
+            rib_ok = (all(ok for ok, _ in ribs.geometry(f.rib, f.D)) and all(c["ok"] for ax in d.values() for c in ax["head_edge"])
+                      and ribs.topping(f.rib, f.wu, lv.fck, lv.fy, lv.cover)["ok"])
+        fail = (not steel_ok) or (not defl[0]) or (not punch_ok) or (not rib_ok)
         ok &= not fail
         panels[f.p.id] = {"f": f, "d": d, "defl": defl, "steel_ok": steel_ok, "punch": [r["id"] for r in mine],
-                          "punch_ok": punch_ok, "fail": fail, "limits": limits[f.p.id]}
+                          "punch_ok": punch_ok, "rib_ok": rib_ok, "fail": fail, "limits": limits[f.p.id]}
     return {"lv": lv, "fps": fps, "panels": panels, "punch": punches, "ok": ok}
 
 
 def _volume(fps: list[FP]) -> float:
-    return sum((f.p.x1 - f.p.x0) * (f.p.y1 - f.p.y0) * (f.D + f.drop / 9.0) for f in fps)
+    v = 0.0
+    for f in fps:
+        area = (f.p.x1 - f.p.x0) * (f.p.y1 - f.p.y0)
+        if f.rib:                                           # the ribs' and heads' concrete, as an equivalent depth in mm
+            v += area * (ribs.equiv_depth(f.rib, f.D) + ribs.head_weight(f.rib, f.D, area, f.rib["head"] / 1e3, 1000.0))
+        else:
+            v += area * (f.D + f.drop / 9.0)
+    return v
 
 
 def design_level(model, name: str, li: int, pls: list[dict], lat: dict) -> tuple[dict, int | None]:
-    """The flat panels of a level: the cheapest thickness (25 mm steps, for the panels whose thickness is free) and drop
-    (for flat slabs whose drop is auto) that pass every check, by concrete volume. Returns the evaluation at the level's
-    present thickness with that drop, and the thickness to grow to (mm) when the present one is not enough."""
+    """The flat panels of a level: the cheapest thickness (25 mm steps, for the panels whose thickness is free), drop (for flat
+    slabs whose drop is auto) and solid head (for waffles whose head is auto) that pass every check, by concrete volume. Returns
+    the evaluation at the level's present thickness with that drop and head, and the thickness to grow to (mm) when the present
+    one is not enough."""
     panels = {p.id: p for p in model.scheme.panels}
     free_t = any(panels[pl["panel"]].t is None for pl in pls)
+    waffle = [panels[pl["panel"]] for pl in pls if panels[pl["panel"]].rib]
     auto_drop = any(panels[pl["panel"]].flat == "slab" and panels[pl["panel"]].drop is None for pl in pls)
+    auto_head = any(not p.rib.get("head") for p in waffle)
     t0 = round(model.slab_t[name] * 1e3 / T_STEP) * T_STEP
-    ts = list(range(max(t0, 125), T_MAX + 1, T_STEP)) if free_t else [None]
+    t_max = T_MAX_RIBS if waffle else T_MAX
+    ts = list(range(max(t0, 125), t_max + 1, T_STEP)) if free_t else [None]
     carried = getattr(model.scheme, "flat_drop", {}).get(name, 0.0) * 1e3
     ds = [d for d in DROPS if d >= carried - 1e-9] if auto_drop else [None]
+    if auto_head:
+        base = ribs.default_head(min(p.lx for p in waffle)) * 1e3
+        carried_h = getattr(model.scheme, "flat_head", {}).get(name, 0.0) * 1e3
+        hs = [base + k for k in HEAD_STEPS if base + k >= carried_h - 1e-9] or [carried_h]
+    else:
+        hs = [None]
     cands = []
     for t in ts:
         for d in ds:
-            cands.append((_volume(_fps(model, pls, t, d)), t or 0, d or 0, t, d))
-    cands.sort()
+            for h in hs:
+                cands.append((_volume(_fps(model, pls, t, d, h)), t or 0, d or 0, h or 0, t, d, h))
+    cands.sort(key=lambda c: c[:4])
     chosen = None
     cache = {}
-    for _, _, _, t, d in cands:
-        ev = cache[(t, d)] = evaluate(model, name, li, pls, t, d, lat)
+    for *_, t, d, h in cands:
+        ev = cache[(t, d, h)] = evaluate(model, name, li, pls, t, d, lat, h)
         if ev["ok"]:
-            chosen = (t, d)
+            chosen = (t, d, h)
             break
-    if chosen is None:                                # nothing passes: report the present thickness with the largest drop
-        chosen = (ts[0], ds[-1])
-    t_best, d_best = chosen
-    here = cache.get((ts[0], d_best)) or evaluate(model, name, li, pls, ts[0], d_best, lat)
-    need = int(t_best) if (free_t and t_best is not None and t_best > ts[0] and cache.get((t_best, d_best), {}).get("ok")) else None
+    if chosen is None:                                # nothing passes: report the present thickness with the largest drop and head
+        chosen = (ts[0], ds[-1], hs[-1])
+    t_best, d_best, h_best = chosen
+    here = cache.get((ts[0], d_best, h_best)) or evaluate(model, name, li, pls, ts[0], d_best, lat, h_best)
+    need = int(t_best) if (free_t and t_best is not None and t_best > ts[0] and cache.get((t_best, d_best, h_best), {}).get("ok")) else None
     return here, need
 
 
@@ -792,8 +859,10 @@ def _punch_rows(r: dict) -> list[dict]:
                                          f"perimeter{'s' if k['lines'] != 1 else ''} out to {k['reach']:.0f} mm from the column (cl 31.6.3.2)"})
     if r["edge_check"]:
         e = r["edge_check"]
-        rows.append({"ok": e["ok"], "text": f"punching at the edge of the drop at {r['id']}: {e['tau']:.2f} "
-                                            f"{'<=' if e['ok'] else '>'} ks tau_c {e['ks_tc']:.2f} N/mm2 on {e['b0']:.0f} mm, d {e['d']:.0f} mm"})
+        edge = "the solid head" if e.get("eta", 1.0) < 1.0 else "the drop"
+        ribs_only = f" (only the ribs across the perimeter carry it: {e['eta']:.2f} of the width)" if e.get("eta", 1.0) < 1.0 else ""
+        rows.append({"ok": e["ok"], "text": f"punching at the edge of {edge} at {r['id']}: {e['tau']:.2f} "
+                                            f"{'<=' if e['ok'] else '>'} ks tau_c {e['ks_tc']:.2f} N/mm2 on {e['b0']:.0f} mm, d {e['d']:.0f} mm{ribs_only}"})
     return rows
 
 
@@ -816,6 +885,17 @@ def records(ev: dict, name: str) -> list[dict]:
         ok_d, actual, allowed, axis = e["defl"]
         checks.append({"ok": bool(ok_d), "text": f"span/d {actual:.1f} {'<=' if ok_d else '>'} {allowed:.1f}, longer span along "
                                                  f"{axis.upper()}{'' if f.drop > 0 else ', x 0.9 for a slab without drops'} (IS 456 cl 31.2.1, 23.2.1)"})
+        tp = None
+        if f.rib:                                           # the rules of cl 30.5, the ribs beyond the solid head, the topping mesh
+            checks += [{"ok": ok, "text": text} for ok, text in ribs.geometry(f.rib, f.D)]
+            for ax, nm in (("x", "X"), ("y", "Y")):
+                for k, c in enumerate(d[ax]["head_edge"]):
+                    checks.append({"ok": c["ok"], "text": (
+                        f"{nm}: ribs at the edge of the solid head ({f.rib['head']:.0f} mm square), {c['a']:.0f} mm from the support face "
+                        f"{'start' if k == 0 else 'end'}: hogging {c['M']:.1f} kNm per rib against {c['cap']:.1f} kNm a {f.rib['bw']:.0f} mm "
+                        f"rib carries" + (f", {c['bars']} top bars" if c["bars"] else "") + " (moment taken to fall off over a quarter of the clear span)")})
+            tp = ribs.topping(f.rib, f.wu, lv.fck, lv.fy, lv.cover)
+            checks.append({"ok": tp["ok"], "text": tp["text"]})
         if not e["steel_ok"]:
             bad = [f"{ax.upper()} {part}" for ax in d for part, item in
                    (("column strip +ve", d[ax]["cs"]["pos"]), ("middle strip +ve", d[ax]["ms"]["pos"]),
@@ -829,6 +909,8 @@ def records(ev: dict, name: str) -> list[dict]:
         steel = {"x_mid": cs["x"]["pos"]["spec"], "y_mid": cs["y"]["pos"]["spec"],
                  "x_sup": max(cs["x"]["neg"], key=lambda t: t["area"])["spec"],
                  "y_sup": max(cs["y"]["neg"], key=lambda t: t["area"])["spec"]}
+        if tp is not None:
+            steel["topping"] = tp["bars"] or "-"
         areas = {"x_mid": cs["x"]["pos"]["area"], "y_mid": cs["y"]["pos"]["area"],
                  "x_sup": max(t["area"] for t in cs["x"]["neg"]), "y_sup": max(t["area"] for t in cs["y"]["neg"])}
         Mu = {"x_mid": cs["x"]["pos"]["M"], "y_mid": cs["y"]["pos"]["M"],
@@ -836,11 +918,16 @@ def records(ev: dict, name: str) -> list[dict]:
         cont = {side: bool(lv.adjacent(f, side)) for side in "SNWE"}
         out.append({"level": name, "id": pid, "kind": "slab", "label": p.label, "occupancy": f.pl["occupancy"],
                     "D": float(f.D), "lx": p.lx * 1e3, "ly": p.ly * 1e3, "ratio": p.ly / p.lx, "wu": float(f.wu),
-                    "case": f"{'flat slab with drops' if p.flat == 'slab' and f.drop > 0 else 'flat slab' if p.flat == 'slab' else 'flat plate'}, "
+                    "case": f"{'waffle flat slab with solid heads' if f.rib else 'flat slab with drops' if p.flat == 'slab' and f.drop > 0 else 'flat slab' if p.flat == 'slab' else 'flat plate'}, "
                             f"direct design method (IS 456 cl 31.4)",
                     "continuity": cont, "Mu": Mu, "steel": steel, "areas": areas,
                     "short_along": "X" if (p.x1 - p.x0) <= (p.y1 - p.y0) else "Y", "torsion_steel": None, "disc_top": 0.0,
                     "checks": checks, "status": status, "x0": p.x0, "y0": p.y0, "x1": p.x1, "y1": p.y1,
+                    **({"rib": {"kind": "waffle", "bw": f.rib["bw"], "s": f.rib["s"], "df": f.rib["df"], "block": 0.0, "D": float(f.D),
+                                "head": float(f.rib["head"]),
+                                "weight": {"slab": ribs.self_weight(f.rib, f.D), "solid": RCC * f.D / 1000.0,
+                                           "equiv_depth": ribs.equiv_depth(f.rib, f.D)},
+                                "topping": {k: v for k, v in tp.items() if k != "text"}}} if f.rib else {}),
                     "flat": {"type": p.flat, "drop": float(f.drop), "head": float(f.head * 1e3), "D_drop": float(f.D + f.drop),
                              "x": d["x"], "y": d["y"], "limits": e["limits"], "punch": e["punch"],
                              "defl": {"actual": float(actual), "allowed": float(allowed), "axis": axis, "ok": bool(ok_d)}}})
@@ -853,6 +940,9 @@ def design_flat_level(model, name: str, li: int, pls: list[dict], lat: dict) -> 
     ev, need = design_level(model, name, li, pls, lat)
     model.flat.setdefault("punch", {})[name] = {cid: _punch_public(r) for cid, r in ev["punch"].items()}
     model.flat.setdefault("drop", {})[name] = max((f.drop for f in ev["fps"]), default=0.0)
+    heads = [f.rib["head"] for f in ev["fps"] if f.rib]
+    if heads:
+        model.flat.setdefault("head", {})[name] = max(heads)
     return records(ev, name), need
 
 

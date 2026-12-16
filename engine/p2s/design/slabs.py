@@ -7,7 +7,7 @@ such. Units N, mm."""
 from __future__ import annotations
 
 from ..codes import is456
-from . import continuous, flatslab
+from . import continuous, flatslab, ribs
 from .common import BAR_AREA, slab_bars
 
 TOL = 0.01
@@ -231,6 +231,22 @@ def design_slabs(model, slab_t: dict, res=None, cmb=None) -> tuple[list, dict]:
                     f"edge {side} is a step of {abs(st['mm']):.0f} mm against {nb}: the slab here is "
                     f"{'lower' if st['mm'] > 0 else 'higher'}, the bars are anchored into the beam and not carried across, "
                     f"so the edge is discontinuous for moments (top steel at half the mid-span steel, IS 456 cl 26.2, D-1.9)")})
+            if pl.get("rib"):                                    # ribbed or waffle: the solid slab's moments, taken by the ribs (cl 30.2)
+                cant = {side: cant_m[(p.id, side)] * 1e6 for side in "SNWE" if (p.id, side) in cant_m}
+                rr = ribs.design_panel(pl["rib"], D, lx, ly, one_way, ld, sd, m, vu, wu, basis, cant=cant, short_is_x=short_is_x)
+                checks += rr["checks"]
+                if rr["fail"]:
+                    status = "fail"
+                    if rr["need"]:
+                        _need(need_t, level, p, D)
+                out.append({"level": level, "id": p.id, "kind": "slab", "label": p.label, "occupancy": pl["occupancy"],
+                            "D": D, "lx": lx, "ly": ly, "ratio": ratio, "wu": wu, "case": case_name + f"; {pl['rib']['kind']} ribs",
+                            "continuity": cont, "Mu": {k: v / 1e6 for k, v in m.items()},
+                            "steel": rr["steel"], "areas": rr["areas"], "short_along": "X" if short_is_x else "Y",
+                            "torsion_steel": None, "disc_top": 0.0, "rib": rr["rib"],
+                            "checks": checks, "status": status, "x0": p.x0, "y0": p.y0, "x1": p.x1, "y1": p.y1})
+                _tail(out[-1], p, steps, strip)
+                continue
             res = {}
             res["x_mid"] = _design_dir(m["x_mid"], D, dx, fck, fy)
             res["y_mid"] = _design_dir(m["y_mid"], D, dy, fck, fy, main=not one_way)
@@ -269,21 +285,26 @@ def design_slabs(model, slab_t: dict, res=None, cmb=None) -> tuple[list, dict]:
                         "short_along": "X" if short_is_x else "Y",
                         "torsion_steel": torsion, "disc_top": disc_top,
                         "checks": checks, "status": status, "x0": p.x0, "y0": p.y0, "x1": p.x1, "y1": p.y1})
-            rec = out[-1]
-            if p.sunk is not None:
-                rec["sunk"] = p.sunk * 1000
-            if steps:
-                rec["steps"] = {side: {"mm": st["mm"], "panels": st["panels"]} for side, st in steps.items()}
-            if strip is not None:
-                chain, k, env = strip
-                rec["continuous"] = {
-                    "chain": [q.id for q in chain], "index": k,
-                    "spans": [((q.x1 - q.x0) if _short_along_x(q) else (q.y1 - q.y0)) * 1000 for q in chain],
-                    "sag": [float(v) for v in env["sag"]], "hog": [float(v) for v in env["hog"]],
-                    "shear": [[float(a), float(b)] for a, b in env["shear"]],
-                    "patterns": bool(env["patterns"]), "cases": [c["name"] for c in env["cases"]],
-                    "governing": {"sag": list(env["governing"]["sag"]), "hog": list(env["governing"]["hog"])}}
+            _tail(out[-1], p, steps, strip)
     return out, need_t
+
+
+def _tail(rec: dict, p, steps: dict, strip) -> None:
+    """What every beam-supported slab record gets besides its steel: the sunk depth, the steps against slabs at another level,
+    and the continuous strip it belongs to."""
+    if p.sunk is not None:
+        rec["sunk"] = p.sunk * 1000
+    if steps:
+        rec["steps"] = {side: {"mm": st["mm"], "panels": st["panels"]} for side, st in steps.items()}
+    if strip is not None:
+        chain, k, env = strip
+        rec["continuous"] = {
+            "chain": [q.id for q in chain], "index": k,
+            "spans": [((q.x1 - q.x0) if _short_along_x(q) else (q.y1 - q.y0)) * 1000 for q in chain],
+            "sag": [float(v) for v in env["sag"]], "hog": [float(v) for v in env["hog"]],
+            "shear": [[float(a), float(b)] for a, b in env["shear"]],
+            "patterns": bool(env["patterns"]), "cases": [c["name"] for c in env["cases"]],
+            "governing": {"sag": list(env["governing"]["sag"]), "hog": list(env["governing"]["hog"])}}
 
 
 def _fmt(bars):

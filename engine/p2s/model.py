@@ -174,6 +174,7 @@ class Panel:
     flat: str = ""                                             # "plate" | "slab": rests on columns, no beams inside (IS 456 cl 31); set from the type
     drop: Optional[float] = None                               # flat slab: drop panel projection under the soffit, m; None = auto (none unless asked for)
     head: float = 0.0                                          # flat slab: column head size at the soffit, m (0 = none)
+    rib: Optional[dict] = None                                 # ribbed or waffle slab (IS 456 cl 30): kind, bw, s, df, block, head in mm; see design/ribs.py
 
     @property
     def lx(self) -> float:

@@ -370,7 +370,7 @@ def scheme_from_structure(doc: ProjectDoc, project: Project) -> Scheme:
 
 
 # --------------------------------------------------------------------------------------------- checks
-FLAT_SLAB_TYPES = ("slab.flat_plate", "slab.flat_slab")
+FLAT_SLAB_TYPES = ("slab.flat_plate", "slab.flat_slab", "slab.waffle_flat")
 
 
 def _err(notes, code, message, where=""):

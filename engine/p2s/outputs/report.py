@@ -375,6 +375,11 @@ def build(doc: dict, sched: dict, boq: dict, bbs) -> str:
     a(f"<details><summary>{len(rows)} slab panels</summary>")
     a(_table(["Level", "Panel", "Room", "lx", "ly", "D", "Case", "Bottom X", "Bottom Y", "Top X", "Top Y", "Status"], rows))
     a("</details>")
+    if any(s.get("rib") for s in doc["slabs"]):
+        a("<p>Ribbed and waffle slabs (IS 456 cl 30): the moments and shears of the solid slab they replace, taken by each rib as its spacing's "
+          "share; bars are given per rib (bottom bars in a T rib, top bars in the rib alone, or in a solid band over a support where the rib "
+          "cannot carry the hogging moment), with the topping mesh in both directions. A waffle on columns takes its moments from the direct "
+          "design method and has solid heads round the columns.</p>")
     if sched.get("punching"):
         a("<p>Flat slabs: direct design method (cl 31.4) with the column strip (CS) and middle strip (MS) shares of cl 31.5.5; "
           "punching shear (cl 31.6) with the moment transferred by eccentricity of shear. Every connection:</p>")

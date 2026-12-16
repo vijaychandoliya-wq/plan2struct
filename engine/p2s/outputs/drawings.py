@@ -305,7 +305,10 @@ def framing_plan(job, sched, level, number, folder):
             continue
         _text(msp, f"{s['id']}", cx, cy + 450, TXT, "S-TEXT")
         dr = (s.get("flat") or {}).get("drop", 0.0)
-        _text(msp, f"{s['D']:.0f} THK" + (f" + {dr:.0f} DROP" if dr else ""), cx, cy, TXT_S, "S-TEXT")
+        rb = s.get("rib")
+        _text(msp, f"{s['D']:.0f} THK" + (f" + {dr:.0f} DROP" if dr else "")
+              + (f" {'WAFFLE' if rb['kind'] == 'waffle' else 'RIBBED'} {rb['bw']:.0f} @ {rb['s']:.0f}, TOP {rb['df']:.0f}" if rb else ""),
+              cx, cy, TXT_S, "S-TEXT")
         st = s["steel"]
         _text(msp, f"X {st.get('x_mid', '-').replace(' ', '')}  Y {st.get('y_mid', '-').replace(' ', '')}", cx, cy - 400,
               TXT_S * 0.9, "S-TEXT")

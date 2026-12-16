@@ -13,9 +13,32 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from ..design import ribs
+
 
 def _grade(fck):
     return f"M{fck:.0f}"
+
+
+def _solid_extra(s: dict) -> float:
+    """Concrete, m3, that fills the pockets of a ribbed or waffle panel where it is solid: the head round each column of a waffle
+    on columns (one head's worth per panel), and the bands over the supports of ribs that cannot carry the hogging moment alone."""
+    rib = s["rib"]
+    depth = (s["D"] - rib["df"]) / 1000
+    void = ribs.void_fraction(rib)
+    m3 = depth * void * (rib["head"] / 1000) ** 2 if s.get("flat") and rib.get("head") else 0.0
+    short_x = s.get("short_along", "X") == "X"
+    wx, wy = (s["x1"] - s["x0"]), (s["y1"] - s["y0"])
+    for name, d in rib.get("dirs", {}).items():
+        band = d.get("band")
+        if not band:
+            continue
+        along_x = short_x if name == "x" else not short_x
+        across = wy if along_x else wx
+        edges = ("W", "E") if along_x else ("S", "N")
+        n = sum(1 for e in edges if s.get("continuity", {}).get(e))
+        m3 += n * band["length"] / 1000 * across * depth * void
+    return m3
 
 
 def build(job, bbs) -> dict:
@@ -25,6 +48,7 @@ def build(job, bbs) -> dict:
     t = job.model.slab_t
     conc = defaultdict(float)      # (item, grade) -> m3
     form = defaultdict(float)      # item -> m2
+    blocks = defaultdict(float)    # unit weight of a permanent filler block (kN/m3) -> m3 of blocks
     other = []
 
     # footings, PCC, excavation
@@ -80,8 +104,17 @@ def build(job, bbs) -> dict:
             continue
         area = (s["x1"] - s["x0"]) * (s["y1"] - s["y0"])
         item = "Balcony cantilever slabs" if s["kind"] == "cantilever" else "Floor and roof slabs"
-        conc[(item, _grade(basis.fck_slab))] += area * s["D"] / 1000
-        form[item + " (soffit)"] += area
+        rib = s.get("rib")
+        if rib:                                       # topping and ribs, not a solid slab; the pockets are forms or blocks
+            depth = (s["D"] - rib["df"]) / 1000
+            conc[(item, _grade(basis.fck_slab))] += area * ribs.equiv_depth(rib, s["D"]) / 1000 + _solid_extra(s)
+            form[item + " (soffit)"] += area
+            form["Rib sides"] += area * depth * (2.0 if rib["kind"] == "oneway" else 4.0) * 1000 / rib["s"]
+            if rib["kind"] == "oneway" and rib.get("block", 0) > 0:
+                blocks[rib["block"]] += area * depth * ribs.void_fraction(rib) - _solid_extra(s)
+        else:
+            conc[(item, _grade(basis.fck_slab))] += area * s["D"] / 1000
+            form[item + " (soffit)"] += area
         drop = (s.get("flat") or {}).get("drop", 0.0)
         if drop:                                     # four quarter drops of a sixth of the span each way: a ninth of the panel
             conc[("Drop panels", _grade(basis.fck_slab))] += area / 9.0 * drop / 1000
@@ -111,6 +144,9 @@ def build(job, bbs) -> dict:
             kg = sum(steel_types[typ].values())
             add("Reinforcement", f"Fe{basis.fy:.0f}D TMT bars in {typ.lower()}s", "kg", kg,
                 ", ".join(f"{d} mm {w:.0f} kg" for d, w in steel_types[typ].items()))
+    for unit_wt, v in sorted(blocks.items()):
+        add("Slab fillers", f"Hollow filler blocks between the ribs, about {unit_wt:g} kN/m3 (crushing strength at least 14 N/mm2 on the net section, IS 456 cl 30.6)",
+            "m3", v, "net volume of the pockets; the blocks stay in the slab")
     for item, v in sorted(form.items()):
         add("Formwork", f"Centering and shuttering: {item.lower()}", "m2", v)
     backfill = exc - pcc - foot_conc

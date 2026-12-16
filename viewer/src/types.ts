@@ -50,7 +50,7 @@ export type XY = [number, number];
 export type Geometry3D =
   | { kind: 'prism'; storeys: { level: string; z0: number; z1: number; profile: XY[] }[] }
   | { kind: 'beam'; path: XY[]; levels: { level: string; z_top: number; b: number; D: number }[] }
-  | { kind: 'slab'; z_top: number; t: number; poly: XY[] }
+  | { kind: 'slab'; z_top: number; t: number; poly: XY[]; drop?: number; rib?: { kind: 'oneway' | 'waffle'; bw: number; s: number; df: number; head: number; along: 'X' | 'Y' | 'both' } }
   | { kind: 'box'; z_top: number; depth: number; profile: XY[] };
 
 export interface TypesSummary {
@@ -501,6 +501,49 @@ export interface Slab extends Typed {
   continuous?: SlabStrip;
   /** phase G4: a flat slab or plate, designed by the direct design method (IS 456 cl 31) */
   flat?: FlatSlab;
+  /** phase G5: a ribbed (one-way joist) or waffle slab, IS 456 cl 30 */
+  rib?: RibInfo;
+}
+
+/** Bars per rib at one section (phase G5): areas in mm². */
+export interface RibBars {
+  n: number;
+  dia: number;
+  area: number;
+  req: number;
+  nominal?: boolean;
+}
+
+/** One direction of ribs (phase G5): moments and shear are per rib, N·mm and N; span, d and bf in mm. */
+export interface RibDir {
+  span: number;
+  support: string;
+  bf: number;
+  d: number;
+  Mu_mid: number;
+  Mu_sup: number;
+  V: number;
+  bottom: RibBars | null;
+  top: RibBars | null;
+  /** solid band over a support where the ribs alone cannot carry the hogging moment */
+  band: { length: number; bars: string | null; dia?: number; spacing?: number; area_per_m: number; from_face: number } | null;
+  links: { dia: number; legs: number; spacing: number; zone: number } | null;
+}
+
+export interface RibInfo {
+  kind: 'oneway' | 'waffle';
+  bw: number;
+  s: number;
+  df: number;
+  /** unit weight of permanent filler blocks, kN/m³ (0 = removable forms) */
+  block: number;
+  D: number;
+  /** waffle on columns: side of the square solid head, mm */
+  head?: number;
+  weight: { slab: number; solid: number; equiv_depth: number };
+  /** beam-supported panels: the ribs in the short span direction (x) and, for a waffle, the long (y) */
+  dirs?: Partial<Record<'x' | 'y', RibDir>>;
+  topping: { ok?: boolean; bars?: string | null; dia?: number; spacing?: number; area?: number; d?: number; Mu?: number };
 }
 
 /** Bars for one strip at one section (phase G4): per metre of strip, M in kN·m/m, d in mm, areas in mm²/m. */
@@ -581,7 +624,7 @@ export interface Punching {
   /** x0, y0, x1, y1 in m */
   drop_rect?: [number, number, number, number] | null;
   links: { Asv: number; lines: number; reach: number; b0: number; carry: number; fyv: number } | null;
-  edge_check: { d: number; b0: number; tau: number; ks_tc: number; V: number; ok: boolean } | null;
+  edge_check: { d: number; b0: number; tau: number; ks_tc: number; V: number; ok: boolean; eta?: number } | null;
   ok: boolean;
   ratio: number;
   continuity?: boolean;

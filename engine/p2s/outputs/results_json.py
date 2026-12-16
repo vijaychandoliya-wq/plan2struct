@@ -16,7 +16,7 @@ import numpy as np
 from .. import __version__
 from .. import types as _types
 from ..codes import is456
-from ..pipeline import FLAT_LIMITATION, LIMITATIONS
+from ..pipeline import FLAT_LIMITATION, LIMITATIONS, RIB_LIMITATION
 
 SCHEMA = "plan2struct/results@2"
 
@@ -173,7 +173,7 @@ def _beams(job):
 
 def _slabs(job):
     keep = ("id", "level", "kind", "label", "x0", "y0", "x1", "y1", "lx", "ly", "D", "case", "edge",
-            "steel", "Mu", "wu", "continuity", "status", "checks", "occupancy", "sunk", "steps", "continuous", "flat")
+            "steel", "Mu", "wu", "continuity", "status", "checks", "occupancy", "sunk", "steps", "continuous", "flat", "rib")
     plabel = {p.id: p.label for p in job.scheme.panels}
     fixed_t = {p.id for p in job.scheme.panels if p.t is not None}
     z = {lv.name: lv.z for lv in job.project.levels}
@@ -193,6 +193,11 @@ def _slabs(job):
                            "poly": [[s["x0"], s["y0"]], [s["x1"], s["y0"]], [s["x1"], s["y1"]], [s["x0"], s["y1"]]]}
         if s.get("flat") and s["flat"].get("drop"):
             r["geometry3d"]["drop"] = s["flat"]["drop"] / 1000
+        if s.get("rib"):                                         # the viewer draws a topping and the ribs, not a solid slab
+            rb = s["rib"]
+            r["geometry3d"]["rib"] = {"kind": rb["kind"], "bw": rb["bw"] / 1000, "s": rb["s"] / 1000, "df": rb["df"] / 1000,
+                                      "head": (rb.get("head") or 0.0) / 1000,
+                                      "along": s.get("short_along", "X") if rb["kind"] == "oneway" else "both"}
         out.append(r)
     return out
 
@@ -368,7 +373,8 @@ def build(job, extras: dict | None = None) -> dict:
         "summary": _summary(job),
         "history": job.history,
         "notes": job.notes,
-        "limitations": LIMITATIONS + ([FLAT_LIMITATION] if getattr(job.model, "flat", None) and job.model.flat.get("punch") else []),
+        "limitations": LIMITATIONS + ([FLAT_LIMITATION] if getattr(job.model, "flat", None) and job.model.flat.get("punch") else [])
+                       + ([RIB_LIMITATION] if any(s.get("rib") for s in job.slabs) else []),
         "limits": {"drift_ratio": 0.004, "gravity_check_rel_tol": 1e-3, "scwb_ratio": 1.4, "joint_shear_ratio": 1.0},
         "conventions": CONVENTIONS,
         "types": {"catalog": _types.CATALOG_SCHEMA,

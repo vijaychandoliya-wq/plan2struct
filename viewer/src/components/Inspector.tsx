@@ -413,10 +413,19 @@ function SlabPanel({ s, data, onSelect }: { s: Slab; data: Results; onSelect: (s
                 } · span/d ${fmt(s.flat.defl.actual, 1)} (limit ${fmt(s.flat.defl.allowed, 1)}, along ${s.flat.defl.axis.toUpperCase()})`,
               ]] as [string, string][])
               : []),
+            ...(s.rib
+              ? ([[
+                s.rib.kind === 'waffle' ? 'Waffle' : 'Ribbed',
+                `${fmtInt(s.rib.bw)} mm ribs @ ${fmtInt(s.rib.s)}${s.rib.kind === 'waffle' ? ' both ways' : ''}, ${fmtInt(s.rib.D - s.rib.df)} mm below a ${fmtInt(s.rib.df)} mm topping · ${
+                  fmt(s.rib.weight.slab, 2)} kN/m² against ${fmt(s.rib.weight.solid, 2)} for a solid slab of the same depth${
+                  s.rib.head ? ` · solid heads ${fmtInt(s.rib.head)} mm square` : ''}${s.rib.block > 0 ? ` · permanent blocks ${fmt(s.rib.block, 1)} kN/m³` : ''}`,
+              ]] as [string, string][])
+              : []),
             ['wu (factored)', `${fmt(s.wu, 2)} kN/m²`],
           ]}
         />
       </div>
+      {s.rib?.dirs && <RibDetail s={s} />}
       {s.flat && <FlatSlabDetail s={s} data={data} />}
       <h4>{s.flat ? 'Column strip steel and moments' : 'Steel and moments'}</h4>
       <table className="data dense">
@@ -458,6 +467,57 @@ function SlabPanel({ s, data, onSelect }: { s: Slab; data: Results; onSelect: (s
 }
 
 /* ------------------------------------------------------------------ */
+
+/** The ribs of a ribbed or waffle panel on beams (IS 456 cl 30): bars per rib, solid band, links, per direction of ribs. */
+function RibDetail({ s }: { s: Slab }) {
+  const r = s.rib!;
+  const bars = (b: { n: number; dia: number; area: number; req: number } | null | undefined) =>
+    b ? `${b.n}-${b.dia} (${fmtInt(b.area)} of ${fmtInt(b.req)} mm²)` : '–';
+  return (
+    <>
+      <h4>Ribs (per rib)</h4>
+      <table className="data dense">
+        <thead>
+          <tr>
+            <th>Along</th><th className="num">Span (mm)</th><th>Support</th><th className="num">bf (mm)</th><th className="num">d (mm)</th>
+            <th className="num">+M (kN·m)</th><th className="num">−M (kN·m)</th><th className="num">V (kN)</th>
+            <th>Bottom</th><th>Top at supports</th><th>Links</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(['x', 'y'] as const).flatMap((k) => {
+            const d = r.dirs?.[k];
+            if (!d) return [];
+            return [
+              <tr key={k}>
+                <td className="mono">{k === 'x' ? (r.kind === 'waffle' ? 'short span' : 'ribs') : 'long span'}</td>
+                <td className="num">{fmtInt(d.span)}</td>
+                <td>{d.support}</td>
+                <td className="num">{fmtInt(d.bf)}</td>
+                <td className="num">{fmtInt(d.d)}</td>
+                <td className="num">{fmt(d.Mu_mid / 1e6, 1)}</td>
+                <td className="num">{fmt(d.Mu_sup / 1e6, 1)}</td>
+                <td className="num">{fmt(d.V / 1e3, 1)}</td>
+                <td>{bars(d.bottom)}</td>
+                <td>
+                  {d.top
+                    ? `${bars(d.top)}${d.top.nominal ? ' nominal' : ''}`
+                    : d.band
+                      ? `solid band ${fmtInt(d.band.length)} mm, ${d.band.bars ?? '–'}`
+                      : '–'}
+                </td>
+                <td>{d.links ? `${d.links.dia} mm @ ${fmtInt(d.links.spacing)} for ${fmtInt(d.links.zone)} mm` : 'none'}</td>
+              </tr>,
+            ];
+          })}
+        </tbody>
+      </table>
+      {r.topping?.bars && (
+        <p className="small">Topping mesh {r.topping.bars} mm both ways ({fmtInt(r.topping.area ?? 0)} mm²/m).</p>
+      )}
+    </>
+  );
+}
 
 /** A flat slab's strips (the direct design method, IS 456 cl 31.4, 31.5.5) and the punching shear at its columns (cl 31.6). */
 function FlatSlabDetail({ s, data }: { s: Slab; data: Results }) {

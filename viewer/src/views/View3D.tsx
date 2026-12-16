@@ -222,18 +222,51 @@ export function View3D(props: Props) {
       const lv = idx.levelByName.get(sl.level);
       if (!lv) continue;
       const D = sl.D / 1000;
+      const info: MeshInfo = {
+        sel: { kind: 'slab', id: sl.id, level: sl.level },
+        kind: 'slab',
+        levelIdx: levelIndex.get(sl.level) ?? 0,
+        state: reviewState(sl.status, sl.checks),
+        util: null,
+        label: `${sl.id} @ ${sl.level}${sl.label ? ` · ${sl.label}` : ''} · D ${sl.D}${sl.rib ? ` · ${sl.rib.kind === 'waffle' ? 'waffle' : 'ribbed'} ${sl.rib.bw} @ ${sl.rib.s}` : ''}`,
+      };
+      const rb = sl.geometry3d && sl.geometry3d.kind === 'slab' ? sl.geometry3d.rib : undefined;
+      if (rb) {
+        // a ribbed or waffle slab: the topping, then the ribs below it (and the quarter heads of a waffle on columns)
+        const w = Math.abs(sl.x1 - sl.x0), h = Math.abs(sl.y1 - sl.y0), cx = (sl.x0 + sl.x1) / 2, cy = (sl.y0 + sl.y1) / 2;
+        const depth = D - rb.df;
+        addBox(v3(cx, cy, lv.z - rb.df / 2), new THREE.Vector3(w, rb.df, h), 0, info, { transparent: true, edges: false });
+        const alongX = rb.along === 'X' || rb.along === 'both';
+        const alongY = rb.along === 'Y' || rb.along === 'both';
+        const nAcross = (len: number) => Math.max(1, Math.round(len / rb.s));
+        if (alongX) {                      // ribs running along X, spaced across Y
+          const n = nAcross(h);
+          for (let i = 0; i <= n; i++) {
+            const y = sl.y0 + (h * i) / n;
+            addBox(v3(cx, y, lv.z - rb.df - depth / 2), new THREE.Vector3(w, depth, rb.bw), 0, info, { transparent: true, edges: false });
+          }
+        }
+        if (alongY) {
+          const n = nAcross(w);
+          for (let i = 0; i <= n; i++) {
+            const x = sl.x0 + (w * i) / n;
+            addBox(v3(x, cy, lv.z - rb.df - depth / 2), new THREE.Vector3(rb.bw, depth, h), 0, info, { transparent: true, edges: false });
+          }
+        }
+        if (rb.head > 0) {                 // a quarter of the solid head at each corner of the panel
+          const q = rb.head / 2;
+          for (const [px, py] of [[sl.x0, sl.y0], [sl.x1, sl.y0], [sl.x1, sl.y1], [sl.x0, sl.y1]]) {
+            const sx = px === sl.x0 ? 1 : -1, sy = py === sl.y0 ? 1 : -1;
+            addBox(v3(px + (sx * q) / 2, py + (sy * q) / 2, lv.z - rb.df - depth / 2), new THREE.Vector3(q, depth, q), 0, info, { transparent: true, edges: false });
+          }
+        }
+        continue;
+      }
       addBox(
         v3((sl.x0 + sl.x1) / 2, (sl.y0 + sl.y1) / 2, lv.z - D / 2),
         new THREE.Vector3(Math.abs(sl.x1 - sl.x0), D, Math.abs(sl.y1 - sl.y0)),
         0,
-        {
-          sel: { kind: 'slab', id: sl.id, level: sl.level },
-          kind: 'slab',
-          levelIdx: levelIndex.get(sl.level) ?? 0,
-          state: reviewState(sl.status, sl.checks),
-          util: null,
-          label: `${sl.id} @ ${sl.level}${sl.label ? ` · ${sl.label}` : ''} · D ${sl.D}`,
-        },
+        info,
         { transparent: true, edges: false },
       );
     }

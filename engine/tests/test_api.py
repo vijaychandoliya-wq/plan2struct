@@ -57,6 +57,6 @@ def test_run_project_document_without_drawings(job):
 def test_rejects_bad_project_document(job):
     import json
     d = job.doc.to_json()
-    d["defaults"] = {"slab": "slab.waffle"}
+    d["defaults"] = {"slab": "slab.voided"}
     r = client.post("/api/run", files=[("files", ("project.json", json.dumps(d).encode(), "application/json"))])
     assert r.status_code == 400 and "not designed yet" in r.json()["detail"]

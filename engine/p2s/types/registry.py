@@ -94,7 +94,9 @@ RULES = {
 NOT_A_DEFAULT = {"slab.flat_plate": "a flat slab needs a structure without interior beams, so give it to the slab panels in the "
                                     "structure editor; every panel of the project cannot be one",
                  "slab.flat_slab": "a flat slab needs a structure without interior beams, so give it to the slab panels in the "
-                                   "structure editor; every panel of the project cannot be one"}
+                                   "structure editor; every panel of the project cannot be one",
+                 "slab.waffle_flat": "a waffle flat slab needs a structure without interior beams, so give it to the slab panels in "
+                                     "the structure editor; every panel of the project cannot be one"}
 
 
 MULTI_COLUMN_RULES = ("two_or_more_columns", "two_columns", "all_columns")   # a type with one of these needs a group
@@ -161,6 +163,26 @@ _FLAT_SLAB = _FLAT_T + (
        help="side of the square column head at the soffit, flared at 45 degrees; only the part inside a 90 degree cone counts "
             "(cl 31.2.3). auto or 0 = none; a size under the column's own is ignored",
        clause="IS 456 cl 31.2.3"),
+)
+_RIB = (
+    _p("t", "Overall depth", "mm", min=150, max=600,
+       help="one depth per floor level, topping included; the engine grows it in 25 mm steps until span/depth, bending and shear pass "
+            "and the rib stays within 4 x its width (cl 30.5)", clause="IS 456 cl 30.4, 30.5"),
+    _p("bw", "Rib width", "mm", min=65, max=400, help="at least 65 mm. auto = 150 mm", clause="IS 456 cl 30.5"),
+    _p("s", "Rib spacing", "mm", min=300, max=1500, help="centre to centre, at most 1.5 m. auto = 600 mm (one-way) or 900 mm (waffle, both ways)",
+       clause="IS 456 cl 30.5"),
+    _p("Df", "Topping", "mm", min=50, max=150, help="thickness of the slab over the ribs: at least 50 mm and a tenth of the clear rib spacing. "
+       "auto = 60 mm (one-way) or 75 mm (waffle)", clause="IS 456 cl 26.5.2.1, 30.5"),
+)
+_RIBBED = _RIB + (
+    _p("block", "Filler blocks", "kN/m3", min=0, max=25,
+       help="unit weight of permanent hollow blocks between the ribs (clay about 8, concrete about 12); 0 or auto = removable forms, "
+            "no blocks. Blocks must crush at 14 N/mm2 or more on the net section (cl 30.6)", clause="IS 456 cl 30.6"),
+)
+_WAFFLE_FLAT = _RIB + (
+    _p("head", "Solid head", "mm", min=0, max=4000,
+       help="side of the square solid (no pockets) head round each column. auto = the smallest that passes punching shear at the "
+            "head's edge, where only the ribs carry the shear", clause="IS 456 cl 31.6, 30.1"),
 )
 _SLAB_PANEL = _SLAB_T + (
     _p("sunk", "Sunk depth", "mm", min=0, max=600,
@@ -288,10 +310,20 @@ TYPES: tuple[MemberType, ...] = (
                summary="As a flat plate, with drop panels and column heads that thicken the slab and widen the punching section "
                        "at the columns (the equivalent frame method is not built: outside the direct design limits it is flagged)",
                rules=("no_beams_inside",)),
-    MemberType("slab.ribbed", "slab", "Ribbed (one-way joist)", "Ribbed", phase="G",
-               codes=("IS 456:2000 cl 30",), summary="T-ribs with topping"),
-    MemberType("slab.waffle", "slab", "Waffle (grid)", "Ribbed", phase="G",
-               codes=("IS 456:2000 cl 30, 31.6",), summary="Two-way ribs with solid heads"),
+    MemberType("slab.ribbed", "slab", "Ribbed (one-way joist)", "Ribbed", status="designed", params=_RIBBED,
+               codes=("IS 456:2000 cl 30",), designer="p2s.design.slabs:design_slabs",
+               summary="T-ribs under a topping, spanning the short side between beams or walls; the slab is analysed as the solid slab "
+                       "it replaces and each rib takes its spacing's share; solid band over a support where the ribs alone cannot "
+                       "carry the hogging moment"),
+    MemberType("slab.waffle", "slab", "Waffle (grid on beams)", "Ribbed", status="designed", params=_RIB,
+               codes=("IS 456:2000 cl 30, Annex D",), designer="p2s.design.slabs:design_slabs",
+               summary="Ribs both ways on a square grid, beams on every edge; moments from Annex D as for the solid panel, each rib "
+                       "taking its spacing's share"),
+    MemberType("slab.waffle_flat", "slab", "Waffle flat slab (solid heads)", "Column-supported", status="designed", params=_WAFFLE_FLAT,
+               codes=("IS 456:2000 cl 31.1, 31.4, 31.6, 30",), designer="p2s.design.slabs:design_slabs",
+               summary="Ribs both ways on columns, no beams inside, solid heads round the columns: direct design method for the "
+                       "moments, ribs for the steel, punching shear at the solid head's edge where only the ribs carry the shear",
+               rules=("no_beams_inside",)),
     MemberType("slab.voided", "slab", "Voided (bubble deck)", "Lightweight and precast", target="checked", phase="I",
                codes=("IS 456:2000 cl 30.1",), summary="Needs the void former's vendor data"),
     MemberType("slab.hollow_core", "slab", "Hollow-core planks", "Lightweight and precast", target="checked", phase="I",

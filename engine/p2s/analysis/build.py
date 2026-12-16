@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..codes import is456, is875, is1893
+from ..design import ribs
 from ..model import Beam, Panel, Project, Rect, Scheme
 from .frame3d import Diaphragm, Element, Frame, LoadCase, Releases, circle_section, rect_section
 
@@ -53,8 +54,12 @@ def initial_slab_thickness(panels: list[Panel], fy: float) -> float:
     ratio = 32 * (0.8 if fy >= 500 else 1.0)
     t = max(0.125, math.ceil(lx / ratio / 0.025 - 1e-9) * 0.025)
     for p in panels:                        # a flat slab spans its longer side with no beams: about span/28 to start (cl 31.2.1)
-        if p.kind == "slab" and p.flat:
+        if p.kind == "slab" and p.flat and not p.rib:
             t = max(t, math.ceil(p.ly / 28.0 / 0.025 - 1e-9) * 0.025)
+    for p in panels:                        # ribs: a flanged beam, about span/20 to start (cl 30.4); a waffle on columns span/22 of the longer side
+        if p.kind == "slab" and p.rib:
+            span = p.ly if p.flat else p.lx
+            t = max(t, 0.15, math.ceil(span / (22.0 if p.rib["kind"] == "waffle" else 20.0) / 0.025 - 1e-9) * 0.025)
     return t
 
 
@@ -178,6 +183,14 @@ class _Builder:
                 self._flat_strips(li, lv)
 
 
+    def _waffle_head(self, lv, p) -> float:
+        """Side of the solid head round the columns of a waffle on columns, m: the user's, else the one the punching search has
+        settled on for this level (carried between passes like the drop panels), else a third of the shorter span (cl 31.2.2's drop)."""
+        if p.rib.get("head"):
+            return p.rib["head"] / 1000.0
+        carried = getattr(self.s, "flat_head", {}).get(lv.name)
+        return carried if carried else ribs.default_head(p.lx)
+
     def _flat_strips(self, li, lv):
         """Slab strips along the column lines of column-supported slabs, for the lateral stiffness of the slab-column
         frame (IS 456 cl 31.5.1: equivalent frames on column lines). A strip is a beam of the slab's thickness and
@@ -211,6 +224,8 @@ class _Builder:
                         if min(qb, b) - max(qa, a) > TOL and any(abs(coord - v) < TOL for v in qc):
                             frame_w += (qc[1] - qc[0]) / 2
                     t = p.t if p.t is not None else self.slab_t.get(lv.name, 0.15)
+                    if p.rib:                         # a waffle's strip has the stiffness of its T ribs, not of a solid slab
+                        t = ribs.stiff_depth(p.rib, t * 1000) / 1000
                     n1 = self._node(li, a if horiz else coord, coord if horiz else a)
                     n2 = self._node(li, b if horiz else coord, coord if horiz else b)
                     sec = rect_section(STRIP_WIDTH * frame_w, t)
@@ -339,7 +354,10 @@ class _Builder:
                     dead, mode = b.stair_dead, "stair"
                 else:
                     finish = b.terrace_finish if lv.kind == "roof" else b.floor_finish
-                    dead = rcc * (t_slab if p.t is None else p.t) + finish
+                    t_p = t_slab if p.t is None else p.t
+                    dead = (ribs.self_weight(p.rib, t_p * 1000, rcc) if p.rib else rcc * t_p) + finish
+                    if p.rib and p.flat:                 # the solid heads of a waffle on columns
+                        dead += ribs.head_weight(p.rib, t_p * 1000, area, self._waffle_head(lv, p), rcc)
                     if p.sunk is not None:               # a depth the user set (0 = flush): the fill that brings it back to level
                         dead += b.sunk_density * p.sunk
                     elif occ == "toilet" and lv.kind != "roof":
@@ -359,7 +377,8 @@ class _Builder:
                                       "rooms": names, "dead": round(dead, 3), "live": live, "mode": mode,
                                       "t": t_slab if p.t is None else p.t, "partition": round(partition.get(p.id, 0.0), 2),
                                       "flat": p.flat, "drop": (p.drop if p.drop is not None else getattr(self.s, "flat_drop", {}).get(lv.name, 0.0)) * 1000
-                                      if p.flat == "slab" else 0.0})
+                                      if p.flat == "slab" else 0.0,
+                                      "rib": dict(p.rib, head=self._waffle_head(lv, p) * 1000) if p.rib and p.flat else p.rib})
                 if dead > 0:
                     ratio_ll_dl.append((live / dead, f"{lv.name}:{p.id}"))
                 for case, w in ((DL, dead), (LL, live)):

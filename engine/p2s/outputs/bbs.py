@@ -282,6 +282,57 @@ def columns(bbs: BBS, job):
 
 
 # ---------------------------------------------------------------------- slabs
+def _ribbed(bbs: BBS, s: dict, member: str, fck: float):
+    """A ribbed or waffle panel on beams: per rib the bottom bars (all straight into the supports, so at least the half of cl 30.7(a)
+    arrives), top bars over a continuous support (0.3 L from the face, as the solid slab's) or the nominal quarter-of-span-steel
+    bars one tenth of the span long at a free edge (cl 30.7(b)), links near the supports, and the topping mesh both ways."""
+    basis = bbs.basis
+    rib, cont, D = s["rib"], s.get("continuity", {}), s["D"]
+    c = basis.cover_slab
+    wx, wy = (s["x1"] - s["x0"]) * 1000, (s["y1"] - s["y0"]) * 1000
+    short_x = s.get("short_along", "X") == "X"
+    for name, d in rib["dirs"].items():
+        along_x = short_x if name == "x" else not short_x           # "x" is the short-span direction of the record
+        length, across = (wx, wy) if along_x else (wy, wx)
+        n_ribs = math.floor(across / rib["s"]) + 1                  # a rib on each edge parallel to the span (cl 30.5)
+        label = "X" if along_x else "Y"
+        edges = ("W", "E") if along_x else ("S", "N")
+        b, t, band, lk = d["bottom"], d["top"], d["band"], d["links"]
+        if b:
+            bbs.add("Slab", member, s["level"], f"rib bottom bars along {label}, {b['n']} per rib, {n_ribs} ribs @ {rib['s']:.0f}", "straight",
+                    b["dia"], n_ribs * b["n"], length, fck)
+        for e in edges:
+            if cont.get(e) and (t or band):
+                if t:
+                    bbs.add("Slab", member, s["level"], f"rib top bars over the continuous {e} support, {t['n']} per rib", "straight", t["dia"],
+                            n_ribs * t["n"], 0.3 * length + 115, fck)
+                else:
+                    sp = band["spacing"]
+                    bbs.add("Slab", member, s["level"], f"top bars over the {e} support (solid band {band['length']:.0f} mm), {band['bars']}",
+                            "straight", band["dia"], math.floor(across / sp) + 1, 0.3 * length + 115, fck)
+            elif b:
+                req = 0.25 * b["area"]                              # cl 30.7(b): a quarter of the span steel over a support left free
+                dia = 10 if req <= 2 * math.pi * 25 else 12
+                n = max(1, math.ceil(req / (math.pi * dia * dia / 4) - 1e-9))
+                bbs.add("Slab", member, s["level"], f"rib top bars at the {e} edge, {n} per rib (a quarter of the span steel, cl 30.7(b))",
+                        "L, one 90° bend", dia, n_ribs * n, 0.1 * length + (D - 2 * c) + 150 - 2 * dia, fck)
+        if lk:
+            n_each = math.ceil(lk["zone"] / lk["spacing"]) + 1
+            bbs.add("Slab", member, s["level"], f"rib links {lk['dia']} mm 2-legged @ {lk['spacing']:.0f}, both ends of {n_ribs} ribs along {label}",
+                    "closed link", lk["dia"], n_ribs * 2 * n_each, 2 * ((rib["bw"] - 2 * c) + (D - 2 * c)) + 20 * lk["dia"], fck)
+    _topping(bbs, s, member, fck)
+
+
+def _topping(bbs: BBS, s: dict, member: str, fck: float):
+    tp = (s.get("rib") or {}).get("topping") or {}
+    if not tp.get("dia"):
+        return
+    wx, wy = (s["x1"] - s["x0"]) * 1000, (s["y1"] - s["y0"]) * 1000
+    sp = tp["spacing"]
+    bbs.add("Slab", member, s["level"], f"topping mesh bars along X, {tp['dia']} @ {sp:.0f}", "straight", tp["dia"], math.floor(wy / sp) + 1, wx, fck)
+    bbs.add("Slab", member, s["level"], f"topping mesh bars along Y, {tp['dia']} @ {sp:.0f}", "straight", tp["dia"], math.floor(wx / sp) + 1, wy, fck)
+
+
 def _flat_slab(bbs: BBS, s: dict, member: str, fck: float):
     """A flat slab or plate panel: bottom bars in the column and middle strips, then top bars over each support with the
     extensions of IS 456 Fig 16 from the face of the support (straight bars: half of a column strip's to 0.30 ln, 0.33 ln
@@ -300,9 +351,9 @@ def _flat_slab(bbs: BBS, s: dict, member: str, fck: float):
                 continue
             key = "cs" if strip == "column strip" else "ms"
             b = ax[key]["pos"]
-            n = math.ceil(width / b["s"])
-            bbs.add("Slab", member, s["level"], f"bottom bars along {along}, {strip}", "straight", b["dia"], n,
-                    ln + 2 * 150, fck)
+            n = math.ceil(width / b["s"]) * (b["n"] if b.get("rib") else 1)         # a waffle: that many bars in each rib
+            bbs.add("Slab", member, s["level"], f"bottom bars along {along}, {strip}" + (f", {b['spec']}" if b.get("rib") else ""), "straight",
+                    b["dia"], n, ln + 2 * 150, fck)
             for k in range(2):
                 t = ax[key]["neg"][k]
                 n = math.ceil(width / t["s"])
@@ -318,6 +369,7 @@ def _flat_slab(bbs: BBS, s: dict, member: str, fck: float):
                     bbs.add("Slab", member, s["level"], f"top bars over the {'exterior' if ext else 'interior'} support, {strip}, "
                             f"along {along} end {k + 1}", "L, one 90° bend" if ext else "straight", t["dia"], n,
                             0.22 * ln + half_c + ((D - 2 * basis.cover_slab) if ext else 0.0), fck)
+    _topping(bbs, s, member, fck)
 
 
 def slabs(bbs: BBS, job):
@@ -346,6 +398,9 @@ def slabs(bbs: BBS, job):
             continue
         if s.get("flat"):
             _flat_slab(bbs, s, member, fck)
+            continue
+        if s.get("rib"):
+            _ribbed(bbs, s, member, fck)
             continue
         lx = min(wx, wy)
         bot = {"x": _parse_spacing(st.get("x_mid")), "y": _parse_spacing(st.get("y_mid"))}

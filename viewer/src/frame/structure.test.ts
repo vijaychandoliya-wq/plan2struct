@@ -169,6 +169,8 @@ describe('check model', () => {
     expect(names('fdn.strip.column')).toEqual(['B', 'D', 'proj']);    // designed (phase G2): a beam on springs of its own width, depth and projection
     expect(names('fdn.raft.beam_slab')).toEqual(['Bx', 'By', 'D']);   // planned: the family sizes, for reference
     expect(names('fdn.pile.cap')).toEqual(['pile', 'Dp', 'L', 'n', 'D']); // designed (phase G3): pile type, diameter, length, number and the cap depth
+    expect(names('slab.ribbed')).toEqual(['t', 'bw', 's', 'Df', 'block']);   // designed (phase G5): depth, rib width, spacing, topping, filler blocks
+    expect(names('slab.waffle_flat')).toContain('head');                         // the solid head round each column
   });
 
   it('takes the family sizes on any type, as the engine does', () => {
